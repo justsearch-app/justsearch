@@ -50,7 +50,7 @@ jobs:
       - &linux-actions-checkout-v7
         uses: actions/checkout@v7
       - &linux-actions-setup-node-v7
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@v6
         with:
           node-version: '24.14.0'
       - &linux-actions-setup-java-v6
