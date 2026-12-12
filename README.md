@@ -5,6 +5,8 @@
 It is local-first: your files are read, indexed and searched on your own computer, and the built-in
 assistant answers on it too.
 
+Maintained by [Elias Justus](https://github.com/eliasjustus).
+
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 [![CI](https://github.com/justsearch-app/justsearch/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/justsearch-app/justsearch/actions/workflows/ci.yml)
 [![Latest release](https://img.shields.io/github/v/release/justsearch-app/justsearch?label=release)](https://github.com/justsearch-app/justsearch/releases/latest)
