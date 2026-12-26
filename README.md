@@ -72,6 +72,7 @@ its index and settings are not taken over.
 **If the window does not open** or something else goes wrong, write it on the
 [issue page](https://github.com/justsearch-app/justsearch/issues). Everybody can read what stands
 there, so leave out private things. In the window, **Feedback** reaches us directly.
+A security weakness is better [reported privately](SECURITY.md).
 
 ## More
 
@@ -91,3 +92,5 @@ JustSearch's own code is under the [Apache License 2.0](LICENSE).
 JustSearch is made with the work of others. Their names, licences and notices come with the
 installed program: `LICENCES.txt` in its folder on Windows,
 `/usr/share/doc/justsearch-desktop/copyright` on Ubuntu.
+
+Maintained by [Elias Justus](https://github.com/eliasjustus).
