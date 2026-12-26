@@ -1,0 +1,15 @@
+{
+  "changed_since": true,
+  "clipped": false,
+  "commit": 2,
+  "fingerprint": "1f95eaf3053f6cef1781d653f26fc683cf6ddad29c19f2f9cc638cf5a747e9d3",
+  "folder": "/home/ada/docs",
+  "from": 1,
+  "next": null,
+  "no_text": null,
+  "path": "a.txt",
+  "text": "alpha one\nbeta two\nalpha three\n",
+  "to": 3,
+  "total": 3,
+  "version": "2b215f076252ab63b7084f25d23c5a93"
+}

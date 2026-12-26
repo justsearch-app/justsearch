@@ -1,0 +1,136 @@
+/* A file shown whole: its pages below each other, at the width the frame gives. */
+.fileView{position:relative;width:100%;height:100%;min-height:0;overflow:hidden;background:var(--view-ground);color:#1b1f1e;--here:#b34700}
+.fvScroll{position:absolute;inset:0;overflow:auto;overscroll-behavior:contain;outline:none}
+/* Who came with the keyboard sees where it is: over the pages, and round where the frame is round. */
+.fvByKey:has(>.fvScroll:focus-visible)::after{content:'';position:absolute;inset:0;z-index:var(--layer-low);border:2px solid var(--accent);border-radius:0 0 var(--corner-sheet) var(--corner-sheet);pointer-events:none}.fvScroll:focus-visible{outline:none}
+.fvSheet{position:relative;margin:0 auto}
+/* A line and no soft shadow: that was painted anew for every picture while the page is scrolled or travels, and took three quarters of it. */
+.fvPage{position:absolute;background:#fff;box-shadow:0 0 0 1px var(--rule);contain:layout paint;user-select:text}
+.fvPlay{position:absolute;left:50%;top:50%;width:72px;height:72px;margin:-36px;padding:0;border:0;border-radius:50%;cursor:pointer;
+ background:#000a url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M9 7v10l8-5z' fill='white'/%3E%3C/svg%3E")}
+.fvPlay:hover{background-color:#000c}.fvPlay:focus-visible{outline:3px solid #fff;outline-offset:2px}
+/* Chosen words are coloured themselves, never the room round the pages: a double click on a photo would fill all below it. */
+.fvScroll:has(>.fvSheet)::selection,.fvSheet::selection{background:transparent}
+.fvTurned{position:absolute;left:50%;top:50%}
+:is(.fvPage,.fvTurned)>img{position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none;user-select:none}
+/* What of the file is missing, in one line above it. */
+.fvLimits{margin:0;height:28px;box-sizing:border-box;padding:0 16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--text-note);line-height:28px;color:var(--muted)}
+.fileView>.fvLimits{background:var(--paper);border-bottom:1px solid var(--rule)}
+.fvLimited.fileView>.fvScroll{top:28px}
+.fvStill.fileView>.fvLimits{display:none}.fvStill.fileView>.fvScroll{top:0}
+.openedRoom>.fvLimits{padding:0 2px}
+.fvNote{position:absolute;inset:0}
+/* On paper, which is white at all times. */
+.fvPage .fvNote{position:sticky;inset:35% 0 auto}.fvPage .fvNote,.fvPage .fvNote button{color:inherit}
+/* A page that is long in coming, once the file stands. */
+.fvReady:not(.fvStill) .fvPage:empty::after{content:var(--opening,'Opening…');display:block;position:sticky;top:45%;padding:16px;text-align:center;animation:fvLate 1s step-end}
+@keyframes fvLate{from{opacity:0}to{opacity:1}}
+/* The words lie unseen over their places in the picture: for selecting, and for a screen reader. */
+.fvWords{position:absolute;inset:0}
+.fvHush .fvWords{display:none}
+.fvWords span{position:absolute;white-space:pre;color:transparent;cursor:text;transform-origin:0 0;line-height:1;overflow:visible}
+.fvWords span::selection{background:rgba(40,110,220,.34);color:transparent}
+.fvMarks{position:absolute;inset:0;pointer-events:none}
+/* A mark colours the ground and leaves the letters as dark, or on a dark page as light, as they are. */
+.fvMarks i{position:absolute;border-radius:2px;background:var(--hit-page);mix-blend-mode:multiply}
+.fvMarks i.dark{background:#6b4e00;mix-blend-mode:screen}
+/* Only in a file: a found word that is hidden would colour what is seen next to it, a title or a tab. */
+:is(.fileView,.fvPart) ::highlight(fvFound){background-color:#ffe07a;color:#000}
+.fvMarks i.lit{background:none;mix-blend-mode:normal}
+.fvMarks i.here{outline:2px solid var(--here);outline-offset:1px}.fvMarks.quoted i{outline:0}
+.fvMarks i.here.dark{outline-color:#c98a2b}
+/* Found words are silent while the file is compared, or once something else is searched for; what is typed into its own field isn't. */
+.fileView:is(.fvPaired,.fvUnasked):not(.fvFinding) :is(.fvMarks>i:not(.fvDiffer),.fvBar>.fvMatch){display:none}
+.fileView:is(.fvPaired,.fvUnasked):not(.fvFinding) mark{background:none;color:inherit;outline:0}
+.fileView:is(.fvPaired,.fvUnasked):not(.fvFinding) ::highlight(fvFound){background-color:transparent;color:inherit}
+.fvBar{position:absolute;right:18px;bottom:14px;display:flex;flex-wrap:wrap;justify-content:flex-end;max-width:calc(100% - 26px);box-sizing:border-box;align-items:center;gap:2px;padding:2px 4px;border-radius:var(--corner-float);background:var(--night);color:var(--on-night);font-size:var(--text-note);line-height:1;box-shadow:var(--floating);
+ --ink:var(--on-night);--sub:var(--on-night);--accent:var(--night-accent);--hover:var(--night-hover);color-scheme:dark}
+.fvBar span{padding:0 6px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.fvBar .fvSplit{width:1px;height:18px;padding:0;margin:0 4px;background:var(--hover)}
+.fvBar input{width:150px;height:26px;padding:0 7px;border-radius:var(--corner);background:var(--hover)}
+.fvStill .fvBar{display:none}
+.fvStill .fvScroll{overflow:hidden;pointer-events:none}
+@media(prefers-reduced-motion:no-preference){.fvMarks i.here{animation:fvHere var(--pace-open) var(--curve)}}
+@keyframes fvHere{from{outline-width:9px;outline-offset:3px}}
+/* The matching part of a page under a result: a cut from it, without its margins. */
+.fvPart{position:relative;overflow:hidden;background:#fff;color:#1b1f1e;cursor:pointer}
+.fvPart .fvPage{box-shadow:none}
+/* A small sheet with the first lines of a file, where there is no picture of it. */
+.fvSmall{width:100%;height:100%;overflow:hidden;padding:6% 7%;background:#fff;color:#3b4442;font:7px/1.45 var(--serif);text-align:left}
+.fvSmall p{margin:0 0 .25em;overflow:hidden;white-space:nowrap}
+.fvSmall mark{background:var(--hit-page);color:inherit}
+.fvSmall.code{font-family:ui-monospace,monospace}.fvSmall.code p{margin:0;white-space:pre}
+.fvSmall.table p{margin:0;border-bottom:1px solid #dfe3e1;white-space:pre}
+/* A file without pages, as a document in the window's own colours. */
+/* Its letters are those of what the window has to read, and grow a little with a wide place: a line stays as long as an eye goes along. */
+.fvText{background:var(--paper);color:var(--ink);container-type:inline-size;--here:var(--light,#b34700) var(--dark,#e69a6e)}
+.fvText:not(.fvStill,.fvPart)>.fvScroll{font-size:clamp(var(--text-read),1.15cqi,calc(var(--text-read)*1.25))}
+.fvText .fvScroll{overflow-anchor:none}
+.fvDoc{box-sizing:border-box;max-width:47em;margin:0 auto;padding:1.6em 1.8em 5em;line-height:1.55;overflow-wrap:anywhere}
+.fvDoc[data-kind=code]{max-width:none}
+.fvDoc :is(p,.fvItem,pre,.fvTable,blockquote,h1,h2,h3,h4,h5,h6,hr){margin-block:0 .75em}
+.fvDoc :is(p,.fvItem,h1,h2,h3,h4,h5,h6,td,th){white-space:pre-line;unicode-bidi:isolate}
+.fvDoc.fvDoc :is(h1,h2,h3,h4,h5,h6){font-weight:650;line-height:1.25;margin-top:1.1em}
+.fvDoc.fvDoc>:first-child,.fvDoc.fvDoc>section:first-child>:first-child{margin-top:0}
+.fvDoc h1{font-size:1.7em}.fvDoc h2{font-size:1.4em}.fvDoc h3{font-size:1.18em}.fvDoc :is(h4,h5,h6){font-size:1em}
+/* What hangs on a mail is quieter than its subject. */
+.fvDoc:is([data-kind=mail],[data-kind=msg],[data-kind=mbox],[data-kind=pst]) h1{font-size:1.18em}.fvDoc:is([data-kind=mail],[data-kind=msg],[data-kind=mbox],[data-kind=pst])>section:first-child>h1:first-child{font-size:1.7em}
+.fvDoc .fvTitle{color:var(--muted);font-size:.9em}
+.fvDoc .fvItem{position:relative;margin-bottom:.3em}
+.fvDoc .fvItem::before{content:attr(data-sign);position:absolute;right:100%;margin-inline-end:.5em;color:var(--muted);white-space:nowrap}
+/* The parts of one long line. */
+.fvDoc .fvOn,.fvDoc .fvOn>*{margin-bottom:0}
+.fvDoc .fvMore,.fvDoc .fvMore>*{margin-top:0}
+.fvDoc .fvMore.fvItem::before,.fvDoc .fvMore>.fvItem::before{content:none}
+.fvDoc blockquote{margin-inline:0;padding-inline-start:1em;border-inline-start:3px solid var(--rule);color:var(--sub)}
+.fvDoc blockquote>*{margin-bottom:.3em}
+.fvDoc pre{white-space:pre-wrap;tab-size:4;unicode-bidi:plaintext}
+.fvDoc .fvCode,.fvDoc code{font-family:var(--mono);font-size:.92em}
+.fvDoc .fvCode{padding:.7em .9em;border-radius:var(--corner);background:var(--mat)}
+.fvDoc code{padding:.1em .3em;border-radius:4px;background:var(--mat)}
+.fvDoc[data-kind=code] .fvCode{margin:0;padding:0;background:none;border-radius:0}
+.fvDoc .fvPlain{font:inherit;margin:0}
+.fvDoc .fvLink{color:var(--accent)}
+.fvDoc .fvPicture{padding:.1em .5em;border:1px solid var(--rule);border-radius:4px;color:var(--muted)}
+.fvDoc .fvTable{overflow-x:auto;margin-top:.75em}
+.fvDoc table{border-collapse:collapse}
+.fvDoc .fvLong{table-layout:fixed}.fvDoc .fvTable:has(.fvLong){margin-block:-1px 0;overflow-x:visible}
+.fvDoc :is(td,th){padding:.3em .7em;border:1px solid var(--rule);text-align:start;vertical-align:top;overflow-wrap:normal}
+.fvDoc th{background:var(--mat)}
+.fvDoc hr{border:0;border-top:1px solid var(--rule);margin-block:1.4em}
+.fvDoc .fvHidden{margin-bottom:.75em;color:var(--muted);font-size:.92em}
+.fvDoc .fvCut{color:var(--muted)}
+.fvDoc mark{background:var(--hit);color:inherit;border-radius:2px}
+.fvDoc mark.here{outline:2px solid var(--here);outline-offset:1px}
+.fvPart.fvText .fvDoc{max-width:none;padding:.8em 1em}
+.fvPart.fvText .fvDoc:has(.fvItem){padding-inline-start:2.6em}
+.fvPart.fvText{font-size:.95em}
+.fvDoc .fvBeside{margin:.4em 0 1em}
+.fvDoc .fvBeside img{display:block;width:auto;max-width:100%;height:auto;max-height:22em;border:1px solid var(--rule);background:#fff}
+.fvDoc .fvBeside figcaption{margin-top:.35em;color:var(--muted);font-size:.88em}
+/* A PDF in it: a button beside its name, and the PDF over the text, which stays as it is. */
+.fvOpens{margin-inline-start:.6em;padding:0 8px;color:var(--accent);font-size:var(--text);font-weight:600;min-height:0}
+:is(.fvStill,.fvPaired) .fvOpens{display:none}
+.fvCovered>:not(.fvAttached){visibility:hidden}
+.fvAttached{position:absolute;inset:0;display:grid;grid-template-rows:auto minmax(0,1fr);background:var(--page)}
+.fvAttachedHead{display:flex;align-items:center;gap:12px;min-width:0;padding:4px 16px 4px 8px;border-bottom:1px solid var(--rule)}
+.fvAttachedHead button{flex:none;padding:5px 8px;color:var(--accent);font-weight:600}
+.fvAttachedHead h3{min-width:0;margin:0;font-size:var(--text);font-weight:500}
+.fvDoc .fvNumber{text-align:end;font-variant-numeric:tabular-nums}
+/* The list beside a text. Without room for both it lies over the text, once asked for. */
+.fvSide{position:absolute;inset:0 auto 0 0;width:17rem;box-sizing:border-box;padding:12px 8px;overflow:auto;overscroll-behavior:contain;border-inline-end:1px solid var(--rule);background:var(--paper)}
+.fvSided:not(.fvStill,.fvPaired)>.fvScroll{left:17rem}
+.fvSided.fvLimited>.fvSide{top:28px}
+.fvSide h2{margin:0 0 6px;padding:0 8px;color:var(--muted);font-size:var(--text-note);font-weight:400}
+.fvSide ol{margin:0;padding:0;list-style:none}
+.fvSide button{display:grid;grid-template-columns:minmax(0,1fr);justify-content:start;justify-items:start;gap:2px;width:100%;padding:7px 8px;border:0;border-radius:var(--corner);background:none;color:inherit;font:inherit;text-align:start;white-space:normal;overflow-wrap:anywhere}
+.fvSide button:hover{background:var(--hover)}
+.fvSide [aria-current]{background:var(--active)}
+.fvSideMore{color:var(--muted);font-size:var(--text-note)}
+.fvStill>.fvSide,.fvPaired:not(.fvSideOver)>.fvSide{display:none}
+.fvPaired>.fvSide{width:100%}
+@container (max-width:760px){
+ .fvSided:not(.fvStill,.fvPaired)>.fvScroll{left:0}
+ .fvSide{width:100%}:not(.fvSideOver)>.fvSide{display:none}
+}
+.fvBar .fvWhere:disabled{opacity:1}.fvBar .fvWhere{line-height:1.4;max-width:22em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

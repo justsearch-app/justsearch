@@ -1,0 +1,2 @@
+Not in form. vectors maker serialization.
+The maker only contains just-a-name, with no model, tokenizer or embed fields.

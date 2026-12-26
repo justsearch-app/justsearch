@@ -1,0 +1,1 @@
+Fingerprint: SHA-256 of the bytes "example content". One text form 1 record; empty given, maker pdf 1, bounds chars=100; outcome full. Text hello. To-recognize lists physical pages 1, 2, 10, each followed by LF. Read successfully; a626812 reads the text record and skips to-recognize.

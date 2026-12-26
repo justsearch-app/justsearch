@@ -1,0 +1,65 @@
+/* The one source of how the window looks: a colour, a text size, a corner, a shadow, a layer or a pace is decided here
+   and nowhere else (checks/parts.cjs counts what is not). Each colour stands once: light first, dark second; the
+   person's setting chooses, else the system's. Owner: shared. */
+:root{color-scheme:light dark}
+:root.light{color-scheme:light}
+:root.dark{color-scheme:dark}
+/* One of the two is always empty and the other one's words count. Not light-dark(): a browser part that lacks it
+   (WebKitGTK before 2.46, WebView2 before 123) would drop every colour. */
+:root{--light:initial;--dark: }
+@media(prefers-color-scheme:dark){:root:not(.light){--light: ;--dark:initial}}
+:root.dark{--light: ;--dark:initial}
+/* A small picture of the window keeps its own light, whatever the window has (look/kinds.js). */
+.asLight{--light:initial;--dark: }.asDark{--light: ;--dark:initial}
+:root,.asLight,.asDark{
+ /* Four grounds, each for a reason of its own. desk: the Space, under everything. paper: what lies on it and is read or
+    used, a card, the bar, a menu, a sheet, a file; an edge and a shadow say what is above what, no other paper does.
+    mat: a quiet field in paper, and what lies around the pages of a file. slip: a passage, so that words taken from a
+    file are never taken for the file. */
+ --desk:var(--light,#eceeec) var(--dark,#121516);--paper:var(--light,#fdfdfc) var(--dark,#1b1f20);--mat:var(--light,#f1f3f0) var(--dark,#25292b);--slip:var(--light,#e0ebe5) var(--dark,#22332e);
+ /* Words: to read, beside them, least. All of them can be read on every ground, pointed at or not (checks/parts.cjs). */
+ --ink:var(--light,#1c2526) var(--dark,#f6f7f6);--sub:var(--light,#4a5755) var(--dark,#c0ceca);--muted:var(--light,#57625f) var(--dark,#a5b0ae);
+ /* A line between two things; under the pointer, a veil that shows on each ground; what is active or can be pressed;
+    what is chosen; what needs a person. */
+ --rule:var(--light,#151f2f1e) var(--dark,#f3f8ff21);--hover:var(--light,#151f2f14) var(--dark,#d9ecff1f);--accent:var(--light,#20534f) var(--dark,#9ad5c2);
+ --active:var(--light,#dfebe6) var(--dark,#253b36);--alert:var(--light,#9f4519) var(--dark,#e69a6e);
+ /* A found word, the same yellow everywhere; on a page, which is white in the dark too, --hit-page. */
+ --hit:var(--light,#ffe07a) var(--dark,#74592f);--hit-page:#ffe07a;
+ /* Dark on both: news, a tip, a sign on a picture. And what lies between a dialog and the window. */
+ --night:var(--light,#1b2624) var(--dark,#2c3936);--on-night:#fff;--night-accent:#9ad5c2;--night-hover:#ffffff24;--veil:#0d191844;
+ /* What a person draws: four pens, and four highlighters that let what is under them through. A page is light always. */
+ --pen-0:var(--light,#1c2526) var(--dark,#f6f7f6);--pen-1:var(--light,#27479a) var(--dark,#9db4f5);--pen-2:var(--light,#c2321f) var(--dark,#ff8f7c);--pen-3:var(--light,#2c7a4b) var(--dark,#7fd0a0);
+ --mark-0:#ffe16b;--mark-1:#b4d9ff;--mark-2:#ffc2cc;--mark-3:#bfe8ab;--halo:#fff;
+ --serif:Book,Georgia,serif;--mono:ui-monospace,"DejaVu Sans Mono",monospace;
+ /* Corners: a button or a field; what floats; a card, a sheet, a dialog. */
+ --corner:6px;--corner-float:9px;--corner-sheet:13px;
+ /* Shadows: at rest on the ground, floating over it, over everything. In the dark an edge does what a shadow can't. */
+ --edge:0 0 0 1px var(--light,#0000) var(--dark,#ffffff12);
+ --at-rest:var(--edge),0 1px 2px var(--light,#0000000d) var(--dark,#0000),0 5px 18px var(--light,#0000000d) var(--dark,#0000);
+ --floating:0 0 0 1px var(--rule),0 4px 14px #20352d24;
+ --over-all:0 0 0 1px var(--rule),0 3px 8px #0000000f,0 18px 60px #0000002e;
+ /* What lies over what: the signs at the bottom, the search bar, a notice, what a hand or a movement carries, a menu, a tip.
+    A dialog stands over all of them by itself. */
+ --layer-low:3;--layer-bar:4;--layer-notice:9;--layer-carried:12;--layer-menu:20;--layer-tip:30;
+ /* Inside the Space: the lines and their words over every card. A card taken last lies on top, by a number that grows. */
+ --layer-ties:49000;
+ /* Paces: a sign or a fade; a surface that opens where it stands. Things that travel are look/move.js. */
+ --pace:132ms;--pace-open:.42s;--curve:cubic-bezier(.3,.85,.25,1);
+ --gutter:clamp(16px,3vw,54px);
+}
+/* Text. Larger type changes these six and nothing else has to know. A line of signs and names can grow as a whole instead:
+   it carries the class `grows` and keeps the six as they are, else its words would grow twice. Cards are measured with them too (look/cards.js). */
+:root,.grows,.measured.plain{--text-small:12px;--text-note:13px;--text:14px;--text-read:16px;--text-name:19px;--text-head:26px;--sign:18px}
+:root.larger .grows{zoom:1.15}
+:root.larger{--text-small:14px;--text-note:15px;--text:16px;--text-read:18.5px;--text-name:21.5px;--text-head:30px;--sign:20px}
+/* Two steps of the window, everywhere the same: narrow below 760, small below 560. Room for two files is asked in look/files.js. */
+@media(max-width:760px){:root{--gutter:clamp(12px,4.2vw,30px)}}
+/* Use the user's contrast choice, not another app theme. Original preview pixels stay as they are. */
+@media(prefers-contrast:more){
+ :root{
+  --desk:Canvas;--paper:Canvas;--mat:Canvas;--slip:Canvas;--ink:CanvasText;--sub:CanvasText;--muted:CanvasText;
+  --rule:CanvasText;--accent:LinkText;--alert:CanvasText;--active:Canvas;--hover:Canvas;--hit:Mark;--edge:0 0 0 1px CanvasText;--at-rest:var(--edge)
+ }
+}
+/* Who asked for less movement gets none from here; what comes or goes then fades shortly (Move.fade). */
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}

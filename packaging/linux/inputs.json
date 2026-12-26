@@ -1,0 +1,8 @@
+[
+  {
+    "file": "onnxruntime-1.31.1-cp311-cp311-manylinux_2_28_x86_64.whl",
+    "for": "Model runtime for scan reading and meaning search, exactly the file the programs accept. MIT.",
+    "url": "https://files.pythonhosted.org/packages/b4/1d/0f85ee31a3d93f2243a5cc29252becf858f53ac5cfa6c9c15d9ffe107eea/onnxruntime-1.31.1-cp311-cp311-manylinux_2_28_x86_64.whl",
+    "sha256": "5752bd508126ae7c49894d3b9d2e83f0c3d487319246d04c444b393308d7ad7f"
+  }
+]

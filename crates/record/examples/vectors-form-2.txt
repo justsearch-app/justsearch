@@ -1,0 +1,2 @@
+Unknown form 2. The outer record is readable.
+The maker and notes contain invalid UTF-8. Neither is interpreted.

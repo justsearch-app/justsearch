@@ -1,0 +1,18 @@
+/* The line that plays a video or a recording, at the foot of its file, and the picture of a video (view/play.js). */
+.fvTimed{--line:48px}:root.larger .fvTimed{--line:56px}
+.fvTimed>.fvScroll{bottom:var(--line)}.fvTimed>.fvBar{bottom:calc(var(--line) + 14px)}
+.fvTime{position:absolute;left:0;right:0;bottom:0;height:48px;box-sizing:border-box;display:flex;align-items:center;gap:10px;padding:0 16px 0 10px;border-top:1px solid var(--rule);background:var(--paper);color:var(--sub);font-size:var(--text-note)}
+.fvTime[hidden]{display:none}
+.fvTime .sign svg{fill:currentColor;color:var(--ink)}
+.fvClock{min-width:4ch;font-variant-numeric:tabular-nums;white-space:nowrap}
+.fvTrack{position:relative;flex:1;min-width:0;height:32px;display:flex;align-items:center}
+.fvTrack input{position:relative;width:100%;margin:0;accent-color:var(--accent);cursor:pointer}
+/* Where something was found; the knob is 16 wide, and stands with its middle over the place. */
+.fvFinds{position:absolute;inset:0 8px;pointer-events:none}
+.fvFinds i{position:absolute;left:calc(var(--at)*100%);bottom:2px;width:4px;height:7px;margin-left:-2px;border-radius:2px;background:var(--here)}
+.fvMute{justify-content:center}
+.fvFilm{--here:var(--light,#b34700) var(--dark,#e69a6e)}
+.fvStage{position:absolute;inset:0;display:grid;place-items:center}
+.fvStage canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.fvHeard .fvDoc :is(p,h6){cursor:pointer}
+::highlight(fvSaid){background-color:var(--active);color:inherit}

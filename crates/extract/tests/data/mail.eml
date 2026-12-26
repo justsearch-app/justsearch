@@ -1,0 +1,14 @@
+Subject: Probe
+From: Writer <writer@example.test>
+Content-Type: multipart/mixed; boundary=b
+
+--b
+Content-Type: text/plain; charset=utf-8
+
+Body
+--b
+Content-Type: text/plain; charset=utf-8
+Content-Disposition: attachment; filename="inside.txt"
+
+Words
+--b--

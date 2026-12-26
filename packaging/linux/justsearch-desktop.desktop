@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=JustSearch Desktop
+GenericName=File search
+GenericName[de]=Dateisuche
+Comment=Find your own files by words inside them
+Comment[de]=Eigene Dateien nach Wörtern im Text finden
+Exec=/usr/lib/justsearch-desktop/letter --installed
+Icon=justsearch-desktop
+Terminal=false
+Categories=Utility;
+StartupNotify=true
+SingleMainWindow=true
+StartupWMClass=letter

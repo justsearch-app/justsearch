@@ -1,0 +1,29 @@
+/* What a search can find: four ways, each with its example, beside a small Space with four files (look/finds.js). And the
+   drawings (look/kinds.js). Owner: settings, start page, notices, help. */
+.drawn{display:block;width:100%;height:auto;font-family:Inter,sans-serif}
+.drawn .desk{fill:var(--desk)}.drawn .sheet{fill:var(--paper);stroke:var(--rule)}.drawnWindow .sheet{stroke:none}.drawn .word{fill:var(--ink)}.drawn .line{fill:var(--rule)}.drawn .hit{fill:var(--hit)}
+.drawn text{fill:var(--sub)}.drawn .old,.drawn .name{fill:var(--ink);font-family:var(--serif);font-weight:500}
+.drawn .stamp{fill:none;stroke:var(--accent);stroke-width:1.5}.drawn .stamp{opacity:.6}
+.drawn .sky{fill:var(--active)}.drawn .sun{fill:var(--hit-page)}.drawn .snow{fill:var(--on-night)}.drawn .near{fill:var(--accent)}.drawn .hill{fill:color-mix(in srgb,var(--accent) 62%,var(--active))}
+.drawn .wave{fill:color-mix(in srgb,var(--muted) 45%,var(--mat))}.drawn .wave.on{fill:var(--accent)}
+.findsBoth{flex:1;display:grid;gap:16px;margin-top:6px}@container card (min-width:600px){.findsBoth{grid-template-columns:minmax(0,1fr) minmax(0,1.08fr)}}
+.stage{isolation:isolate;position:relative;min-height:250px;border-radius:var(--corner-float);background:var(--desk);overflow:hidden;box-shadow:inset 0 0 0 1px var(--rule)}.stage>*{position:absolute}
+.stageBar{left:50%;top:14px;transform:translateX(-50%);z-index:2;display:flex;align-items:center;gap:7px;height:30px;min-width:150px;padding:0 12px 0 9px;border-radius:var(--corner-float);background:var(--paper);box-shadow:var(--floating);font:500 var(--text)/1 var(--serif);white-space:nowrap}.stageBar svg{width:15px;height:15px;color:var(--sub)}
+.stageLines{inset:0;width:100%;height:100%;pointer-events:none}.stageLines path{fill:none;stroke:var(--accent);stroke-width:1.8;stroke-linecap:round}
+.stageLines .comes{animation:lineComes var(--pace-open) var(--curve)}@keyframes lineComes{from{stroke-dasharray:1;stroke-dashoffset:1}to{stroke-dasharray:1;stroke-dashoffset:0}}
+.stageWhy{left:50%;top:50px;transform:translateX(-50%);z-index:2;padding:1px 7px;border-radius:var(--corner);background:var(--desk);font-size:var(--text-note);color:var(--alert);white-space:nowrap}.stageWhy:empty{display:none}
+.things{z-index:1;inset:62px 4% 14px;display:grid;grid-template:minmax(0,1fr) minmax(0,1fr)/minmax(0,1fr) minmax(0,1fr);gap:18px 22px}
+.thing{min-width:0;min-height:0;cursor:pointer;transition:opacity var(--pace-open),filter var(--pace-open)}.thing.cannot{opacity:.5;filter:saturate(.1)}
+.thing .drawn{height:100%;overflow:visible}
+/* What is found is marked: its words, or a rim where there are none. */
+.thing :is(.hit,.rim,.sheet){transition:var(--pace-open);transition-property:fill,stroke}.thing .hit{fill:transparent}.thing.found .hit{fill:var(--hit)}
+.thing .rim{fill:none;stroke:transparent;stroke-width:1.6}.thing.found .rim,.thing.found.t-meaning .sheet{stroke:var(--accent);stroke-width:1.6}
+/* The four ways. A press anywhere on one shows its example. */
+.ways{display:flex;flex-direction:column;justify-content:space-between;gap:4px;min-width:0}
+.way{padding:8px 12px;border-radius:var(--corner-float);cursor:pointer}.way:hover{background:var(--hover)}.way.shown,.way.shown:hover{background:var(--mat)}
+.kindHead{display:flex;flex-wrap:wrap;align-items:center;gap:0 10px}.kindHead h3{flex:1;margin:0;font:500 var(--text)/1.4 Inter,sans-serif}.kindHead h3 button{min-height:0;padding:0;font:inherit;text-align:start;white-space:normal}.kindHead h3 button:hover{background:none}
+.kindHead small{flex:1 0 100%;font-size:var(--text-note);line-height:1.4;color:var(--sub);overflow-wrap:anywhere}
+.kindAct{display:flex;align-items:center;gap:8px;min-height:22px}.kindAct .act.offered{padding:4px 11px;font-size:var(--text-note)}.kindState{font-size:var(--text-note);color:var(--accent);font-weight:500}
+.kindBelow{display:grid;gap:4px;font-size:var(--text-note)}.kindBelow:not(:empty){padding-top:4px}.kindBelow p{margin:0;color:var(--sub)}.kindBelow .warning{color:var(--alert)}
+.kindBelow .bar{flex-wrap:wrap;gap:0 10px}.kindBelow .act{justify-self:start;font-size:inherit;min-height:26px;padding-block:2px}
+.kindBelow select,.kindBelow .command{max-width:100%}.kindBelow select{padding:6px 8px;border-radius:var(--corner);background:var(--paper)}.way.shown :is(.askFirst,.command){background:var(--paper)}

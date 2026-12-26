@@ -1,0 +1,2 @@
+Not in form. vectors passage count outside 1..=64.
+There are zero passage hashes and zero corresponding vectors and token counts.

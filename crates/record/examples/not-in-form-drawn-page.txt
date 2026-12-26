@@ -1,0 +1,1 @@
+Fingerprint: SHA-256 of the bytes "example content". One drawn form 1 envelope with given 02, maker render 1, bounds file-bytes=100;memory-bytes=100;pixels=100 and outcome died. Checksum is correct; refuse as not in form because page 02 has a leading zero. a626812 skips the unknown kind.

@@ -1,6 +1,0 @@
-# config-surface ratchet — tempdoc 799 K.4. <metric> <count> <date>
-# Produced from scripts/docs/generate-runtime-config-matrix.mjs. Only ratchets DOWN.
-yaml_keys 111 2026-10-03
-env_sysprop_pairs 252 2026-11-08
-config_keys 53 2026-09-21
-apply_scope 293 2026-11-08

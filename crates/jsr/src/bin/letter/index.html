@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>JustSearch</title>
+<link rel="stylesheet" href="/look/values.css">
+<link rel="stylesheet" href="/look/base.css">
+<link rel="stylesheet" href="/look/search.css">
+<link rel="stylesheet" href="/look/rows.css">
+<link rel="stylesheet" href="/look/settings.css">
+<link rel="stylesheet" href="/look/finds.css">
+<link rel="stylesheet" href="/look/shell.css">
+<link rel="stylesheet" href="/look/results.css">
+<link rel="stylesheet" href="/look/parts.css">
+<link rel="stylesheet" href="/workspace.css">
+<link rel="stylesheet" href="/view/view.css">
+<link rel="stylesheet" href="/view/differ.css">
+<link rel="stylesheet" href="/view/play.css">
+<link rel="stylesheet" href="/view/slide.css">
+<link rel="stylesheet" href="/view/sheet.css">
+<link rel="stylesheet" href="/view/paper.css">
+<link rel="stylesheet" href="/look/files.css">
+<link rel="stylesheet" href="/look/layout.css">
+<link rel="stylesheet" href="/look/draw.css">
+<link rel="stylesheet" href="/feedback.css">
+<script defer src="/language/en.js"></script>
+<script defer src="/look/language.js"></script>
+<script defer src="/look/base.js"></script>
+<script defer src="/help.js"></script>
+<script defer src="/background.js"></script>
+<script defer src="/model-tools.js"></script>
+<script defer src="/assistants.js"></script>
+<script defer src="/clues.js"></script>
+<script defer src="/delete-data.js"></script>
+<script defer src="/feedback.js"></script>
+<script defer src="/view/kit.js"></script>
+<script defer src="/view/life.js"></script>
+<script defer src="/view/words.js"></script>
+<script defer src="/view/effort.js"></script>
+<script defer src="/view/cutout.js"></script>
+<script defer src="/view/view.js"></script>
+<script defer src="/view/part.js"></script>
+<script defer src="/view/cover.js"></script>
+<script defer src="/view/differ.js"></script>
+<script defer src="/view/pair.js"></script>
+<script defer src="/view/aside.js"></script>
+<script defer src="/view/attached.js"></script>
+<script defer src="/view/text.js"></script>
+<script defer src="/view/play.js"></script>
+<script defer src="/view/slide.js"></script>
+<script defer src="/view/sheet-cells.js"></script>
+<script defer src="/view/sheet.js"></script>
+<script defer src="/view/paper-pieces.js"></script>
+<script defer src="/view/paper-type.js"></script>
+<script defer src="/view/paper.js"></script>
+<script defer src="/look/tips.js"></script>
+<script defer src="/look/parts.js"></script>
+<script defer src="/look/rows.js"></script>
+<script defer src="/look/commands.js"></script>
+<script defer src="/look/item.js"></script>
+<script defer src="/look/progress.js"></script>
+<script defer src="/look/shell.js"></script>
+<script defer src="/look/kinds.js"></script>
+<script defer src="/look/logos.js"></script>
+<script defer src="/look/finds.js"></script>
+<script defer src="/look/settings.js"></script>
+<script defer src="/look/move.js"></script>
+<script defer src="/look/travel.js"></script>
+<script defer src="/look/results.js"></script>
+<script defer src="/look/rowtools.js"></script>
+<script defer src="/look/covers.js"></script>
+<script defer src="/look/pictures.js"></script>
+<script defer src="/look/original.js"></script>
+<script defer src="/look/opened.js"></script>
+<script defer src="/look/properties.js"></script>
+<script defer src="/look/menu.js"></script>
+<script defer src="/look/flight.js"></script>
+<script defer src="/look/steps.js"></script>
+<script defer src="/look/shelf.js"></script>
+<script defer src="/look/guide.js"></script>
+<script defer src="/look/files.js"></script>
+<script defer src="/look/space.js"></script>
+<script defer src="/look/places.js"></script>
+<script defer src="/look/layout.js"></script>
+<script defer src="/look/made.js"></script>
+<script defer src="/look/shapes.js"></script>
+<script defer src="/look/ink.js"></script>
+<script defer src="/look/strokes.js"></script>
+<script defer src="/look/cards.js"></script>
+<script defer src="/look/passages.js"></script>
+<script defer src="/look/ties.js"></script>
+<script defer src="/workspace.js"></script>
+<script defer src="/look/draw.js"></script>
+<script defer src="/look/start.js"></script>
+<script defer src="/look/empty.js"></script>
+<script defer src="/look/search.js"></script>
+<script defer src="/look/refresh.js"></script>
+<script defer src="/look/choices.js"></script>
+<script defer src="/letter.js"></script>
+</head>
+<body>
+<main id="app">
+<span id="tabStart" class="tabWrap" tabindex="0"></span>
+<section id="launch" aria-labelledby="launch-title">
+  <h1 id="launch-title">JustSearch</h1>
+  <div id="intro"><p>Opening your search…</p></div>
+</section>
+<section id="work" hidden>
+<section id="find" aria-label="Search">
+<header>
+  <div id="findTop"><nav id="spaceTabs" class="grows" aria-label="Spaces"></nav><div class="search"><input type="text" inputmode="search" aria-label="Search your files" placeholder="Search your files" autocomplete="off" spellcheck="false"><button id="ring" type="button" class="ring" hidden><span class="mark" aria-hidden="true"></span></button><button id="clear" data-do="clear" aria-label="Clear search" title="Clear search" hidden></button><button type="button" id="narrowSearch" aria-controls="clueDrawer" aria-expanded="false" data-tip="Filter"></button><button id="options" data-do="settings" data-tip="Settings (Ctrl + ,)" aria-label="Settings" aria-expanded="false"></button><span id="meter" hidden></span></div></div>
+  <div id="findLines">
+  <section id="deskClues" aria-label="Filters">
+   <div class="clueLine">
+    <span id="clueTags" aria-label="Filters in use"></span>
+    <button type="button" id="clearClues" hidden>Clear all</button>
+    <button type="button" id="tryClue" aria-keyshortcuts="Control+Shift+Enter" title="Ctrl + Shift + Enter" hidden>Search only the selected words</button>
+    <button type="button" id="undoClue" aria-keyshortcuts="Control+Shift+Enter" title="Ctrl + Shift + Enter" hidden>Back to the whole search</button>
+   </div>
+   <p id="clueInvalid" role="alert" hidden></p>
+   <section id="clueDrawer" aria-label="Filter" hidden>
+    <div class="clueGrid">
+     <label>File type<select id="clueKind"><option value="">Any type</option><option value="slides">Presentations</option><option value="documents">Documents</option><option value="sheets">Spreadsheets</option><option value="pdf">PDFs</option><option value="pictures">Pictures</option><option value="mail">Mail</option></select></label>
+     <label>Folder<select id="clueFolder"><option value="">All folders</option></select></label>
+     <label>Changed<select id="clueWhen"><option value="">Any time</option><option value="yesterday">Since yesterday</option><option value="month">Past 30 days</option><option value="spring">Last spring</option><option value="custom">Choose dates</option></select></label>
+     <label>Order<select id="clueOrder"><option value="">Best match</option><option value="newest">Newest first</option></select></label>
+    </div>
+    <label id="clueSubBox" hidden>Subfolder<input type="text" id="clueSub" maxlength="512" list="subSuggestions" autocomplete="off"><datalist id="subSuggestions"></datalist></label>
+    <div id="clueOmitBox" hidden><label class="clueFolderMode"><input id="clueOmit" type="checkbox">Leave this folder out of the results</label></div>
+    <div id="clueDates" hidden><label>From<input type="date" id="clueFrom"></label><label>To<input type="date" id="clueTo"></label></div>
+    <label class="clueExclude">Without this word<input type="text" id="clueWithout" maxlength="64" autocomplete="off" spellcheck="false"></label>
+   </section>
+  </section>
+  <p id="searchedInstead" aria-live="polite" hidden></p>
+  <div class="meta bar"><button id="allResults" type="button" hidden>All results</button><span id="count"></span><span id="explain" class="cut"></span><button id="filter" data-do="unfilter" hidden></button><button id="callout" data-do="locations" hidden></button><span class="spare"></span></div>
+  <p id="examples" class="grows" role="group" aria-label="Searches to try" hidden></p>
+  <div id="line" role="status" class="grows">
+   <p id="needs" class="must" hidden></p>
+   <p id="spaceTrouble" class="must" hidden></p>
+   <p id="folderGone" class="must" hidden></p>
+   <p id="meaningOffer" hidden></p>
+   <p id="readerOffer" class="ask" hidden></p>
+   <p id="languageOffer" class="ask" hidden></p>
+   <p id="scanOffer" class="ask" hidden></p>
+   <p id="backgroundOffer" class="ask" hidden></p>
+   <p id="mailOffer" class="ask" hidden></p>
+   <p id="assistantOffer" class="ask" hidden></p>
+  </div>
+  </div>
+</header>
+<div id="results"></div>
+<button id="incoming" data-do="incoming" hidden></button>
+<section id="onboard" hidden aria-labelledby="pickerHeading"></section>
+<section id="resultsOpenIssue" hidden role="status" aria-live="off" aria-atomic="true" aria-label="Open warning">
+ <div><p id="resultsOpenReason"></p><bdi id="resultsOpenPlace"></bdi></div>
+ <button id="resultsOpenCheck" type="button" aria-describedby="resultsOpenReason resultsOpenPlace">Check folders</button>
+</section>
+<footer id="findFoot" class="bar"><span class="spare cut" id="location"></span></footer>
+</section>
+<section id="canvasShell" aria-label="Space">
+ <div id="spaceStage">
+  <div id="canvasGround">
+   <div id="canvasSurface" tabindex="0" role="group" aria-label="Cards of this Space. Arrow keys move the view."><div id="canvasWorld"></div></div>
+   <p id="canvasEmpty">Files you keep appear here</p>
+   <div id="canvasDock" class="grows" role="group" aria-label="Size of the view"><button id="canvasMinus" type="button" aria-label="Smaller" data-tip="Smaller">−</button><output id="canvasScale">100%</output><button id="canvasPlus" type="button" aria-label="Larger" data-tip="Larger">+</button><button id="canvasFit" type="button">Fit all</button><button id="canvasUndo" class="sign" type="button" aria-label="Undo" data-tip="Undo" aria-disabled="true"></button><button id="canvasRedo" class="sign" type="button" aria-label="Do it again" data-tip="Do it again" aria-disabled="true"></button><button id="canvasArrange" type="button">Arrange</button><button id="canvasSort" type="button" hidden>Sort by topic</button><button id="canvasInk" class="sign" type="button" hidden></button><button id="canvasDraw" type="button">Draw</button></div>
+   <button id="guideOn" class="primary" type="button" hidden>Choose your folders</button>
+   <div id="canvasActs" role="group" aria-label="The chosen cards" hidden></div>
+  </div>
+  <div id="spaceBody"></div><div id="spacePair"></div>
+  <div id="drawOver"><svg id="drawLive" aria-hidden="true"></svg><div id="drawSel" hidden></div></div>
+  <div id="drawBar" class="grows" role="toolbar" aria-label="Drawing" tabindex="-1" hidden></div>
+  <div id="canvasDrop" hidden aria-hidden="true"></div>
+  <button id="spaceTake" type="button" hidden>Keep passage</button>
+ </div>
+</section>
+<div id="feedback"></div>
+</section>
+<p id="spaceUndo" hidden></p>
+<section id="panel" role="dialog" aria-labelledby="panel-title" tabindex="-1" hidden></section>
+<span id="tabEnd" class="tabWrap" tabindex="0"></span>
+</main>
+<div id="message" aria-live="polite" role="status" hidden></div>
+<div id="tip" role="tooltip" hidden></div>
+<div id="tipWords" hidden></div>
+<p class="sr" id="speak" aria-live="polite" aria-atomic="true"></p>
+</body></html>

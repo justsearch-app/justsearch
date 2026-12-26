@@ -1,0 +1,26 @@
+/* What is different in two files beside each other. A line under it and a light ground, blue: found
+   words are yellow and have no line, so the two are told apart without their colours too. */
+.fileView{--differ:#2457c5;--differ-ground:#3b78ec2e;--differ-now:#3b78ec5c}
+.fvDiffer{box-shadow:inset 0 -2px var(--differ);background:var(--differ-ground);border-radius:2px 2px 0 0}
+.fvDiffer.moved{box-shadow:none;background:none;border-bottom:2px dashed var(--differ)}
+/* The one somebody stands at has a line above it as well. None at its sides: a comma there may be what counts. */
+.fvDiffer.now{background:var(--differ-now);box-shadow:inset 0 -2px var(--differ),0 -2px var(--differ);border-radius:0}
+.fvDiffer.moved.now{box-shadow:0 -2px var(--differ)}
+/* The place where only the other file says something: shown once somebody goes there. */
+.fvDiffer.absent{display:none}
+.fvDiffer.absent.now{display:inline-block;width:0;height:1.15em;margin:0 -1px;vertical-align:text-bottom;border-left:3px solid var(--differ);background:none;box-shadow:none;border-radius:0}
+/* A slide may be blue itself: a white hair beside the line parts them. */
+.fvMarks i.fvDiffer{background:var(--differ-ground);mix-blend-mode:normal;box-sizing:border-box;box-shadow:inset 0 -2px var(--differ),0 1px #fffc}
+.fvMarks i.fvDiffer.now{background:var(--differ-now);box-shadow:inset 0 -2px var(--differ),0 -2px var(--differ),0 1px #fffc,0 -3px #fffc}
+.fvMarks i.fvDiffer.moved{background:none;box-shadow:0 1px #fffc}
+.fvMarks i.fvDiffer.moved.now{background:var(--differ-now);box-shadow:0 -2px var(--differ),0 1px #fffc,0 -3px #fffc}
+.fvMarks i.fvDiffer.absent.now{display:block;height:auto;margin:0;background:none;box-shadow:0 0 0 1px #fffc}
+.fvTile>.fvDiffer{position:absolute;box-sizing:border-box}
+.fvTile>.fvDiffer.now{box-shadow:inset 0 0 0 2px var(--differ)}
+.fvTile>.fvDiffer.absent.now{display:block;margin:-2px 0 0;border:0;box-shadow:none;border-top:3px solid var(--differ)}
+/* The document in the window's own colours is dark with it; paper and tables stay white. */
+.fvText{--differ:var(--light,#2457c5) var(--dark,#8db4ff);--differ-ground:var(--light,#3b78ec2e) var(--dark,#5b8cff3d);--differ-now:var(--light,#3b78ec5c) var(--dark,#5b8cff70)}
+/* One width whatever it says, so its buttons stay under the pointer. The frame says where it stands. */
+.fvPair{right:auto;min-height:36px;bottom:auto;z-index:3;width:236px;flex-wrap:nowrap;justify-content:center}
+.fvPair span{line-height:1.4;flex:1;min-width:0;text-align:center;overflow:hidden;text-overflow:ellipsis}
+@media(forced-colors:active){.fvDiffer{border-bottom:2px solid Highlight}.fvDiffer.moved{border-bottom-style:dashed}.fvDiffer.now{outline:2px solid Highlight}}

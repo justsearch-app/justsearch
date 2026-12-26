@@ -1,0 +1,4 @@
+In form. 3 passages, 3 numbers per vector.
+The passage hashes are for `passage 0`, `passage 1`, `passage 0`, in that order.
+The vectors are (1, -0, 0), (0, 0, -1), (1, -0, 0) and the token counts are 2, 3, 2.
+The maker is bekko-a8m. Notes are present and empty.

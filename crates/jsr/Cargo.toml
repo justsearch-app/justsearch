@@ -1,0 +1,55 @@
+[package]
+name = "jsr"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+planted = ["jsr-api/planted", "jsr-engine/planted", "jsr-extract/planted", "jsr-listen/planted", "jsr-pictures/planted", "jsr-render/planted", "jsr-settings/planted", "jsr-sys/planted"]
+letter = ["jsr-sys/letter", "jsr-settings/letter", "dep:base64", "dep:png"]
+scan-model = ["jsr-engine/scan-model"]
+scan-setting = ["jsr-engine/scan-setting"]
+scan-pdf = ["jsr-engine/scan-pdf"]
+scan-drawing = ["jsr-engine/scan-drawing"]
+# Build variants for the cross-version tests.
+test-new-search = ["jsr-api/test-new-search", "jsr-engine/test-new-search"]
+test-new-settings = ["jsr-settings/test-new-settings"]
+
+[dependencies]
+jsr-api.workspace = true
+jsr-extract.workspace = true
+jsr-office.workspace = true
+jsr-tokenize.workspace = true
+jsr-engine.workspace = true
+jsr-listen.workspace = true
+jsr-record.workspace = true
+jsr-scans.workspace = true
+jsr-sys.workspace = true
+jsr-render.workspace = true
+jsr-pictures.workspace = true
+cap.workspace = true
+jsr-settings.workspace = true
+jsr-store.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+toml_edit.workspace = true
+getrandom.workspace = true
+
+base64 = { workspace = true, optional = true }
+png = { workspace = true, optional = true }
+sha2.workspace = true
+
+[[bin]]
+name = "letter"
+path = "src/bin/letter/main.rs"
+required-features = ["letter"]
+
+[target.'cfg(target_os = "linux")'.dependencies]
+nix.workspace = true
+
+[dev-dependencies]
+zip.workspace = true
+
+[lints]
+workspace = true

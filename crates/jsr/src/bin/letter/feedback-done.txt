@@ -1,0 +1,2 @@
+# Messages from "Feedback" whose matter is done in this version, one number a line.
+# The number stands in the finding of the message. Whoever sent it reads in the window that it is done.

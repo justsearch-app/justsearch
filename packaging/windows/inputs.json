@@ -1,0 +1,26 @@
+[
+  {
+    "file": "onnxruntime-win-x64-1.31.1.zip",
+    "for": "Model runtime for scan reading and meaning search. MIT.",
+    "url": "https://github.com/microsoft/onnxruntime/releases/download/v1.31.1/onnxruntime-win-x64-1.31.1.zip",
+    "sha256": "5869e26bb25314375f2d5ef1877e3ea06b1543d6c710e6e4a1ec2f7177ab4b2c"
+  },
+  {
+    "file": "vc_redist.x64.exe",
+    "for": "Microsoft's Visual C++ runtime package 14.44.35211; four of its files go beside the programs.",
+    "url": "https://download.visualstudio.microsoft.com/download/pr/ced55bd0-7b56-4221-832d-ba87f2f40e8c/CC0FF0EB1DC3F5188AE6300FAEF32BF5BEEBA4BDD6E8E445A9184072096B713B/VC_redist.x64.exe",
+    "sha256": "cc0ff0eb1dc3f5188ae6300faef32bf5beeba4bdd6e8e445a9184072096b713b"
+  },
+  {
+    "file": "nsis_3.10-2ubuntu2_amd64.deb",
+    "for": "NSIS, which builds the installer. zlib licence. Unpacked, never installed.",
+    "url": "http://archive.ubuntu.com/ubuntu/pool/universe/n/nsis/nsis_3.10-2ubuntu2_amd64.deb",
+    "sha256": "a467b73f6498fa77eb7f5e69dbb3a740bff67fb5a136b74e2d85d5f077478538"
+  },
+  {
+    "file": "nsis-common_3.10-2ubuntu2_all.deb",
+    "for": "The scripts and Windows stubs of NSIS.",
+    "url": "http://archive.ubuntu.com/ubuntu/pool/universe/n/nsis/nsis-common_3.10-2ubuntu2_all.deb",
+    "sha256": "85235ccadf16de6ea9d9893f06e37e4767fba23c18030a0b6f29e484adb57bf8"
+  }
+]

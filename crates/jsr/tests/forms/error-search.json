@@ -1,0 +1,7 @@
+{
+  "error": {
+    "kind": "failed",
+    "message": "the question is not text"
+  },
+  "query_hex": "ff"
+}

@@ -1,0 +1,21 @@
+[package]
+name = "jsr-store"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+jsr-record.workspace = true
+jsr-sys.workspace = true
+
+[features]
+test-new-search = []
+planted = ["jsr-record/planted"]
+
+[dev-dependencies]
+cap.workspace = true
+sha2.workspace = true
+
+[lints]
+workspace = true

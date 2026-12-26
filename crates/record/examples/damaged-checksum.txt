@@ -1,0 +1,1 @@
+Damage at offset 8: checksum mismatch; hand out no record.

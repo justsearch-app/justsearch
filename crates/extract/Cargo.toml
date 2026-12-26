@@ -1,0 +1,29 @@
+[package]
+name = "jsr-extract"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+planted = ["jsr-office/planted", "jsr-pdf/planted", "jsr-pictures/planted"]
+
+[dependencies]
+jsr-record.workspace = true
+jsr-office.workspace = true
+jsr-pdf.workspace = true
+jsr-pictures.workspace = true
+jsr-places.workspace = true
+png.workspace = true
+jsr-tokenize.workspace = true
+sha2.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+flate2.workspace = true
+crc32fast.workspace = true
+
+[dev-dependencies]
+zip.workspace = true
+
+[lints]
+workspace = true

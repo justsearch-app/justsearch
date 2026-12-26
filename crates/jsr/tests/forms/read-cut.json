@@ -1,0 +1,18 @@
+{
+  "changed_since": null,
+  "clipped": true,
+  "commit": 2,
+  "fingerprint": "f5d813786c5367d5fe26e4d44d753d66ddac2446cb8cd6cb81877efadedc2918",
+  "folder": "/home/ada/docs",
+  "from": 1,
+  "next": {
+    "byte": 1000000,
+    "line": 1
+  },
+  "no_text": null,
+  "path": "long.txt",
+  "text": "word é漢 word é漢 word é漢 word é漢 word é漢 word é漢 word é漢 word é漢 word é漢 word é漢 word é漢 word é漢 word é漢 word é漢 word é漢 word é漢 word é漢 word é漢 wo…",
+  "to": 1,
+  "total": 1,
+  "version": "780287eb2aa3b69aac6b49970a6f63e7"
+}

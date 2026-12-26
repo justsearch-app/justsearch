@@ -1,0 +1,19 @@
+[
+  {"path": "/added_tokens/0/single_word", "value": [], "field": "single_word"},
+  {"path": "/added_tokens/0/normalized", "field": "normalized"},
+  {"path": "/added_tokens/0/id", "value": "2", "field": "id:"},
+  {"path": "/version", "value": 1, "field": "version"},
+  {"path": "/normalizer/type", "value": "Lowercase", "field": "normalizer: type"},
+  {"path": "/normalizer/pattern/String", "value": [], "field": "pattern: String"},
+  {"path": "/pre_tokenizer/split", "field": "pre_tokenizer: split"},
+  {"path": "/pre_tokenizer", "value": ["Metaspace", "▁", "always", true], "field": "pre_tokenizer"},
+  {"path": "/model/byte_fallback", "value": 1, "field": "byte_fallback"},
+  {"path": "/model/vocab/a", "value": 5.0, "field": "vocab"},
+  {"path": "/model/merges/0", "value": "b c", "field": "merges"},
+  {"path": "/post_processor/single/0/SpecialToken/type_id", "value": "0", "field": "type_id"},
+  {"path": "/post_processor/pair/3/Sequence/id", "value": "A", "field": "Sequence: id"},
+  {"path": "/post_processor/special_tokens/<bos>/ids/0", "value": 1, "field": "ids"},
+  {"path": "/decoder/decoders/1/type", "value": "Fuse", "field": "type"},
+  {"path": "/truncation/max_length", "value": "8192", "field": "truncation: max_length"},
+  {"path": "/padding/pad_to_multiple_of", "field": "padding: pad_to_multiple_of"}
+]

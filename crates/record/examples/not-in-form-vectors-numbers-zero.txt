@@ -1,0 +1,2 @@
+Not in form. vectors numbers count outside 1..=4096.
+The numbers count is zero and the vectors part is empty.

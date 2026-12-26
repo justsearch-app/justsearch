@@ -1,0 +1,40 @@
+/* What every part of the window uses: type, buttons, the tip, one line of news. What they look like is values.css, signs and menus are parts.css. Owner: shared. */
+@font-face{font-display:swap;font-family:Inter;src:url(/text.otf);font-weight:400}
+@font-face{font-display:swap;font-family:Inter;src:url(/medium.otf);font-weight:500}
+@font-face{font-display:swap;font-family:Inter;src:url(/strong.otf);font-weight:600 900}
+@font-face{font-display:swap;font-family:Book;src:url(/book.ttf);font-weight:400}
+@font-face{font-display:swap;font-family:Book;src:url(/title.ttf);font-weight:500 900}
+:root{font:14px/1.45 Inter,system-ui,sans-serif;letter-spacing:-.012em}
+*{box-sizing:border-box;scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--muted) 42%,transparent) transparent}
+[hidden]{display:none!important}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(100%);pointer-events:none}
+/* Below the window it would let the whole page scroll whenever something gets the keyboard. */
+#speak{position:fixed;top:0}
+body{margin:0;color:var(--ink);background:var(--paper);overflow:hidden}
+main{width:100%;height:100vh;isolation:isolate}
+button,input,select{font:inherit;letter-spacing:inherit;background:transparent;color:inherit;border:0;padding:0;line-height:inherit;min-width:0}
+button{border-radius:var(--corner);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:32px;padding:4px 8px;white-space:nowrap;user-select:none;transition:background var(--pace)}
+button:hover:not(:disabled){background:var(--hover);color:var(--ink)}
+button:disabled{opacity:.52;cursor:default}
+button:focus-visible,[tabindex]:focus-visible,input:focus-visible,summary:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+button.primary{background:var(--accent);color:var(--paper);font-weight:500;padding:8px 14px}
+button.primary:hover:not(:disabled){color:var(--paper);background:color-mix(in srgb,var(--accent) 88%,var(--ink))}
+.bar{display:flex;align-items:center;gap:10px;min-width:0}
+.spare{flex:1}
+.cut{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.path{overflow-wrap:anywhere;unicode-bidi:isolate;white-space:pre-wrap;flex:1;min-width:0}
+header{position:relative;z-index:var(--layer-low)}
+#message{position:fixed;inset:auto 50% 64px auto;pointer-events:none;transform:translateX(50%);background:var(--night);color:var(--on-night);box-shadow:var(--floating);max-width:min(90vw,540px);width:max-content;padding:11px 15px;border-radius:var(--corner-float);font-size:var(--text-note);z-index:var(--layer-notice);overflow-wrap:anywhere}
+svg{display:block;width:18px;height:18px;pointer-events:none}
+/* Why something can’t be shown, and what helps (unshown, base.js): in the middle of its place, or as a line above what is left. */
+.unshown{display:grid;place-content:center;justify-items:center;gap:8px;padding:16px;color:var(--sub);text-align:center}.unshown>p{margin:0}
+.unshownActs{display:flex;flex-wrap:wrap;justify-content:center;gap:0 8px}.unshownActs button{padding:5px 8px;color:var(--accent);font-weight:600}
+.unshown:is(.above,.short){display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:2px 8px}.unshown.above>p{margin:0}
+.unshown.above{padding:8px 16px;border-bottom:1px solid var(--rule);color:var(--ink)}.above>p:not(:first-child){flex-basis:100%;color:var(--muted)}
+mark{color:inherit;background:var(--hit)}
+.warning{margin:0 0 15px;padding:8px 11px;background:var(--mat);border-radius:var(--corner);color:var(--sub);font-size:var(--text-note);line-height:1.5;overflow-wrap:anywhere}
+summary{cursor:pointer;color:var(--sub);font-size:var(--text-note);padding:5px 0}
+.tabWrap{position:fixed;top:0;left:0;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+/* One tooltip for every explanation, on pointing and on keyboard focus. */
+#tip{position:fixed;z-index:var(--layer-tip);margin:0;background:var(--night);color:var(--on-night);padding:7px 11px;border-radius:var(--corner-float);font-size:var(--text-note);line-height:1.45;max-width:min(320px,90vw);pointer-events:none;white-space:pre-line;box-shadow:var(--floating);overflow-wrap:anywhere}
+:root.larger #tip{max-width:min(380px,90vw)}

@@ -1,0 +1,100 @@
+{
+  "at": "2026-12-11T22:13:12Z",
+  "files": {
+    "failed": {
+      "invalid PNG header": 1
+    },
+    "findable_by_words": 5,
+    "listed": 5,
+    "not_on_this_machine": 0,
+    "waiting": {
+      "reading": 0,
+      "recognition": 0,
+      "recognition_again": 0,
+      "vectors": 5
+    },
+    "with_vectors_share": 0.0,
+    "without_text": 1
+  },
+  "folders": [
+    {
+      "inside": null,
+      "last_complete": "2026-12-11T22:13:11Z",
+      "left_out_as_a_whole_by": null,
+      "look": "complete",
+      "path": "/home/ada/docs"
+    }
+  ],
+  "found_by_last_run": {
+    "languages": null,
+    "models": [],
+    "recogniser": null
+  },
+  "index": {
+    "commit": 2,
+    "found": "ok",
+    "last_commit": "2026-12-11T22:13:12Z"
+  },
+  "no_run_since": null,
+  "oldest_check": "2026-12-11T22:13:11Z",
+  "places": {
+    "data": 3832075,
+    "models": 0,
+    "run": 586,
+    "settings": 567
+  },
+  "run": {
+    "lock_held": false,
+    "run": null,
+    "since": null,
+    "work": null
+  },
+  "runs": [
+    {
+      "complete": true,
+      "end": "2026-12-11T22:13:12Z",
+      "failed": 1,
+      "kind": "light",
+      "not_seen": 0,
+      "peak_mb": 28,
+      "read": 5,
+      "reason": "done",
+      "run": 1,
+      "start": "2026-12-11T22:13:11Z",
+      "why": null
+    }
+  ],
+  "schedule": {
+    "full_on_battery": null,
+    "on": "no"
+  },
+  "settings": {
+    "change": 1,
+    "found": "ok",
+    "last_changes": [
+      {
+        "at": "2026-12-11T22:13:11Z",
+        "change": 1,
+        "what": "folders",
+        "who": "command"
+      }
+    ],
+    "last_run_change": 1,
+    "ocr_languages": [
+      {
+        "installed": null,
+        "name": "eng"
+      }
+    ],
+    "pace": "gentle",
+    "work": "on"
+  },
+  "stopped": null,
+  "version": "0.1.0",
+  "waiting_for_full_run": {
+    "files_for_vectors": 5,
+    "last_full_start": null,
+    "light_runs_since": 1,
+    "pages": 0
+  }
+}

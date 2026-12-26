@@ -1,0 +1,30 @@
+/* Signs, small menus, and more contrast when the system asks for it. It loads after the rules it stands above. Owner: shared. */
+/* A sign: a button that is only an icon (sign() in look/base.js). */
+.sign:is(button){display:grid;place-items:center;flex:none;width:32px;height:32px;min-height:0;padding:0;color:var(--sub);border-radius:var(--corner)}
+.sign:is(button):is(:hover,:focus-visible){color:var(--ink);background:var(--hover)}
+.sign:is(button)[aria-pressed=true]{color:var(--accent);background:var(--active)}.sign:is(button)[aria-disabled=true]{opacity:.35;cursor:default;background:none}
+.sign:is(button) svg{width:var(--sign);height:var(--sign)}
+/* One line to write in, on paper. */
+.field:is(input){display:block;width:100%;height:40px;padding:0 12px;border-radius:var(--corner);background:var(--mat);cursor:text}.field::placeholder{color:var(--muted);opacity:1}.field:is(input):focus-visible{outline-offset:0}
+/* A small menu, the same at a button and at the pointer (Menu in look/parts.js). */
+.spaceMenu{position:fixed;z-index:var(--layer-menu);min-width:190px;max-width:min(340px,calc(100vw - 16px));max-height:70vh;overflow:auto;padding:5px;border-radius:var(--corner-float);background:var(--paper);box-shadow:var(--floating)}
+.spaceMenu button{display:flex;align-items:center;gap:22px;min-height:0;width:100%;text-align:start;padding:8px 11px;border-radius:var(--corner);font-size:var(--text-note);white-space:nowrap}.spaceMenu button>.cut{flex:1;min-width:0}
+.spaceMenu kbd{font:inherit;font-size:var(--text-small);color:var(--sub)}
+.spaceMenu button:is(:hover,:focus-visible){background:var(--hover);outline:0}.spaceMenu .on{font-weight:600}.spaceMenu .on::after{content:"  ✓";color:var(--accent)}
+.spaceMenu hr{border:0;border-top:1px solid var(--rule);margin:5px 0}.spaceMenu p{overflow-wrap:anywhere;margin:4px 11px 6px;font-size:var(--text-small);color:var(--sub)}
+/* A few pieces beside their button (Popup in look/parts.js). */
+.popup{position:fixed;z-index:var(--layer-menu);width:min(420px,calc(100vw - 24px));max-height:calc(100vh - 24px);overflow:auto;padding:14px 18px 16px;border-radius:var(--corner-sheet);background:var(--paper);box-shadow:var(--over-all);font-size:var(--text-note);line-height:1.5;color:var(--sub)}
+.popup h2{margin:0 36px 6px 0;font:500 var(--text-name)/1.3 var(--serif);letter-spacing:-.02em;color:var(--ink)}.popup>.sign{position:absolute;right:10px;top:10px}.popup p{margin:8px 0;overflow-wrap:anywhere}
+/* A thing on its way (look/travel.js). The wide shadow comes once it stands. */
+.travel{position:fixed;left:0;top:0;overflow:hidden;z-index:var(--layer-carried);pointer-events:none;border-radius:var(--corner-sheet);background:var(--paper);box-shadow:var(--floating);will-change:transform}
+.travelLook{position:absolute;left:0;top:0;overflow:hidden;transform-origin:0 0}.travelLook>*{box-shadow:none!important;border-radius:0!important}.travelLook *{animation:none!important}
+/* What travelled is still there and the file is not: the words over the picture. */
+.travelSaid{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);margin:0;padding:9px 14px;border-radius:var(--corner-float);background:var(--paper);color:var(--sub);font-size:var(--text-note);box-shadow:var(--floating)}
+/* More contrast (its colours are in values.css): the result surround and the underlined search words also work
+   without relying on the difference between two fills. */
+@media (prefers-contrast:more){
+ #find,.spacePane{outline:1px solid CanvasText}
+ mark{color:MarkText;background:Mark;text-decoration:underline;text-underline-offset:.14em}
+ button:focus-visible,[tabindex]:focus-visible,input:focus-visible,summary:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid CanvasText;outline-offset:1px}
+ .cellTable .citedCell{background:Canvas;color:CanvasText;outline:3px double CanvasText;outline-offset:-3px}
+}

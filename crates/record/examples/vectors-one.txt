@@ -1,0 +1,3 @@
+In form. 1 passage, 3 numbers per vector.
+Passage 0 hashes the text `passage 0`. Its vector is (1, -0, 0) and its token count is 2.
+The maker is bekko-a8m. Notes are absent.

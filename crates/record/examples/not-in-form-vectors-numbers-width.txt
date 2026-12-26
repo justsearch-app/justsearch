@@ -1,0 +1,2 @@
+Not in form. vectors numbers width.
+The numbers part has three bytes, 03 00 00.

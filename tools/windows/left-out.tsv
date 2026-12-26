@@ -1,0 +1,11 @@
+# Tests the Windows run leaves out on purpose: part<TAB>program<TAB>test<TAB>reason (tools/windows.py).
+engine	path	helper_title_survives_the_process_boundary	needs Python in the guest (runs python3 as the helper)
+engine	helpers	each_helpers_time_counts_from_its_own_start	needs Python in the guest (runs python3 as a helper)
+engine	migrated	d12_each_record_bound_raised_alone_or_while_another_is_lowered	needs Python in the guest (tests/parts_helper.py)
+engine	migrated	d15_extra_lasting_field_names_survive_the_helper_and_index	needs Python in the guest (tests/parts_helper.py)
+engine	migrated	d17_dump_distinguishes_different_parts_and_equals_identical_parts	needs Python in the guest (tests/parts_helper.py)
+store	real	a_link_in_a_file_s_place_is_not_followed	creating a symbolic link needs a privilege the ordinary test user does not hold (no Developer Mode); junctions are tested instead
+store	real	a_swap_during_opening_never_gives_outside_bytes	creating a symbolic link needs a privilege the ordinary test user does not hold (no Developer Mode); junctions are tested instead
+store	ported	a10_create_name_links_never_touch_existing_or_missing_targets	creating a symbolic link needs a privilege the ordinary test user does not hold (no Developer Mode); junctions are tested instead
+store	ported	c12_every_opened_file_kind_refuses_links_for_reads_and_locks	creating a symbolic link needs a privilege the ordinary test user does not hold (no Developer Mode); junctions are tested instead
+store	ported	c12_a_late_link_collision_cannot_write_outside	creating a symbolic link needs a privilege the ordinary test user does not hold (no Developer Mode); junctions are tested instead

@@ -1,0 +1,15 @@
+[package]
+name = "jsr-render"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+planted = []
+
+[dependencies]
+hayro.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,17 @@
+/* Rows with what changes them, a question, how far something is, what opens under its button (look/rows.js). Owner: shared. */
+.formRow{display:flex;align-items:center;gap:6px 10px;min-height:42px;padding:4px 10px;margin:0 -10px;border-radius:var(--corner)}
+.formRow.whole{cursor:pointer}.formRow.whole:hover{background:var(--hover)}.formRow.whole:has(input:disabled){cursor:default;background:none}
+.rowName{flex:1;min-width:0;overflow-wrap:anywhere}.rowName small{display:block;font-size:var(--text-note);line-height:1.4;color:var(--sub)}.rowName .alarm{color:var(--alert)}
+/* On or off. */
+input[role=switch]{appearance:none;flex:none;position:relative;width:38px;height:22px;margin:0;border-radius:99vw;background:color-mix(in srgb,var(--muted) 45%,var(--paper));cursor:pointer;transition:background var(--pace)}
+input[role=switch]::after{content:"";position:absolute;left:3px;top:3px;width:16px;height:16px;border-radius:50%;background:var(--paper);transition:left var(--pace)}
+input[role=switch]:checked{background:var(--accent)}input[role=switch]:checked::after{left:19px}
+input[role=switch]:disabled{opacity:.45;cursor:default}
+/* What can be done, beside words: in the colour of what can be pressed; the one that is offered lies on its ground. */
+.act{color:var(--accent);font-weight:500;white-space:normal;text-align:start}.act.quiet{color:var(--sub);font-weight:400;font-size:var(--text-note)}
+.act.offered{flex:none;padding:5px 12px;background:var(--active)}
+.askFirst{padding:12px 14px;border-radius:var(--corner-float);background:var(--mat);font-size:var(--text-note);line-height:1.5}.askFirst p{margin:0 0 8px;overflow-wrap:anywhere}.askFirst .bar{justify-content:flex-end;flex-wrap:wrap}
+.askFirst .bar button:not(.primary){color:var(--accent);font-weight:500}
+.band{height:8px;border-radius:99vw;background:var(--rule);overflow:hidden}.band i{display:block;height:100%;border-radius:inherit;background:var(--accent);transition:width var(--pace-open)}
+.under:not([hidden]){display:grid;gap:8px}
+@media(prefers-contrast:more){input[role=switch]{outline:1px solid CanvasText}}

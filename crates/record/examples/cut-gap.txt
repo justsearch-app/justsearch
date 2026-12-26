@@ -1,0 +1,1 @@
+One text form 1 record; maker pdf 2; bounds chars=20;pdf-form-nesting=16; outcome cut pdf-form-nesting; text before\n\nafter. This is a cut with a gap: an intervening form is omitted, and the later text is retained as the notes say. Physical page 1 begins at byte 0.

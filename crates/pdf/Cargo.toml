@@ -1,0 +1,20 @@
+[package]
+name = "jsr-pdf"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+planted = []
+
+[dependencies]
+jsr-record.workspace = true
+unicode-normalization.workspace = true
+miniz_oxide.workspace = true
+aes.workspace = true
+md-5.workspace = true
+sha2.workspace = true
+
+[lints]
+workspace = true
