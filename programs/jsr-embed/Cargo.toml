@@ -1,0 +1,29 @@
+[package]
+name = "jsr-embed-runner"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[workspace]
+
+[[bin]]
+name = "jsr-embed"
+path = "src/main.rs"
+
+[dependencies]
+jsr-embed = { path = "../../crates/embed" }
+jsr-model-runtime = { path = "../model-runtime" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "=1.0.157"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+unreachable = "deny"
+
+[profile.release]
+debug = 1

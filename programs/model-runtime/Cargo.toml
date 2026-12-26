@@ -1,0 +1,24 @@
+[package]
+name = "jsr-model-runtime"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[workspace]
+
+[features]
+planted = []
+
+[dependencies]
+ort-sys = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "disable-linking", "api-18"] }
+libloading = "=0.7.4"
+sha2 = "0.10"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+unreachable = "deny"

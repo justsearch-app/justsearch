@@ -1,0 +1,90 @@
+{
+ "1 Find a file.pdf": {
+  "page": 1,
+  "ratio": 0.5902,
+  "cut": [
+   0.0641,
+   0.0805,
+   0.9275,
+   0.8258
+  ],
+  "print": "c60d2d1a599dccbac54d99e011c62392e534d840127a9030980f56759b3240e6"
+ },
+ "3 Find a photo.pdf": {
+  "page": 1,
+  "ratio": 0.5902,
+  "cut": [
+   0.0641,
+   0.0825,
+   0.9302,
+   0.7079
+  ],
+  "print": "806a20c9d9e2dc5eb8ec9091874b34c38e1bcc9d18b5feadd245dc03e4d8afd5"
+ },
+ "4 Keep a passage.pdf": {
+  "page": 1,
+  "ratio": 0.5902,
+  "cut": [
+   0.0611,
+   0.0826,
+   0.9183,
+   0.7574
+  ],
+  "print": "d27c439278c57fe62f94fd440bca349529e95b9be3a8b009d5eade4a20c46822"
+ },
+ "5 Copy several.pdf": {
+  "page": 1,
+  "ratio": 0.5902,
+  "cut": [
+   0.0643,
+   0.0819,
+   0.9452,
+   0.7122
+  ],
+  "print": "ad45775c0c7df9067175e2ec9b56ecacacd4c395c68eda7ab1b97e40bdf2a2b4"
+ },
+ "What Settings can add.pdf": {
+  "page": 1,
+  "ratio": 0.8752,
+  "cut": [
+   0.0417,
+   0.0237,
+   0.9301,
+   0.9367
+  ],
+  "print": "ffc017f88102152619a04d59aa0a6a00727e4864f765a9b59aaf5884d19ff3f2"
+ },
+ "What the switches do.pdf": {
+  "page": 1,
+  "ratio": 0.8752,
+  "cut": [
+   0.0417,
+   0.0229,
+   0.9256,
+   0.8476
+  ],
+  "print": "49db97a1257c7d4979c658deab4c449c09c5e4922f51e7cd21c28311fd01eea8"
+ },
+ "Switch Spaces.pdf": {
+  "page": 1,
+  "ratio": 0.5355,
+  "cut": [
+   0.0634,
+   0.0715,
+   0.8847,
+   0.6559
+  ],
+  "print": "c0bbef54b51214615096d693943b36037bc58cf8cc3716a39f822cf996272a2d"
+ },
+ "Remove a Space.pdf": {
+  "page": 1,
+  "ratio": 0.5355,
+  "cut": [
+   0.0643,
+   0.0906,
+   0.9299,
+   0.7848
+  ],
+  "print": "44f0b5072f06c8f5e01f2903a7f42cd8fccc22e892cf33438d39ff827b9da965"
+ }
+}

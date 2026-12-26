@@ -1,3 +1,0 @@
-{"type":"user","timestamp":"2026-08-01T00:01:00.000Z","isSidechain":true,"message":{"content":"fixture subagent brief"}}
-{"type":"assistant","timestamp":"2026-08-01T00:01:01.000Z","isSidechain":true,"message":{"id":"sub-msg-1","model":"claude-sonnet-5","content":[{"type":"text","text":"On it."},{"type":"tool_use","id":"sub-tu-1","name":"Grep","input":{"pattern":"foo"}}],"usage":{"input_tokens":40,"cache_read_input_tokens":1000,"cache_creation_input_tokens":200,"output_tokens":12}}}
-{"type":"user","timestamp":"2026-08-01T00:01:02.000Z","isSidechain":true,"message":{"content":[{"type":"tool_result","tool_use_id":"sub-tu-1","is_error":false,"content":"match: foo.txt"}]}}

@@ -1,0 +1,29 @@
+/* A Word file as it looks on paper. Its measure is points, like that of a slide. */
+.fvwStage{position:absolute;left:0;top:0;width:0;height:0;overflow:hidden;visibility:hidden;contain:strict;text-rendering:geometricPrecision}
+.fvwBench{position:absolute;left:0;top:0;zoom:16;transform-origin:0 0;transform:scale(.0625)}
+.fvwBench>*{position:absolute;left:0;top:0}
+.fvwFlow{position:absolute;display:flow-root;line-height:0;color:#000;overflow-wrap:break-word}
+.fvwFlow p{line-height:0;tab-size:0}
+.fvBuilt .fvwFlow p,.fvwStage .fvwFlow p{position:relative;margin:0;white-space:pre-wrap;overflow-wrap:break-word}
+.fvwCut{position:absolute;overflow:hidden}
+.fvwTab{display:inline-block;position:relative;width:0;height:0;text-indent:0;white-space:pre;user-select:none}
+.fvwTab::after{content:'';position:absolute;inset:auto 0 0 0;height:.3em;background:radial-gradient(circle at 50% 70%,currentColor .055em,transparent .065em) 100% 0/.3em 100%}
+.fvwTab:not([data-lead])::after{content:none}
+.fvwTab[data-lead="2"]::after{background:linear-gradient(90deg,currentColor 55%,transparent 0) 100% 60%/.35em .05em repeat-x}
+.fvwTab[data-lead="3"]::after{background:none;border-bottom:.06em solid}
+.fvwTab[data-lead="4"]::after{bottom:.2em}
+.fvwHold{display:inline-block;text-indent:0;white-space:pre}
+.fvwLabel{text-indent:0}
+.fvwThing{display:inline-block;position:relative;text-indent:0;vertical-align:baseline;line-height:normal;white-space:normal;text-align:start}
+.fvwFloat{text-indent:0}
+.fvwAt{position:absolute;text-indent:0;line-height:normal}
+.fvwBox{position:absolute;box-sizing:border-box;display:flex;flex-direction:column}
+.fvwBox>.fvwFlow,.fvwFree>.fvwFlow{position:relative;width:100%;flex:none}
+.fvwMark{display:inline-block;width:0;height:0}
+.fvwTable{border-collapse:collapse;table-layout:fixed;line-height:0}
+.fvwTable td{padding:0;box-sizing:border-box;overflow-wrap:break-word}
+.fvwTable td>div{display:flow-root}
+.fvwGone{visibility:hidden;user-select:none}
+.fvwRule{height:.5px;background:#000}
+.fvwEdge{position:absolute;pointer-events:none}
+.fvBuilt .fvwAway,.fvwStage .fvwAway{display:block;margin:0}

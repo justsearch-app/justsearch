@@ -1,0 +1,130 @@
+/* The ground kept files stand on, and the files opened over it. */
+#canvasShell{overflow:hidden;background:var(--desk)}
+#canvasShell [hidden]{display:none!important}
+#spaceTabs{display:flex;align-items:center;flex:0 1 auto;min-width:0;max-width:45%;padding-inline-end:4px;border-inline-end:1px solid var(--rule)}
+.spaceTab{display:flex;align-items:center;gap:5px;height:34px;padding:0 6px 0 11px;border-radius:var(--corner-float);color:var(--ink);font-weight:600;font-size:var(--text);min-width:0}
+.spaceTab svg{width:15px;height:15px;color:var(--sub);flex:none}.spaceTab:hover{background:var(--active)}
+.spaceName{width:170px;height:32px;padding:0 9px;border:1px solid var(--accent);border-radius:var(--corner);background:var(--paper);color:var(--ink);font:600 var(--text-note)/1 Inter,system-ui,sans-serif}
+#spaceUndo button{font-weight:600;padding:5px 8px}
+#spaceStage{position:absolute;inset:0;overflow:hidden}
+
+#canvasGround{position:absolute;inset:0}
+/* Behind a file that stands large the ground is not painted and keeps its layout: laid out anew, a
+   heavy card would hold the window each time it came back. So each card is cut off from all around it. */
+#canvasGround[inert]{content-visibility:hidden;visibility:hidden}
+#canvasSurface{position:absolute;inset:0}
+#canvasSurface{overflow:hidden;touch-action:none;overscroll-behavior:none;cursor:default;user-select:none;-webkit-user-select:none;background:var(--desk)}
+#canvasSurface.grab,#canvasSurface.grab *{cursor:grab!important}#canvasSurface.pushed,#canvasSurface.pushed *{cursor:grabbing!important}
+#canvasSurface:focus-visible{outline:2px solid var(--accent);outline-offset:-3px}
+#canvasWorld{position:absolute;left:0;top:0;transform-origin:0 0}
+#canvasEmpty{position:absolute;top:0;bottom:0;left:calc(var(--dockX,50vw) - var(--free,100vw)/2);width:var(--free,100vw);margin:0;display:grid;place-items:center;pointer-events:none;color:var(--sub);font-size:var(--text)}
+.canvasDragging #canvasEmpty{visibility:hidden}
+.spaceCard,.cardFace{contain:strict}
+.spaceCard{position:absolute;border-radius:var(--corner-sheet);background:var(--paper);box-shadow:var(--at-rest);cursor:default}
+/* Drawn very small, a shadow leaves a line beside the card. */
+.tiny .spaceCard{box-shadow:var(--edge)}
+.spaceCard:hover{box-shadow:0 0 0 1px color-mix(in srgb,var(--accent) 40%,transparent),var(--at-rest)}
+:is(.spaceCard:has(.spaceGrip:focus-visible),.keys .spaceCard:has(.spaceGrip:focus)){box-shadow:0 0 0 2px var(--accent)}.spaceCard.picked{box-shadow:0 0 0 2.5px var(--accent)}
+/* Its file is open: what is left at its place is a pale print. */
+.spaceCard.reading:not(.picked){background:none;box-shadow:inset 0 0 0 1px var(--rule)}.spaceCard.reading .cardIn{opacity:.34}
+.spaceCard.held{box-shadow:var(--floating);cursor:grabbing}.spaceCard.held.picked{box-shadow:0 0 0 2.5px var(--accent),var(--floating)}
+.spaceCard.probe{visibility:hidden}
+.cardIn{position:relative}
+.spaceGrip{display:block;width:100%;min-height:0;padding:15px 18px 0;text-align:start;white-space:normal;border-radius:var(--corner-sheet);font:500 calc(var(--text-name)*var(--grow,1))/1.2 var(--serif);letter-spacing:-.01em;color:var(--ink);cursor:inherit;user-select:none}
+button.spaceGrip:is(:hover,:focus-visible){background:none;outline:0}
+.cardName{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden;overflow-wrap:anywhere}
+.cardName.ends{display:block}.cardName.ends>small{display:none}.cardName.ends:not(.one)>.keepEnd{display:block}.cardName.ends:not(.one) .nameHead{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:var(--lines);white-space:normal}.cardName.ends:not(.one) .nameTail{display:block;white-space:pre-line}
+.spaceCard.named .cardIn>:not(.spaceGrip){visibility:hidden}.spaceCard.text.named:not(:has(.cardSays,.told)) .cardIn{display:grid;align-items:center;height:100%;padding:0}.spaceCard.text.named:not(:has(.cardSays,.told)) .spaceGrip{padding-block:0}
+.cardName small{white-space:nowrap;font-size:.6em;color:var(--muted);font-weight:400}.cardMore{display:block;margin-top:3px;font:400 var(--text-small)/1.3 Inter,sans-serif;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cardNew{display:block;margin-top:4px;font:500 calc(var(--text-small)*var(--grow,1))/1.3 Inter,sans-serif;color:var(--accent)}
+.cardDay{display:block;margin-bottom:3px;font:500 calc(var(--text-small)*var(--grow,1))/1.3 Inter,sans-serif;color:var(--accent);font-variant-numeric:tabular-nums}
+.cardSays{padding:7px 18px 16px;font-size:calc(var(--text-note)*var(--grow,1));line-height:1.45;color:var(--muted);white-space:pre-line;overflow-wrap:anywhere}
+.cardSays.lines{white-space:pre;font-family:ui-monospace,monospace;font-size:calc(var(--text-small)*var(--grow,1));overflow:hidden}.cardSays b{display:block;font-weight:500;color:var(--sub);margin-bottom:3px}
+.spaceCard.text:not(:has(.cardSays)) .cardIn,.spaceCard.look .spaceGrip{padding-bottom:12px}
+/* What goes on below fades away. */
+.spaceCard.more{--fade:44px}.spaceCard.lost.more{--fade:20px}.spaceCard.more .cardIn{-webkit-mask:linear-gradient(var(--ink) calc(100% - var(--fade)),transparent calc(100% - 6px));mask:linear-gradient(var(--ink) calc(100% - var(--fade)),transparent calc(100% - 6px));height:100%;overflow:hidden}
+.cardRows{margin:9px 0 8px;overflow:hidden;font-size:calc(var(--text-note)*var(--growpic,1))}
+.cardRows table{border-collapse:collapse;width:100%}.cardRows :is(td,th){padding:.36em .8em;border-bottom:1px solid var(--rule);text-align:start;white-space:nowrap;line-height:1.4;font-weight:400;color:var(--sub);max-width:190px;overflow:hidden;text-overflow:ellipsis}
+.cardRows th{color:var(--muted)}.cardRows .num{text-align:end;font-variant-numeric:tabular-nums}.cardRows :is(td,th):first-child{padding-left:18px}.cardRows :is(td,th):last-child{padding-right:18px}.cardRows tr:last-child td{border:0}
+.cardFace{position:relative;overflow:hidden;background:var(--mat)}.cardFace:not(.bare){flex:1 1 auto;min-height:0}.spaceCard:is(.photo,.look) .cardIn{display:flex;flex-direction:column;height:100%}.spaceCard:is(.photo,.look) .spaceGrip{flex:none}.spaceCard.photo .cardFace{border-radius:var(--corner-sheet) var(--corner-sheet) 0 0}.spaceCard.look .cardFace{border-radius:0 0 var(--corner-sheet) var(--corner-sheet)}
+.spaceGrip.small{padding:9px 18px;font:400 calc(var(--text-note)*var(--grow,1))/1.3 Inter,sans-serif;letter-spacing:0;color:var(--sub)}.spaceGrip.small .cardName{display:block;white-space:nowrap;text-overflow:ellipsis}
+/* Until its picture stands: its words, or what is under way. */
+.look .cardFace.waits{background:none}.cardFace.late::after{content:var(--opening,'Opening…');display:block;padding:7px 18px;font-size:calc(var(--text-note)*var(--grow,1));color:var(--muted)}
+/* The margins a file view leaves around a page stay outside. */
+.cardPage,.cardOver,.cardView{position:absolute;inset:0}.cardPage>img{display:block;width:100%;height:100%}.cardPage.coming{visibility:hidden}.cardSheet{transform-origin:0 0}
+.cardFace .fvPage{box-shadow:none}.cardFace .fvNote{display:none}.cardFace .fvScroll{overflow:hidden}.cardFace *{pointer-events:none}
+/* A passage in the colour of the program */
+.spaceCard.slip{background:var(--slip)}.spaceCard.slip .spaceGrip{font:400 var(--text-name)/1.4 var(--serif);padding:16px 18px 6px 36px}
+.spaceCard.slip .spaceGrip::before{content:"“";position:absolute;left:12px;top:9px;font:500 calc(var(--text-head)*1.5)/1 var(--serif);color:var(--accent);opacity:.55}
+.cardWords{white-space:pre-line;overflow-wrap:anywhere}
+.cardFrom{display:flex;gap:10px;padding:0 18px 12px 36px;font-size:var(--text-small);color:var(--muted)}.cardFrom span{flex:none}
+.cardFace.bare{contain:content;background:none}.spaceCard.look.noFace .spaceGrip{padding-bottom:0}.photo .cardFace.bare{flex:none;padding-top:14px}
+.cardOut{position:absolute;right:4px;top:4px;width:28px;height:28px;min-height:0;opacity:0;background:var(--paper)!important}.spaceCard.slip .cardOut{background:var(--slip)!important}.spaceCard:is(:hover,:has(:focus-visible)) .cardOut{opacity:1}
+.cardCorner{position:absolute;right:0;bottom:0;width:20px;height:20px;cursor:nwse-resize;opacity:0}.cardCorner::after{content:"";position:absolute;right:5px;bottom:5px;width:8px;height:8px;border:solid var(--muted);border-width:0 2px 2px 0;border-radius:0 0 var(--corner) 0}
+.spaceCard:hover .cardCorner{opacity:1}@media(hover:none){.cardOut,.cardCorner{opacity:1}}
+.spaceCard .spaceLost{height:auto}.spaceCard.lost .spaceLost{padding:4px 10px 0 18px}.spaceCard.lost .spaceLost:last-child{padding-bottom:10px}.short>.unshownActs{margin-left:-8px}.spaceLost.short{justify-content:flex-start;gap:0 16px;padding:0 10px 6px 34px;text-align:start;font-size:calc(var(--text-note)*min(var(--grow,1),1.8))}
+/* Far away: fewer words, but ones that can be read */
+.far .cardName{-webkit-line-clamp:4}.far .cardName small,.far .cardSays b,.far .cardMore,.far .cardFrom{display:none}
+.unlaid{visibility:hidden}
+/* What an assistant put there is told by its day and a few words. Its first lines are small as on a page seen from there, and gone where they would only be specks. */
+.far .spaceCard:has(.told) :is(.cardSays,.cardRows){font-size:var(--text-note)}.least .spaceCard:has(.told) :is(.cardSays,.cardRows){display:none}.told .cardName{-webkit-line-clamp:var(--above,4)}.far .told .cardName{-webkit-line-clamp:var(--room,3)}.far .spaceCard.look:has(.told) .spaceGrip{padding-bottom:20px}#canvasWorld .measured:has(.told) :is(.cardSays,.cardRows){display:block}
+.tiny .spaceGrip:not(.small){font-size:calc(var(--text-read)*var(--grow,1));line-height:1.12;padding:12px 14px 0}
+.far .slip .spaceGrip{font-size:calc(var(--text-read)*min(var(--grow,1),1.4));line-height:1.18;padding:7px 16px}.far .slip .spaceGrip::before{display:none}
+.spaceCard.look .spaceGrip{font-size:calc(var(--text-name)*min(var(--grow,1),1.6))}
+/* Measured at full size, whatever the view is. */
+.world .measured,#canvasWorld .measured{--grow:1;--growpic:1}
+#canvasWorld .measured .cardName{-webkit-line-clamp:4}#canvasWorld .measured .cardName small{display:inline}#canvasWorld .measured :is(.cardSays b,.cardMore){display:block}
+#canvasWorld .measured .cardFrom{display:flex}#canvasWorld .measured .cardIn{height:auto;-webkit-mask:none;mask:none}
+#canvasWorld .measured.slip .spaceGrip{font-size:var(--text-name);line-height:1.4;padding:16px 18px 6px 36px}#canvasWorld .measured:not(.slip) .spaceGrip:not(.small){font-size:var(--text-name);line-height:1.2;padding:15px 18px 0}#canvasWorld .measured.look:not(.noFace) .spaceGrip:not(.small){padding-bottom:12px}
+.arrive{animation:arrive var(--pace-open) var(--curve)}@keyframes arrive{from{scale:.94;opacity:.2}}
+.pointedOut{animation:pointedOut calc(var(--pace-open)*4.5)}@keyframes pointedOut{15%,65%{box-shadow:0 0 0 4px var(--accent)}}
+.spaceFrame{position:absolute;border:1px solid var(--accent);background:color-mix(in srgb,var(--accent) 10%,transparent);pointer-events:none}
+/* Groups: a light ground under the cards that belong together */
+.cardGroup{position:absolute;border-radius:var(--corner-sheet);background:color-mix(in srgb,var(--paper) 45%,transparent);box-shadow:inset var(--edge)}
+.cardGroup.idea{background:none;outline:1.5px dashed color-mix(in srgb,var(--accent) 65%,transparent);outline-offset:-1px}
+.cardGroup.aim{background:color-mix(in srgb,var(--accent) 17%,transparent)}
+.cardGroup>header{display:flex;align-items:center;height:42px;padding:0 6px 0 14px;cursor:grab;touch-action:none}
+.groupName{display:block;min-height:0;min-width:20px;max-width:calc(100% + 5px);padding:2px 5px;margin-left:-5px;border-radius:var(--corner);font:500 calc(var(--text-name)*min(var(--grow,1),1.85))/1.1 var(--serif);color:var(--ink);text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:inherit}
+.groupName:is(:hover){background:none}.groupName:focus-visible,.tieName:focus-visible{outline:2px solid var(--accent)}
+input.tieField{border:0;outline:0;background:var(--paper);box-shadow:0 0 0 2px var(--accent);cursor:text;user-select:text;-webkit-user-select:text}
+.cardGroup .sign{position:absolute;right:6px;top:7px;width:28px;height:28px;background:var(--paper);opacity:0}.cardGroup:hover>header .sign,.cardGroup .sign:focus-visible{opacity:1}@media(hover:none){.cardGroup .sign{opacity:1}.groupName{max-width:calc(100% - 29px)}}
+/* Links: thin lines under the cards, an arrow only where a word says what it means */
+.ties{position:absolute;left:0;top:0;width:1px;height:1px;overflow:visible;pointer-events:none}.ties path{fill:none;vector-effect:non-scaling-stroke}
+.tieWay{stroke:var(--ink);stroke-width:1.8;opacity:.36;transition:opacity var(--pace)}.tieHit{stroke:transparent;stroke-width:18;pointer-events:stroke;cursor:pointer}
+.tie circle,.ties .tip{fill:var(--ink);transform:scale(var(--inv,1))}.tie circle{r:4px}.tie :is(.from,.to){opacity:.5;transition:opacity var(--pace)}
+.ties .tip{display:none}.tie.said .to circle{display:none}.tie.said .to .tip{display:block}
+.looking .tie:not(.lit):not(.hot) .tieWay{opacity:.17}.looking .tie:not(.lit):not(.hot) :is(.from,.to){opacity:.25}.looking .tieWord:not(.lit):not(.hot){opacity:.35}
+.tie:is(.lit,.hot) .tieWay{opacity:1;stroke-width:2.2}.tie:is(.lit,.hot) :is(.from,.to){opacity:1}
+.ties.over,.tieWords,.tiePort{z-index:var(--layer-ties)}.over .tieWay{stroke-width:1.6;opacity:.2}
+.tieOwn{stroke:var(--accent);stroke-width:1.3;opacity:.75;stroke-dasharray:3 4}.tiePull{stroke:var(--ink);stroke-width:2.2}
+.tieWords{position:absolute;left:0;top:0}
+.tieWord{position:absolute;translate:-50% -50%;display:flex;align-items:center;gap:2px;border-radius:var(--corner-float);background:var(--desk);transition:opacity var(--pace)}
+.tieName{min-height:0;padding:1px 7px;border-radius:var(--corner-float);font:italic 400 calc(var(--text-read)*var(--grow,1))/1.3 var(--serif);color:var(--sub);white-space:nowrap}.tieName:hover{background:none}
+.tieWord.lit .tieName{color:var(--ink)}.tieWord:is(.empty,.tucked:not(.lit)):not(.hot):not(:focus-within){opacity:0;pointer-events:none}
+.tieWord .sign{display:none;width:24px;height:24px}.tieWord:is(.hot,:focus-within){background:var(--paper);box-shadow:var(--floating);z-index:1}.tieWord:is(.hot,:focus-within) .sign{display:grid}
+.far .tieWord:not(.lit):not(.hot):not(:focus-within){opacity:0}
+.spaceCard.kin{box-shadow:0 0 0 1.5px color-mix(in srgb,var(--accent) 60%,transparent),var(--at-rest)}.linkTo{box-shadow:0 0 0 3px var(--accent)!important}
+.tiePort{position:absolute;width:30px;height:30px;min-height:0;padding:0;margin:-15px 0 0 -15px;background:none!important;cursor:crosshair;touch-action:none;transform:scale(var(--inv,1)) translate(var(--outX,0),var(--outY,0))}
+.tiePort::after{content:"";position:absolute;inset:8px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 3px var(--desk)}.linking,.linking *{cursor:crosshair!important}
+/* While cards travel, frames and links are away at once: they are drawn where the cards will be. */
+.gliding :is(.ties,.tieWords,.cardGroup){opacity:0;transition:none}.gliding .tiePort{opacity:0}.ties,.tieWords,.cardGroup{transition:opacity var(--pace)}
+#canvasFit[aria-disabled=true]{opacity:.45;cursor:default}
+#canvasDock,#canvasActs{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);display:flex;align-items:center;gap:2px;padding:4px;border-radius:var(--corner-float);background:var(--paper);box-shadow:var(--floating);font-size:var(--text-note)}
+#canvasDock button,#canvasActs button{min-width:32px;height:32px;padding:0 8px}#canvasDock button:hover,#canvasActs button:hover{background:var(--active)}
+#canvasDock>button{flex:none;white-space:nowrap}#canvasDock output{min-width:42px;text-align:center;color:var(--sub);font-size:var(--text-small);font-variant-numeric:tabular-nums}
+#canvasActs>*{flex:none;white-space:nowrap}#canvasActs span{padding:0 8px;color:var(--sub)}#canvasDock.bare>:not(#canvasUndo,#canvasRedo){display:none}
+#spaceTake{position:absolute;z-index:var(--layer-notice);height:34px;padding:0 13px;border-radius:var(--corner-float);background:var(--night);color:var(--on-night);font-weight:500;box-shadow:var(--floating)}#spaceTake:hover{background:color-mix(in srgb,var(--night) 90%,var(--on-night));color:var(--on-night)}
+#canvasDrop{position:absolute;z-index:var(--layer-low);pointer-events:none;padding:10px 12px;border-radius:var(--corner-float);border:2px dashed var(--accent);background:color-mix(in srgb,var(--active),transparent 30%);font-size:var(--text-note);font-weight:600;overflow:hidden}
+#spaceUndo{position:absolute;left:50%;width:max-content;max-width:calc(100% - 24px);bottom:62px;transform:translateX(-50%);z-index:var(--layer-bar);display:flex;align-items:center;gap:8px;margin:0;padding:6px 8px 6px 14px;border-radius:var(--corner-float);background:var(--night);color:var(--on-night);font-size:var(--text-note);box-shadow:var(--floating)}
+#spaceUndo button{color:var(--night-accent)}#spaceUndo button:hover{background:var(--night-hover)}
+
+.start :is(#canvasDock:not(.bare),.oneSpace),:is(.start,.open,.covered) #canvasEmpty{display:none}
+#canvasDock,#canvasActs{left:var(--dockX,50%);bottom:var(--dockB,12px);max-width:calc(var(--free,100vw) - 12px)}
+/* Larger type enlarges the bar and with it the place it is given. */
+:root.larger #canvasDock{left:calc(var(--dockX,50vw)/1.15);bottom:calc(var(--dockB,12px)/1.15);max-width:calc((var(--free,100vw) - 12px)/1.15)}
+/* The way on from the guide stands beside the size of the view, above it where the window is narrow. */
+#guideOn{position:absolute;right:12px;bottom:12px;height:40px;padding:0 16px;box-shadow:var(--floating)}
+:root.larger #guideOn{height:46px}
+@media(max-width:760px){#guideOn{bottom:64px}}
+#spaceUndo{left:50%;bottom:calc(var(--dockB,12px) + 52px)}
+.unsorted #canvasSort,.tight #canvasDock>:is(#canvasMinus,#canvasPlus,#canvasScale,#canvasSort){display:none}

@@ -1,0 +1,107 @@
+{
+  "hits": [
+    {
+      "changed": "2026-12-11T22:13:11.078816720Z",
+      "commit": 2,
+      "fingerprint": "1f95eaf3053f6cef1781d653f26fc683cf6ddad29c19f2f9cc638cf5a747e9d3",
+      "folder": "/home/ada/docs",
+      "found_by": "words",
+      "kind": "text",
+      "lines": [
+        {
+          "line": 1,
+          "text": "alpha one"
+        },
+        {
+          "line": 2,
+          "text": "beta two"
+        },
+        {
+          "line": 3,
+          "text": "alpha three"
+        }
+      ],
+      "passage": null,
+      "path": "a.txt",
+      "ranks": {
+        "meaning": null,
+        "words": 1
+      },
+      "record": "1f95eaf3053f6cef1781d653f26fc683cf6ddad29c19f2f9cc638cf5a747e9d304746578740100000000000000060000007465787420323a00000063686172733d31303438353736303b66696c652d62797465733d3130343835373630303b6d656d6f72…",
+      "score": 0.761266240469986,
+      "size": 31,
+      "title": null,
+      "version": "2b215f076252ab63b7084f25d23c5a93"
+    },
+    {
+      "changed": "2026-12-11T22:13:11.078816720Z",
+      "commit": 2,
+      "fingerprint": "9b48b15753b96322ac6cae6c9203a61ba7bc74a8bd3728c5d3321b8cd9af7890",
+      "folder": "/home/ada/docs",
+      "found_by": "words",
+      "kind": "text",
+      "lines": [
+        {
+          "line": 1,
+          "text": "alpha name"
+        }
+      ],
+      "passage": null,
+      "path": "bad�.txt",
+      "path_hex": "626164ff2e747874",
+      "ranks": {
+        "meaning": null,
+        "words": 2
+      },
+      "record": "9b48b15753b96322ac6cae6c9203a61ba7bc74a8bd3728c5d3321b8cd9af789004746578740100000000000000060000007465787420323a00000063686172733d31303438353736303b66696c652d62797465733d3130343835373630303b6d656d6f72…",
+      "score": 0.6734317920393099,
+      "size": 11,
+      "title": null,
+      "version": "ce9422d1e155e7f0c5c29780cad3bb7e"
+    }
+  ],
+  "metadata": {
+    "asked": "words",
+    "at": "e1f3c26a950956cbb9a3291b8334e80e",
+    "code": null,
+    "commit": 2,
+    "count": {
+      "exact": true,
+      "value": 2
+    },
+    "covers": {
+      "listed": 5,
+      "text": 5,
+      "vectors": 0
+    },
+    "fallback": null,
+    "from": 0,
+    "lists": {
+      "meaning": "off: no model at hand",
+      "words": "ran"
+    },
+    "maker": null,
+    "meaning_coverage": {
+      "failed_last_try": {},
+      "over_limit_passages": 0,
+      "served": 0,
+      "waiting": 5
+    },
+    "mode": "words",
+    "more": false,
+    "n": 10,
+    "not_covered": {
+      "exact": true,
+      "failed invalid PNG header": 1,
+      "folders_incomplete": 0,
+      "folders_not_seen": 0,
+      "no-text": 1
+    },
+    "question_cut": false,
+    "ranking": null,
+    "ranking_reason": null,
+    "searched": [
+      "words"
+    ]
+  }
+}

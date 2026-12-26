@@ -1,3 +1,0 @@
-# Built .mcpb artifacts -- built deterministically from source by
-# scripts/ci/pack-mcpb.mjs at release time (not committed; see README.md, tempdoc 726).
-dist/

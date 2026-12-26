@@ -1,0 +1,62 @@
+id	destination	check	fault demonstration
+B1	test	crates/jsr/tests/migrated.rs::b1_all_outcomes_native_names_markers_and_roots	list maps no-text to full
+B5	test	crates/jsr/tests/migrated.rs::b5_moves_copies_fingerprint_once_without_reading	moved-file-read-again
+B8	test	crates/jsr/tests/migrated.rs::b8_empty_omitted_unreadable_and_deep_folders	run-removes-records
+B13	test	crates/jsr/tests/migrated.rs::b13_legacy_folder_refused_unchanged	legacy refusal returns Usage (64) instead of Refused (1)
+root-addition-order	test	crates/jsr/tests/migrated.rs::root_addition_order	folder-number-order
+cross-root-ties	test	crates/jsr/tests/migrated.rs::cross_root_ties	folder-number-order
+unreadable-return	test	crates/jsr/tests/migrated.rs::unreadable_return	run-removes-records
+readonly-source	test	crates/jsr/tests/migrated.rs::readonly_source	index changes source file permissions
+walk-bound-retention	test	crates/jsr/tests/migrated.rs::walk_bound_retention	unseen-folder-emptied
+lower-died-bound	test	crates/jsr/tests/migrated.rs::lower_died_bound_through_the_real_jsr_helper	died-requires-equal-bounds
+pdf-form-bound	test	crates/jsr/tests/migrated.rs::pdf_form_bound_propagates_cut	pdf-caps-reported-full (jsr-pdf/planted)
+D2	test	crates/jsr/tests/migrated.rs::d2_incomplete_and_unseen_coverage	incomplete-walk-unreported
+D7	test	crates/jsr/tests/migrated.rs::d7_unchanged_run_has_no_commit_or_readers	commit-without-change
+D14	test	crates/jsr/tests/migrated.rs::d14_dangling_and_dotdot_roots	gone-folder-refused
+D15-author	test	crates/jsr/tests/migrated.rs::d15_docx_and_long_author	author-dropped
+equal-row	test	crates/jsr/tests/migrated.rs::equal_row_permission_refusal_never_commits_again	equal-row-written
+B11-chars	test	crates/jsr/tests/migrated.rs::b11_real_character_bound	cut-served-under-larger-bound
+B10	test	crates/jsr/tests/process.rs::b10_search_from_another_process_counts_waiting_in_one_commit	coverage-omits-waiting
+B11-version	test	crates/jsr/tests/process.rs::b11_reader_version_keeps_old_answers_until_replacement	old-words-kept
+D9	test	crates/jsr/tests/process.rs::d9_unreadable_real_helper_is_retried_without_a_record	unread-kept
+D7-upkeep	test	crates/jsr/tests/process.rs::d7_a_real_cli_run_leaves_no_upkeep_due	Engine::upkeep always reports work
+B1-marker-root	test	crates/walk/tests/walk.rs::b1_a_root_holding_the_marker_is_excluded_before_listing	Walk::marked returns false for a matching prefix
+independent-crc32	test	crates/wordindex/tests/pieces.rs::independent_crc32_checks_every_piece_frame_and_directory	change the product CRC polynomial 0xedb88320 to 0xedb88321
+D12	test	crates/engine/tests/migrated.rs::d12_each_record_bound_raised_alone_or_while_another_is_lowered	cut-compares-one-bound
+D15-fields	test	crates/engine/tests/migrated.rs::d15_extra_lasting_field_names_survive_the_helper_and_index	helper-fields-closed
+D17	test	crates/engine/tests/migrated.rs::d17_dump_distinguishes_different_parts_and_equals_identical_parts	dump-omits-parts
+seed-91473 (B2)	slow	crates/jsr/slow/checks.py::Suite.B2_all	old-words-kept
+B3-jsr	slow	crates/jsr/slow/checks.py::Suite.B3_all	old-words-kept
+B4	slow	crates/jsr/slow/checks.py::Suite.B4	ranking-counts-unread-kinds
+real-memory-limit (B7)	slow	crates/jsr/slow/checks.py::Suite.B7_all	ignore the real helper allocator limit
+B9 + real-search-pin-forget	slow	crates/jsr/slow/checks.py::Suite.B9	forget-shared-content
+P4	retired	compared answers on documents that are not in this repository	not applicable
+P5	slow	crates/jsr/slow/checks.py::Suite.P5	old-words-kept
+D4-jsr	slow	crates/jsr/slow/races.py	open-follows-swapped-link
+B12	slow	crates/engine/slow/checks.py::Suite.B12	Engine::run refuses the generated source (measure cannot complete; no numeric thresholds)
+D1a	slow	crates/engine/slow/checks.py::Suite.D1a_concurrency	helpers-serial
+D1b	slow	crates/engine/slow/checks.py::Suite.D1b_equal_distinct_and_dedup	append text to helper answers only with helpers > 1
+D1c	slow	crates/engine/slow/checks.py::Suite.D1c_equal_after_kill	append text to helper answers only with helpers > 1
+D1d	slow	crates/engine/slow/checks.py::Suite.D1d_equal_failures	append text to helper answers only with helpers > 1
+D4-engine	slow	crates/engine/slow/checks.py::Suite.D4	open-follows-swapped-link
+D6	slow	crates/engine/slow/checks.py::Suite.D6_merge_bound	merge-unbounded
+D11	slow	crates/engine/slow/checks.py::Suite.D11	deaths-count-as-tries
+D19	slow	crates/engine/slow/checks.py::Suite.D19	merge-unbounded
+B6	retired	compared readings of documents that are not in this repository	not applicable
+P3	retired	compared readings of documents that are not in this repository	not applicable
+B14	retired	counting matrix	not applicable
+P1	retired	wrapper for repository checks	not applicable
+P8 + copies	retired	obsolete suite	not applicable
+drop-deleted-root	retired	jsr/tests/cli.rs already covers drop after deletion	not applicable
+native-root	retired	jsr/tests/cli.rs already covers native root/index arguments	not applicable
+link-race original	retired	replaced by D4 real races and controlled swaps	not applicable
+D3	retired	jsr/tests/cli.rs already covers both drop cases	not applicable
+D5	retired	engine tests cover mark retirement	not applicable
+D8	retired	engine/tests/helpers.rs covers result order	not applicable
+D10	retired	engine/tests/helpers.rs covers changed-file records	not applicable
+D13	retired	engine tests cover unknown record forms	not applicable
+D16 corruption sweep	retired	existing jsr piece corruption test remains	not applicable
+D18	retired	record tests cover the case	not applicable
+B2-engine	slow	crates/engine/slow/checks.py::Suite.B2	old-words-kept
+B3-engine	slow	crates/engine/slow/checks.py::Suite.B3	resume-skips-waiting
+B7-engine	slow	crates/engine/slow/checks.py::Suite.B7	first-death-kept

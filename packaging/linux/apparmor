@@ -1,0 +1,10 @@
+# Ubuntu 24.04 lets no ordinary program shut another one in. JustSearch Desktop opens photos and videos with
+# programs that it shuts in first (bubblewrap), so its own programs, and what they start, get this one permission.
+abi <abi/4.0>,
+include <tunables/global>
+
+profile justsearch-desktop /usr/lib/justsearch-desktop/{jsr,jsr-run,letter} flags=(unconfined) {
+  userns,
+
+  include if exists <local/justsearch-desktop>
+}

@@ -1,0 +1,1 @@
+One unknown kind unknown, form 1; read key and checksum, do not use; copy all bytes unchanged. Fingerprint 00 through 1f, maker example 1, bounds chars=10.

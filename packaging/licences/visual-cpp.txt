@@ -1,0 +1,7 @@
+Microsoft Visual C++ runtime files. Copyright (c) Microsoft Corporation. All rights reserved.
+
+These four files are Microsoft's and are passed on unchanged, only so that JustSearch can run. You may use
+them only together with JustSearch. You may not change them, take them apart to learn their source code,
+remove Microsoft's notices from them, or pass them on by themselves. Microsoft gives no warranty for them
+and is not liable for damages from their use. Nothing here limits rights the law gives you.
+Microsoft's own terms: https://aka.ms/VisualStudioLicenses

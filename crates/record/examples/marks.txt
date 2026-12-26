@@ -1,0 +1,1 @@
+One text form 1 record; same example key; outcome full; text écho\n\ntail. Marks: physical page 1 at byte 0, page 2 at byte 7 (UTF-8 offsets).

@@ -1,0 +1,155 @@
+#!/usr/bin/env python3
+"""A stand-in for `systemctl --user`, for crates/jsr/tests/schedule.rs only.
+
+It models what `jsr schedule` asks of the person's service manager, with the answers recorded
+from systemd 259 under a private `systemd --user` (2026-12-11): units are loaded from the unit
+folder at `daemon-reload`, `start` starts a loaded unit, `enable --now` links and starts timers, `disable --now` unlinks and
+stops them (a timer whose file is gone ends as failed), `reset-failed` refuses units it does
+not hold. State and a log of every call live in $STANDIN_DIR. $STANDIN_MODE:
+  normal       as above
+  unreachable  every call fails as with no manager on the user bus
+  degraded     is-system-running says degraded (exit 1); all else as normal
+  refuse       enable fails with the manager's refusal
+  elsewhere    the manager reads its units from another folder: it loads none of ours
+$STANDIN_KILL=<verb>:before|after ends the calling program (SIGKILL) at that call, before or
+after its effect: an ending from outside at that moment of a schedule command.
+"""
+import json
+import os
+import signal
+import sys
+import uuid
+
+DIR = os.environ["STANDIN_DIR"]
+MODE = os.environ.get("STANDIN_MODE", "normal")
+STATE = os.path.join(DIR, "state.json")
+args = sys.argv[1:]
+with open(os.path.join(DIR, "calls"), "a") as log:
+    log.write(" ".join(args) + "\n")
+
+if args[:1] != ["--user"]:
+    sys.exit("stand-in: expected --user first")
+args = args[1:]
+if MODE == "unreachable":
+    print("Failed to connect to user scope bus via local transport: No such file or directory", file=sys.stderr)
+    sys.exit(1)
+
+config = os.environ.get("XDG_CONFIG_HOME", "")
+if not config.startswith("/"):
+    config = os.path.join(os.environ["HOME"], ".config")
+UNITS = os.path.join(config, "systemd", "user")
+WANTS = os.path.join(UNITS, "timers.target.wants")
+
+try:
+    with open(STATE) as f:
+        state = json.load(f)
+except FileNotFoundError:
+    state = {"loaded": {}, "active": {}, "failed": []}
+
+
+def save():
+    with open(STATE, "w") as f:
+        json.dump(state, f)
+
+
+def fail(text, code=1):
+    print(text, file=sys.stderr)
+    save()
+    sys.exit(code)
+
+
+verb, names = args[0], [a for a in args[1:] if not a.startswith("--")]
+KILL = os.environ.get("STANDIN_KILL", "")
+
+
+def end_caller(moment):
+    if KILL == f"{verb}:{moment}":
+        save()
+        os.kill(os.getppid(), signal.SIGKILL)
+        sys.exit(1)
+
+
+end_caller("before")
+if verb == "show-environment":
+    print("HOME=" + os.environ["HOME"])
+elif verb == "is-system-running":
+    print("degraded" if MODE == "degraded" else "running")
+    sys.exit(1 if MODE == "degraded" else 0)
+elif verb == "daemon-reload":
+    state["loaded"] = {}
+    if MODE != "elsewhere" and os.path.isdir(UNITS):
+        for name in os.listdir(UNITS):
+            path = os.path.join(UNITS, name)
+            if name.endswith((".timer", ".service")) and not name.startswith("."):
+                if os.path.islink(path):
+                    state["loaded"][name] = {"fragment": path, "masked": True}
+                elif os.path.isfile(path):
+                    state["loaded"][name] = {"fragment": path, "masked": False}
+elif verb == "show":
+    props = [a for a in args if a.startswith("--property=")][0].split("=", 1)[1].split(",")
+    blocks = []
+    for name in names:
+        unit = state["loaded"].get(name)
+        load = "not-found" if unit is None else ("masked" if unit["masked"] else "loaded")
+        active = "active" if name in state["active"] else ("failed" if name in state["failed"] else "inactive")
+        if unit is None or unit["masked"]:
+            file_state = "" if unit is None else "masked"
+        elif name.endswith(".service"):
+            file_state = "static"
+        else:
+            file_state = "enabled" if os.path.lexists(os.path.join(WANTS, name)) else "disabled"
+        values = {"Id": name, "LoadState": load, "ActiveState": active, "UnitFileState": file_state,
+                  "FragmentPath": "" if unit is None else unit["fragment"],
+                  "NextElapseUSecRealtime": "Fri 2026-12-11 21:30:00 UTC"
+                  if name.endswith(".timer") and active == "active" else ""}
+        blocks.append("\n".join(f"{p}={values.get(p, '')}" for p in props))
+    print("\n\n".join(blocks))
+elif verb == "enable":
+    if MODE == "refuse":
+        fail("Failed to enable unit: Access denied")
+    for name in names:
+        unit = state["loaded"].get(name)
+        if unit is None or unit["masked"]:
+            fail(f"Failed to enable unit: Unit file {name} does not exist.")
+        os.makedirs(WANTS, exist_ok=True)
+        link = os.path.join(WANTS, name)
+        if not os.path.lexists(link):
+            os.symlink(unit["fragment"], link)
+            print(f"Created symlink '{link}' → '{unit['fragment']}'.", file=sys.stderr)
+        if "--now" in args and name not in state["active"]:
+            state["active"][name] = uuid.uuid4().hex
+elif verb == "disable":
+    for name in names:
+        link = os.path.join(WANTS, name)
+        if not os.path.lexists(link) and not os.path.lexists(os.path.join(UNITS, name)):
+            fail(f"Failed to disable unit: Unit {name} does not exist")
+    for name in names:
+        link = os.path.join(WANTS, name)
+        if os.path.lexists(link):
+            os.unlink(link)
+            print(f"Removed '{link}'.", file=sys.stderr)
+        if "--now" in args and name in state["active"]:
+            del state["active"][name]
+            if not os.path.lexists(os.path.join(UNITS, name)):
+                state["failed"].append(name)
+    if os.path.isdir(WANTS) and not os.listdir(WANTS):
+        os.rmdir(WANTS)
+elif verb == "start":
+    for name in names:
+        unit = state["loaded"].get(name)
+        if unit is None or unit["masked"]:
+            fail(f"Failed to start {name}: Unit {name} not found.", 5)
+        state["active"][name] = uuid.uuid4().hex
+elif verb == "stop":
+    for name in names:
+        state["active"].pop(name, None)
+elif verb == "reset-failed":
+    for name in names:
+        if name in state["failed"]:
+            state["failed"].remove(name)
+        elif name not in state["loaded"]:
+            fail(f"Failed to reset failed state of unit {name}: Unit {name} not loaded.")
+else:
+    fail(f"stand-in: {verb} is not modelled")
+end_caller("after")
+save()

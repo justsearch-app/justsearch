@@ -1,9 +1,0 @@
-{
-  "schema": "707-corpus-commitment.v1",
-  "files": {
-    "recipe.json": "7cbf10db1ae6a5b7988a02d3c92953a9c55e249cea5c5532a4c9fc0236a0f11e",
-    "fabricated-docs.jsonl": "996ccc9d3f307ddef13c59e5f4f5ab8df38373289241ee6a76eb83ad3f4c399e",
-    "fabricated-queries.json": "baaef65a3ffa4629572610359650072035297d6b9217d6e731bcb2581216ec66",
-    "fabricated-meta.json": "1be4519ff69395dd47206101bce4358f23b63db17c2d671c715dfd146ce0d8e2"
-  }
-}

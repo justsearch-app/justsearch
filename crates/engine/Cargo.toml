@@ -1,0 +1,36 @@
+[package]
+name = "jsr-engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+planted = ["jsr-wordindex/planted", "jsr-scans/planted", "jsr-record/planted", "jsr-meaning/planted", "jsr-listen/planted", "jsr-look/planted", "jsr-store/planted", "jsr-walk/planted"]
+scan-model = ["jsr-scans/scan-model"]
+scan-setting = ["jsr-scans/scan-setting"]
+scan-pdf = ["jsr-scans/scan-pdf"]
+scan-drawing = ["jsr-scans/scan-drawing"]
+test-new-search = ["jsr-store/test-new-search"]
+
+[dependencies]
+jsr-extract.workspace = true
+jsr-store.workspace = true
+jsr-record.workspace = true
+jsr-scans.workspace = true
+jsr-meaning.workspace = true
+jsr-listen.workspace = true
+jsr-look.workspace = true
+jsr-walk.workspace = true
+jsr-wordindex.workspace = true
+jsr-tokenize.workspace = true
+jsr-sys.workspace = true
+jsr-settings.workspace = true
+sha2.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+cap.workspace = true
+
+[lints]
+workspace = true

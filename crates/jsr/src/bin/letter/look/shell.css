@@ -1,0 +1,45 @@
+/* The start: choosing folders, the one line that asks or tells, the ring beside the settings. Owner: settings, start page, notices, help. */
+/* On the ground of the window, the choice about where the search field will stand. */
+#launch{height:100%;overflow:auto;padding:max(33px,26vh) var(--gutter) 50px;text-align:center;background:var(--desk)}
+#launch-title,#intro{max-width:510px;margin:auto}
+#launch-title{font-size:clamp(calc(var(--text-head)*.92),2.7vw,calc(var(--text-head)*1.5));font-weight:400;line-height:1.2;letter-spacing:-.05em}
+#intro p{max-width:46ch;margin:18px auto;font-size:var(--text-read);line-height:1.55;color:var(--sub);overflow-wrap:anywhere}
+#intro p.promise{max-width:none;margin:14px auto 0;font-size:var(--text-note)}
+#intro .failure{margin-top:16px}#intro .aside{max-width:60ch;font-size:var(--text-small);color:var(--muted)}
+#intro .bar{flex-wrap:wrap;justify-content:center;margin-top:24px}
+#intro .pick{flex-wrap:nowrap;gap:14px;margin:0;padding:10px 0;border-block-end:1px solid var(--rule);color:var(--sub)}#intro .pick button{color:var(--accent)}
+#intro .pick .path{flex:0 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* What leads to a folder gives way first; a very long name of the folder itself goes on in the next line. */
+#intro .path .nameHead{flex-shrink:9999}#intro .path .nameTail{flex:0 1 auto;min-width:0;text-align:start;white-space:pre-wrap;overflow-wrap:anywhere}
+.places,.onlyPlaces{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px;margin:14px 0 12px}
+:is(.places,.onlyPlaces,#examples) button{min-height:28px;padding:5px 11px;border:1px solid var(--rule);border-radius:99vw;font-size:var(--text-note)}
+/* The ring: a sign that something waits or runs. It fills as far as the reading is; the number stands beside it. */
+.ring{position:relative;min-width:32px;padding-inline:7px;color:var(--accent)}
+.ring::before{content:"";width:10px;height:10px;border:2px solid;border-right-color:transparent;border-radius:50%;transform:rotate(45deg)}
+.ring.paused::before{border-color:var(--muted);border-right-color:transparent}
+.ring:is(.share,.turns)::before,.ring:is(.share,.turns)::after{content:"";order:-1;width:14px;height:14px;border:0;transform:none;-webkit-mask:radial-gradient(closest-side,transparent calc(100% - 3px),currentColor calc(100% - 2.5px));mask:radial-gradient(closest-side,transparent calc(100% - 3px),currentColor calc(100% - 2.5px))}
+.ring:is(.share,.turns)::before{z-index:1;background:conic-gradient(currentColor calc(var(--share)*360deg),transparent 0)}
+/* Under the filled part the open ring, in the same place. While something is read a pale light goes round in it, paler
+   than the share and behind it: work goes on, and nothing is claimed of how far. Four steps a second: each costs a
+   drawing of the window, and a smooth turn took ten times as much of the computer. */
+.ring:is(.share,.turns)::after{margin-left:-21px;border-radius:50%;background:var(--rule)}
+.ring.turns::after{background:conic-gradient(var(--rule) 15%,color-mix(in srgb,currentColor 55%,var(--rule)) 60%,var(--rule));animation:goesRound calc(var(--pace-open)*15) steps(24) infinite}
+@keyframes goesRound{to{transform:rotate(1turn)}}
+.ring.paused{color:var(--muted)}
+.ringSaid{font-size:var(--text-small);font-variant-numeric:tabular-nums;color:var(--sub)}.ringSaid:empty{display:none}
+/* Where little room is left, what is typed needs it: the ring shows it alone. So beside a long name of the Space,
+   and in a narrow window over results. */
+#find .search{container:bar/inline-size}@container bar (max-width:385px){.ringSaid{display:none}}
+@media(max-width:760px){#work:not(.home) .ringSaid{display:none}}
+.ring .mark{display:none;position:absolute;top:6px;right:6px;width:7px;height:7px;border-radius:50%;background:var(--alert)}
+.ring.needs .mark{display:block}.ring.needs::before{border-right-color:currentColor}
+/* Nothing typed: no status line, nor room for one. */
+#work.home .meta{display:none}
+/* One short line: the first of #line that has something to say, what must be acted on before a question. Over results
+   the only question is the one about meaning. Folded, look/layout.css leaves what must be acted on. */
+#line>p,#examples{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:2px 6px;max-width:46rem;margin:0 auto;font-size:var(--text-note);color:var(--sub);text-align:center}
+#line button{min-height:28px;padding:3px 8px;font-size:var(--text-note);font-weight:500;color:var(--accent)}
+#line>p>span{min-width:0;margin-right:6px;overflow-wrap:anywhere;font-weight:500;color:var(--ink)}
+#line>.must:not([hidden])~p,#line>.ask:not([hidden])~.ask,#work.home #meaningOffer,#work:not(.home) .ask,#work:not(.start) #examples{display:none}
+/* Examples: three quiet pills under the field of the start page. With something kept they would cover it. */
+#examples{gap:8px}#examples button{padding-inline:14px}#examples button:hover{color:var(--ink)}

@@ -1,0 +1,2 @@
+Not in form. vectors notes UTF-8.
+The optional notes part is present with one invalid UTF-8 byte, ff.

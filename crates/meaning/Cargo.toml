@@ -1,0 +1,19 @@
+[package]
+name = "jsr-meaning"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+planted = []
+
+[dependencies]
+jsr-runner-transport.workspace = true
+jsr-record.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

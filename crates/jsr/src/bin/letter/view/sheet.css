@@ -1,0 +1,49 @@
+/* A workbook as it looks: white paper with the usual grey letters and numbers around it. */
+.fvSheets{background:#fff;color:#000}
+.fvSheets .fvScroll{background:#fff;isolation:isolate;overflow-anchor:none;cursor:cell;user-select:none}
+.fvSheets.fvTabbed .fvScroll{bottom:32px}
+.fvSheets.fvTabbed .fvBar{bottom:46px}
+/* As wide as all columns: what stays in sight can only move within it. */
+.fvBook{display:grid;position:relative;width:max-content}
+.fvCorner,.fvTop,.fvLeft,.fvBody{position:relative;overflow:hidden;overflow:clip;min-width:0;min-height:0}
+.fvCorner,.fvTop,.fvLeft{position:sticky;background:#fff}
+.fvCorner{left:0;top:0;z-index:4}.fvTop{top:0;z-index:3}.fvLeft{left:0;z-index:2}.fvBody{z-index:1}
+.fvCutBelow{box-shadow:inset 0 -1px #8a8f8e}.fvCutBeside{box-shadow:inset -1px 0 #8a8f8e}.fvCutBelow.fvCutBeside{box-shadow:inset -1px -1px #8a8f8e}
+.fvLayer{position:absolute;inset:0;pointer-events:none}
+.fvThings{isolation:isolate}
+.fvOnCells{position:absolute}
+.fvOnCells .fvFace{background:none;overflow:visible}
+.fvOnCells p{pointer-events:auto;user-select:text;cursor:text}
+.fvGround{position:absolute;display:block;overflow:hidden;shape-rendering:crispEdges}
+.fvLines{stroke:#dadcdb;stroke-width:1;fill:none}
+.fvHead{position:absolute;box-sizing:border-box;display:flex;align-items:center;justify-content:center;overflow:hidden;background:#f1f3f2;color:#4b5552;border:solid #cfd3d1;border-width:0 1px 1px 0;font-family:Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}
+/* A row or column the file hides, shown because the search found something in it. */
+.fvHead.fvShut{background:#f6e3b8;font-style:italic}
+/* A block that comes later leaves those that stand as they are: else all cells are laid out with every turn. */
+.fvTile{contain:layout style}
+.fvCell{position:absolute;box-sizing:border-box;display:flex;align-items:flex-end;align-items:safe flex-end;padding:0 3px 1px;overflow:hidden;white-space:pre;line-height:1.22;color:#000;text-rendering:geometricPrecision}
+.fvCell>span{flex:none}
+.fvR{justify-content:flex-end;text-align:right}.fvM{justify-content:center;text-align:center}.fvR,.fvM{font-variant-numeric:tabular-nums}
+.fvT{align-items:flex-start}.fvC{align-items:center;align-items:safe center}
+.fvWrap{white-space:pre-wrap;overflow-wrap:break-word}.fvWrap>span{flex:0 1 auto;max-width:100%;min-width:0}
+.fvM>span{transform:translateX(var(--shift,0))}
+.fvBefore{flex:1 1 auto;font-style:normal;text-align:left}
+/* Standing words are written so, not turned afterwards: lines break and align at the cell's height. */
+.fvUp>span,.fvDown>span{writing-mode:vertical-rl;flex:none;max-width:none;max-height:100%}.fvUp>span{transform:rotate(180deg)}
+.fvStack{writing-mode:vertical-rl;text-orientation:upright}
+.fvCell mark,.fvWhole mark{background:var(--hit-page);color:#000;border-radius:2px}
+.fvCell mark.here,.fvWhole mark.here{outline:2px solid var(--here);outline-offset:1px}
+.fvPick{position:absolute;box-sizing:border-box;border:2px solid #1d6f5c;pointer-events:none;z-index:5}
+.fvPick.fvMany{background:rgba(29,111,92,.09)}
+/* The chosen cell with all its words, where its place on the sheet is too small for them. */
+.fvWhole{position:absolute;z-index:1;box-sizing:border-box;padding:3px 7px 4px 4px;overflow:auto;background:#fff;color:#000;border:2px solid #1d6f5c;box-shadow:var(--floating);white-space:pre-wrap;overflow-wrap:break-word;line-height:1.3;user-select:text;cursor:auto}
+.fvLoose .fvScroll{cursor:auto}.fvLoose .fvBook{padding:14px 16px}
+.fvTabs{position:absolute;left:0;right:0;bottom:0;height:32px;display:flex;align-items:stretch;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;background:#f1f3f2;border-top:1px solid #cfd3d1}
+.fvTab{flex:none;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 14px;border:0;border-right:1px solid #d9dcdb;border-radius:0;background:none;color:#3c4644;font-size:var(--text-note);line-height:1;box-shadow:inset 0 -3px var(--tab,transparent)}
+.fvTab:hover{background:#e6eae8;color:#1b1f1e}
+.fvTab[aria-selected=true]{background:#fff;color:#0f4f41;font-weight:600;box-shadow:inset 0 -3px var(--tab,#1d6f5c)}
+.fvTab:focus-visible{outline:2px solid #1d6f5c;outline-offset:-3px}
+.fvOther{font-style:italic}
+.fvSaid{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+/* Its first cells, small and still, in the row of a result. */
+.fvCover{overflow:hidden}.fvCover .fvBook{transform-origin:0 0;pointer-events:none}

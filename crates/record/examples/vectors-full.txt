@@ -1,0 +1,4 @@
+In form. 64 passages, 3 numbers per vector.
+In passage order, entry i hashes the text `passage i` for i from 0 to 63 and has i + 2 tokens.
+At even i the vector is (1, -0, 0). At odd i it is (0, 0, -1).
+The maker is bekko-a8m. Notes read “Runtime µ, CPU, 2 threads.”

@@ -1,0 +1,2 @@
+Not in form. vectors number is not finite.
+The first coordinate is positive infinity.

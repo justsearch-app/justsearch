@@ -1,0 +1,2 @@
+Not in form. vectors given is not the SHA-256 of sources.
+The given field is 32 zero bytes.

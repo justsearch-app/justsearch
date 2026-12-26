@@ -1,0 +1,90 @@
+{
+ "1 Datei finden.pdf": {
+  "page": 1,
+  "ratio": 0.5902,
+  "cut": [
+   0.0641,
+   0.0812,
+   0.9275,
+   0.8252
+  ],
+  "print": "ba35ab4b7a9fc303d8edc7d2bec6e1806d182a860352e801f2b9c91d34dc86a8"
+ },
+ "3 Foto finden.pdf": {
+  "page": 1,
+  "ratio": 0.5902,
+  "cut": [
+   0.0641,
+   0.0809,
+   0.9348,
+   0.8282
+  ],
+  "print": "c219e761581701a7a71b1f96cf80e2296b370ebc4cd92851b79bd314378493a8"
+ },
+ "4 Textstelle behalten.pdf": {
+  "page": 1,
+  "ratio": 0.6167,
+  "cut": [
+   0.0641,
+   0.0795,
+   0.8623,
+   0.8357
+  ],
+  "print": "73fa68d6012eae5ab84b1109fea2747b9e7ed14926d15ced4b62cec9be096a02"
+ },
+ "5 Mehrere kopieren.pdf": {
+  "page": 1,
+  "ratio": 0.5902,
+  "cut": [
+   0.0634,
+   0.0819,
+   0.9452,
+   0.8249
+  ],
+  "print": "b64f0c7af00678a5851e845d818deced65facc80a95398fd0cb66c37881dc160"
+ },
+ "Was Downloads bringen.pdf": {
+  "page": 1,
+  "ratio": 0.9132,
+  "cut": [
+   0.0417,
+   0.0227,
+   0.9336,
+   0.9453
+  ],
+  "print": "613d64b7ca0b83ffbfc8a7378c435095c592afe3aeb7b5c5e861214b07699a18"
+ },
+ "Was die Schalter bewirken.pdf": {
+  "page": 1,
+  "ratio": 0.9252,
+  "cut": [
+   0.0425,
+   0.0214,
+   0.9389,
+   0.9189
+  ],
+  "print": "8c68c69535e028ee25f8b65884f0e43bdd94cb76bdda4dcff22bd5c88d84401d"
+ },
+ "Spaces wechseln.pdf": {
+  "page": 1,
+  "ratio": 0.5355,
+  "cut": [
+   0.0643,
+   0.092,
+   0.8897,
+   0.7814
+  ],
+  "print": "85e590f80069c7005f3f4b7d064eb8f0bbdf712fa670d5f420613d8f0354c15c"
+ },
+ "Space entfernen.pdf": {
+  "page": 1,
+  "ratio": 0.5902,
+  "cut": [
+   0.0641,
+   0.0815,
+   0.9178,
+   0.8252
+  ],
+  "print": "8941508120a0e0fb2d4d05fc9f894d4c293e2d4b07f3b33cf77083f5767aa4fb"
+ }
+}

@@ -1,0 +1,15 @@
+[package]
+name = "jsr-tokenize"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+planted = []
+
+[dependencies]
+unicode-normalization.workspace = true
+
+[lints]
+workspace = true

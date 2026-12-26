@@ -1,0 +1,1 @@
+Damage at offset 8: checksum valid, parts out of order; hand out no record.

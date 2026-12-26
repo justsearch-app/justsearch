@@ -1,0 +1,1 @@
+Fingerprint: SHA-256 of the bytes "example content". One drawn form 1 record; physical page 2, maker render 1, bounds file-bytes=100;memory-bytes=100;pixels=100; outcome died. No pixels part. Read successfully; a626812 skips the unknown kind without damage.

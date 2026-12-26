@@ -1,0 +1,123 @@
+/* Results: images in one line on top, a few large rows below. */
+#results{position:relative;overflow:hidden auto;overflow-anchor:none;overscroll-behavior:contain;scrollbar-gutter:stable;scroll-padding-bottom:16px;padding:4px 4px 16px}
+#results:focus-visible{outline:none}
+.floor{position:relative;width:100%}
+.row{position:absolute;left:0;right:0;height:var(--line,136px);display:flex;align-items:flex-start;gap:18px;padding:12px;border-radius:var(--corner-float);cursor:pointer;user-select:none;line-height:1.35}
+.row.peeked{background:var(--hover)}
+.row.open{background:var(--mat)}.row[aria-selected=true]{background:var(--active)}
+.face{position:relative;display:grid;place-items:center;overflow:hidden;background:var(--mat);color:var(--muted)}
+.face::after{content:'';position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 1px var(--rule);pointer-events:none}
+.face img{width:100%;height:100%;object-fit:cover;display:block}
+.row>.face{width:158px;height:calc(var(--line,136px) - 24px);border-radius:var(--corner);flex:none}
+.row:not(.tile)>.face img{object-position:center top}
+/* A video among photos: the sign every player has. */
+:is(.face,.fvPart).film::before{z-index:1;content:'';position:absolute;left:8px;bottom:8px;width:24px;height:24px;border-radius:50%;
+ background:var(--night) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M9 7v10l8-5z' fill='white'/%3E%3C/svg%3E")}
+.coverStage{position:fixed;left:-2000px;top:0;width:400px;height:400px;overflow:hidden;visibility:hidden;pointer-events:none}
+/* A page as it looks, from its top; one lower than its room stands in the middle. */
+.face.cover{place-items:start center;pointer-events:none;contain:strict}.face.cover.low{place-items:center}
+.face.cover>.fvPage{position:relative;box-shadow:none;user-select:none}.face.cover :is(.fvAside,.fvUnseen){display:none}
+.face.sign b{font-weight:600;font-size:var(--text-read);letter-spacing:.02em}
+.face.sign svg{width:26px;height:26px}
+.kindSign{position:absolute;right:5px;bottom:5px;display:grid;place-items:center;min-width:22px;height:18px;padding:0 5px;border-radius:var(--corner);background:var(--night);color:var(--on-night)}.kindSign b{font-size:var(--text-small);line-height:1}.kindSign svg{width:12px;height:12px}
+/* The strip below is the buttons', whether they stand there or not: no word moves for them, and none is missing. */
+.words{position:relative;flex:1;min-width:0;box-sizing:border-box;height:calc(var(--line,136px) - 24px);padding-bottom:14px;display:flex;flex-direction:column;justify-content:center;gap:4px}
+.naming{display:flex;align-items:baseline;gap:8px;min-width:0}
+.words .topic{font:500 var(--text-name)/1.3 var(--serif);letter-spacing:-.022em;min-width:0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.words .lead{color:var(--sub);font-size:var(--text);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.words.long .lead{-webkit-line-clamp:1}.words .lead:empty{display:none}
+/* No higher than its line: else the mark of a word in the first line cut off shows as a thin stripe. */
+.words .lead mark{padding-block:0}
+.lead.mono{font:var(--text-note)/1.5 var(--mono)}
+/* Results of one name: the folder tells them apart. */
+.apart.day{flex:none;max-width:none;white-space:nowrap}
+.apart{font-size:var(--text-note);color:var(--accent);flex:0 99999 auto;min-width:5em;max-width:45%}
+.apart.own{flex:none;max-width:none;white-space:nowrap;color:var(--sub)}
+.row mark,.openedWords mark{border-radius:calc(var(--corner)/3);padding:1px 2px;margin:0 -2px}
+.state{flex:none;display:flex;gap:5px;align-items:center;align-self:center;font-size:var(--text-note);color:var(--muted)}.state svg{width:16px;height:16px}
+/* The pin of a kept one stands exactly where its button is. */
+.pinned{display:none;place-items:center;position:absolute;right:10px;bottom:6px;width:32px;height:32px;color:var(--accent)}.pinned svg{width:var(--sign);height:var(--sign);fill:currentColor}
+.row.kept:not(.tooled) .pinned{display:grid}.row.open .pinned{top:calc((var(--head,66px) - 32px)/2);bottom:auto}
+/* Under the words, always at the same place: the other Space it is kept in, and that there are copies. */
+.note{position:absolute;left:0;right:110px;bottom:-3px;display:flex;gap:14px;font-size:var(--text-note);color:var(--sub);white-space:nowrap}.heldIn:empty{display:none}.heldIn{min-width:0}
+.row.open .note{position:static}.row.open .note:has(>.heldIn:empty:only-child){display:none}
+#results.tight .row{gap:12px}#results.tight .row>.face{width:92px}
+.keepEnd{display:flex;text-overflow:clip}.nameHead{flex:0 1 auto;min-width:min(1.7em,60%);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.nameTail{flex:none;white-space:pre}
+/* The part of a file under its row */
+.row.open>.face,.row.open .words>.lead:not(.leaving){visibility:hidden;position:absolute}
+/* The name of the opened row has its buttons beside it. */
+.row.open .words{height:auto;min-height:36px;padding:0;margin-right:78px}.hasPin .row.open .words{margin-right:110px}
+.leaving{position:absolute;pointer-events:none}
+.opened{position:absolute;left:4px;right:var(--end,4px);padding:0 12px;cursor:zoom-in;z-index:1}
+.opened.coming{visibility:hidden;height:0;overflow:hidden}
+.openedRoom{position:absolute;left:12px;right:12px;top:0}
+.openedRoom>:not(.fvLimits){border-radius:var(--corner)}
+.opened .fvPart{cursor:inherit}
+.openedRoom.fresh{z-index:1}
+.openedBlank{height:340px;background:var(--mat)}
+.openedWords{max-height:340px;overflow:hidden;padding:16px 20px;background:var(--paper);font:400 var(--text-read)/1.6 var(--serif)}
+.openedWords p{margin:0 0 .45em;overflow-wrap:anywhere;white-space:pre-wrap;tab-size:5}.openedWords .heading{font-weight:600}
+/* What became of the file stays in sight while its words are read. */
+.openedNow{position:sticky;top:-16px;z-index:1;margin:-16px -20px 12px;background:var(--paper);font:400 var(--text)/1.5 Inter,system-ui,sans-serif}.cells>.openedNow{top:0;margin:0}
+.openedWords .hidden-text{text-decoration:underline dotted;text-underline-offset:.2em}
+.openedWords.code{font:var(--text-note)/1.55 var(--mono)}.openedWords.code p{margin:0}
+.openedWords.cells{padding:0}.openedWords .cellExcerpt{margin:0}.openedWords :is(caption,figcaption){display:none}
+.openedSaid{padding:26px 20px;background:var(--mat);cursor:default}
+.opened .openLarge.sign{position:absolute;background:var(--night);color:var(--on-night);z-index:2;opacity:0}
+.opened:hover .openLarge.sign,.opened .openLarge.sign:focus-visible{opacity:1}.moving .openLarge,.opened:has(.openedSaid) .openLarge{display:none}
+.flight{position:absolute;left:0;top:0;overflow:hidden;border-radius:var(--corner);background:var(--paper);box-shadow:var(--floating);pointer-events:none;z-index:2;will-change:transform,width,height}
+.fresh{animation:openedComes var(--pace)}
+@keyframes openedComes{from{opacity:0}}
+/* Images */
+.row.tile{left:calc((100% + 12px)/var(--cols)*var(--at));right:auto;width:calc((100% - 12px*(var(--cols) - 1))/var(--cols));height:var(--tile);padding:0;background:none}
+.tile>.face{width:100%;height:100%;border-radius:var(--corner-float)}
+.tile>.face img{object-position:center 30%}
+.tile>.face.sign b{font-size:var(--text-note)}
+.face.lost{align-content:center;gap:4px;padding:8px;font-size:var(--text-small);line-height:1.35;text-align:center}.face.lost bdi{color:var(--ink);overflow-wrap:anywhere;max-width:100%}
+.tile.peeked>.face{outline:2px solid color-mix(in srgb,var(--accent) 60%,transparent)}
+.tile[aria-selected=true]>.face{outline:2px solid var(--accent);outline-offset:1px}
+.tile>.face.film::before{left:calc(50% - 12px);bottom:calc(50% - 12px)}.pile>.face.film::before{display:none}
+.tile>.pinned{top:6px;right:6px;bottom:auto}.tile>.note{top:6px;left:6px;right:auto;bottom:auto;max-width:calc(100% - 82px)}.tile>:is(.pinned,.note):not(:has(>.heldIn:empty)),.rowTools.onTile{background:var(--paper);border-radius:var(--corner)}.tile .heldIn{padding:2px 7px}
+/* The name of an image, at the image */
+.caption{display:none;position:absolute;inset:auto 0 0;padding:4px 9px 6px;background:var(--paper);border-radius:0 0 var(--corner-float) var(--corner-float);line-height:1.35}
+.tooled>.caption{display:block}.caption .topic{font-size:var(--text-note);font-weight:500}.caption .lead{display:block;font-size:var(--text-small);color:var(--sub);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* The last place of a full line: how many images there are beyond it */
+.beyond{position:absolute;inset:0;display:grid;place-items:center;border-radius:var(--corner-float);background:color-mix(in srgb,var(--night) 80%,transparent);color:var(--on-night);font-size:var(--text-head);font-weight:600;font-variant-numeric:tabular-nums}
+.pile.peeked>.beyond{background:color-mix(in srgb,var(--night) 65%,transparent)}
+#allResults{display:flex;align-items:center;gap:8px;font-size:var(--text-note);color:var(--sub);padding:5px 9px 5px 4px}
+#allResults svg{width:16px;height:16px}
+/* The buttons of one row */
+.rowTools{position:absolute;right:14px;display:flex;align-items:flex-end;padding-bottom:6px;box-sizing:border-box;gap:0;z-index:2;pointer-events:none}.rowTools>*{pointer-events:auto}.rowTools:is(.beside,.onTile){align-items:center;padding:0}
+/* A pressed pin looks as it does at rest. */
+.rowTools .sign[aria-pressed=true]:not(:hover){background:none}.rowTools .sign[aria-pressed=true] svg{fill:currentColor}
+.moreRows{display:inline-block;color:var(--ink);font-size:var(--text-note);font-weight:500;padding:8px 14px;margin:8px 0 0 4px;background:var(--mat)}.moreRows .many{color:var(--sub);font-weight:400;font-variant-numeric:tabular-nums;margin-left:3px}.moreRows:not([hidden])+.moreRows{margin-left:4px}
+/* Earlier results while the next letter is searched: what was painted, no second set of results */
+#results.previous{opacity:.57;pointer-events:none}
+#results.previous .row[aria-selected=true]{background:var(--hover)}
+#results.previous .rowTools{visibility:hidden}
+/* Newer results: offered under the list, which keeps its place and its words. */
+#incoming{margin:6px 0 8px;padding:7px 14px;min-height:34px;font-size:var(--text-note);color:var(--accent);background:var(--mat)}
+@media(forced-colors:active){.face::after{box-shadow:none;border:1px solid CanvasText}}
+/* With more contrast asked for: not by the difference between two fills alone. */
+@media(prefers-contrast:more){
+ #results:not(.previous) .row[aria-selected=true]:not(.tile){--ink:Canvas;--muted:Canvas;--sub:Canvas;--accent:Canvas;background:CanvasText;color:Canvas;outline:2px solid CanvasText;outline-offset:-2px}
+ #results:has(.tooled[aria-selected=true]) .rowTools{--sub:Canvas;--accent:Canvas;--ink:Canvas}
+ #results:not(.previous) .tile[aria-selected=true]>.face{outline:4px solid CanvasText}
+ #results:not(.previous) .row mark{color:MarkText;background:Mark;text-decoration:underline;text-underline-offset:.14em}
+}
+/* A floating scroll bar is drawn over everything, so it steps back while a menu or a dialog is open. */
+:is(:has(>.spaceMenu),:has(>dialog[open])) #results{scrollbar-color:transparent transparent}
+/* What a page without results says */
+.none{max-width:570px;color:var(--sub)}
+.none h1{font:500 var(--text-head)/1.26 var(--serif);letter-spacing:-.03em;color:var(--ink);margin:0}
+.none p{font-size:var(--text-read);line-height:1.55;overflow-wrap:anywhere}
+.none .bar{flex-wrap:wrap}.none h1+.bar{margin-top:18px}
+/* Saved cells, where a table can't be shown as it looks */
+.cellExcerpt{margin:8px 0 18px;max-width:100%;color:var(--ink)}.cellViewport{overflow:auto;max-width:100%;border:1px solid var(--rule);border-radius:var(--corner)}
+.cellTable{border-collapse:separate;border-spacing:0;min-width:100%;font-size:.92em;line-height:1.35}
+.cellTable caption{text-align:start;color:var(--accent);font-weight:650;font-size:1.03em;padding:8px 10px;background:var(--mat)}
+.cellTable :is(th,td){padding:5px 8px;text-align:start;overflow-wrap:anywhere;vertical-align:top;border-inline-end:1px solid var(--rule);border-block-start:1px solid var(--rule)}
+.cellTable th{font-weight:600;background:var(--mat);font-variant-numeric:tabular-nums;color:var(--sub);white-space:nowrap;overflow-wrap:normal}.cellTable th[scope="row"]{width:1%;text-align:end}
+.cellTable .citedCell{background:var(--active);outline:2px solid var(--accent);outline-offset:-2px;font-weight:650}
+.cellExcerpt figcaption{color:var(--sub);font-size:.84em;line-height:1.4;margin:5px 0 0}
+@media(forced-colors:active){.cellTable .citedCell{outline:2px solid Highlight}.cellTable :is(th,td),.cellViewport{border-color:CanvasText}}

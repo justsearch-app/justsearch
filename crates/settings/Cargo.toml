@@ -1,0 +1,26 @@
+[package]
+name = "jsr-settings"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+letter = []
+planted = []
+test-new-settings = []
+
+[dependencies]
+jsr-sys.workspace = true
+jsr-scans.workspace = true
+jsr-store.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+sha2.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+nix.workspace = true
+
+[lints]
+workspace = true

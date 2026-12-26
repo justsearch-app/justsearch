@@ -1,0 +1,38 @@
+/* The Space fills the window. Over it lies one bar, which opens into the results, and an open file. */
+#work{position:relative;height:100%;overflow:hidden}
+#work>#canvasShell{position:absolute;inset:0}
+#find{position:absolute;z-index:var(--layer-bar);display:grid;grid-template-columns:minmax(0,1fr);grid-auto-rows:max-content;align-content:start;justify-items:center;overflow:hidden;background:var(--paper);border-radius:var(--corner-sheet);box-shadow:var(--floating);transition:width var(--pace-open) var(--curve),height var(--pace-open) var(--curve),left var(--pace-open) var(--curve),top var(--pace-open) var(--curve),box-shadow var(--pace-open) var(--curve)}
+.open>#find{box-shadow:var(--over-all)}
+:is(.early,.placing)>#find{transition:box-shadow var(--pace-open) var(--curve)}.early>#find{opacity:0}
+#find>*{min-width:0;min-height:0}
+#find>header{width:100%;margin:0;padding:0;display:flex;flex-direction:column;align-items:center;grid-area:1/1}
+#findTop{display:flex;align-items:center;width:100%;height:46px;flex:none;padding:0 4px}
+#find .search{flex:1;width:auto;min-width:0;height:100%;padding:0 2px 0 13px;gap:2px;border:0;border-radius:0;background:none;box-shadow:none}
+#find .search input{font-size:var(--text-name);width:0;flex:1;margin-inline:9px 4px;text-overflow:ellipsis}
+#work:not(.start):not(.open) #findTop{cursor:grab}#work:not(.start):not(.open) #findTop input{cursor:pointer}
+.placing,.placing *{cursor:grabbing!important;user-select:none}.placing :is(.spaceFile,iframe){pointer-events:none}
+#work:not(.open):not(.start) #narrowSearch,#work:not(.open):not(.start) #clear{display:none}
+#findLines{width:var(--wide);padding:0 14px;flex:none}
+#findLines>:is(p,div):not([hidden]){margin-block:0}:is(#findLines,#line)>p:not([hidden]){padding-block:6px 10px}
+/* Folded, only what must be acted on stands under the field. */
+#work:not(.open):not(.start) :is(#findLines>:not(#line),#line>:not(.must)){display:none}
+#work.open:not(.home) #findLines{padding-bottom:4px}
+#find>#results{grid-area:2/1;width:calc(var(--wide) - 16px);height:var(--tall,0);margin:0 6px 0 10px;opacity:0;visibility:hidden;transition:opacity var(--pace) var(--curve),visibility var(--pace-open) step-end}
+.open:not(.home)>#find>#results{opacity:1;visibility:visible;transition:opacity var(--pace-open) var(--curve)}
+.open:not(.home)>#find>#results.previous{opacity:.57}
+#find>#incoming{grid-area:3/1}#work:not(.open)>#find>:is(#incoming,#resultsOpenIssue,footer){display:none}
+#find>#resultsOpenIssue{grid-area:4/1;width:calc(var(--wide) - 28px)}
+#find>footer{grid-area:5/1;width:calc(var(--wide) - 28px);min-height:48px;display:grid;grid-template-columns:minmax(0,1fr) max-content;gap:8px;align-items:center;padding-block:4px}
+#work:not(.hasFoot)>#find>footer,#work.home>#find>footer{display:none}
+/* At the lower edge it opens upwards. */
+#find .none{padding-block:14px 10px;margin-inline:8px}
+.upward>#find{align-content:end}.upward>#find>header{grid-row:6;flex-direction:column-reverse}
+/* While a result is carried to the Space the list steps aside. */
+.canvasDragging:not(.start)>#find{height:var(--rest)!important}.canvasDragging>#find :is(#results,#findLines,footer){opacity:0!important;transition:opacity var(--pace) var(--curve)!important}
+/* Nothing typed and nothing kept: the field in the middle, with what can be tried below it. */
+.start>#find{overflow:visible}.start #findTop{height:58px;padding:0 8px}.start>#find .search input{font-size:clamp(var(--text-name),1.9vw,var(--text-head))}
+.start>#find:focus-within{box-shadow:0 0 0 1px color-mix(in srgb,var(--sub),transparent 40%),var(--at-rest)}
+.start #findLines{position:absolute;top:100%}.start #deskClues{margin-top:8px}
+.start #examples{padding-block:18px 0!important}
+.start>#find>:is(#results,footer){display:none}
+@media(max-width:560px){#find .stepSign{display:none}}

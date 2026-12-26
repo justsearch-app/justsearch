@@ -1,0 +1,170 @@
+[
+  {
+    "name": "bekko-a8m",
+    "for": "Find files from a description of what is in them, also across languages. Runs on this computer.",
+    "licence": "MIT",
+    "licence_source": [
+      "https://huggingface.co/hotchpotch/bekko-embedding-v1-a8m/blob/c721113d59a1d91b447450324f51c4b3332c924a/README.md"
+    ],
+    "hosts": [
+      "huggingface.co",
+      "*.hf.co"
+    ],
+    "files": [
+      {
+        "name": "onnx/model.onnx",
+        "url": "https://huggingface.co/hotchpotch/bekko-embedding-v1-a8m/resolve/c721113d59a1d91b447450324f51c4b3332c924a/onnx/model.onnx",
+        "size": 130099079,
+        "sha256": "96d8cc6199e96357b21b2fb12f6d7ffd2d4abc7b182fe94b5468fbd6dc819af7"
+      },
+      {
+        "name": "tokenizer.json",
+        "url": "https://huggingface.co/hotchpotch/bekko-embedding-v1-a8m/resolve/c721113d59a1d91b447450324f51c4b3332c924a/tokenizer.json",
+        "size": 34363442,
+        "sha256": "8bd47075711f75a143d1b78e01a41cc65c1c591b00d3cfeffc23db07adce1392"
+      }
+    ],
+    "total_size": 164462521
+  },
+  {
+    "name": "ppocr6-small",
+    "for": "Read scanned pages and document pictures on the CPU, where the system has no Tesseract.",
+    "licence": "Apache-2.0",
+    "licence_source": [
+      "https://huggingface.co/PaddlePaddle/PP-OCRv6_small_det_onnx/blob/28fe5895c24fd108c19eb3e8479f4ab385fbfc62/README.md",
+      "https://huggingface.co/PaddlePaddle/PP-LCNet_x1_0_textline_ori_onnx/blob/7fdcf3cf7061163eda7183b224aa334bd33068f7/README.md",
+      "https://huggingface.co/PaddlePaddle/PP-OCRv6_small_rec_onnx/blob/b8f84f0b80c529de40b4fbb3544b84fa7233a513/README.md",
+      "https://huggingface.co/metrika-labs/PP-OCRv6_small_rec_cyrillic_onnx/blob/38d4ce346f2308f392bda631ace4046ad977fb67/README.md",
+      "https://huggingface.co/Beeam9/korean-ppocrv6-small-rec/blob/d47e7e9279e7e403b66f61106b2b828e17255b43/README.md"
+    ],
+    "hosts": [
+      "huggingface.co",
+      "*.hf.co"
+    ],
+    "files": [
+      {
+        "name": "PP-OCRv6_small_det_onnx/inference.onnx",
+        "url": "https://huggingface.co/PaddlePaddle/PP-OCRv6_small_det_onnx/resolve/28fe5895c24fd108c19eb3e8479f4ab385fbfc62/inference.onnx",
+        "size": 9880512,
+        "sha256": "d73e0058b7a8086bbd57f3d10b8bcd4ff95363f67e06e2762b5e814fe9c9410e"
+      },
+      {
+        "name": "PP-LCNet_x1_0_textline_ori_onnx/inference.onnx",
+        "url": "https://huggingface.co/PaddlePaddle/PP-LCNet_x1_0_textline_ori_onnx/resolve/7fdcf3cf7061163eda7183b224aa334bd33068f7/inference.onnx",
+        "size": 6777816,
+        "sha256": "38aa97cd4be591e0ad304e659f07ba30d946f27a63315433f6659c69c8778345"
+      },
+      {
+        "name": "PP-OCRv6_small_rec_onnx/inference.onnx",
+        "url": "https://huggingface.co/PaddlePaddle/PP-OCRv6_small_rec_onnx/resolve/b8f84f0b80c529de40b4fbb3544b84fa7233a513/inference.onnx",
+        "size": 21159378,
+        "sha256": "5435fd747c9e0efe15a96d0b378d5bd157e9492ed8fd80edf08f30d02fa24634"
+      },
+      {
+        "name": "PP-OCRv6_small_rec_onnx/inference.yml",
+        "url": "https://huggingface.co/PaddlePaddle/PP-OCRv6_small_rec_onnx/resolve/b8f84f0b80c529de40b4fbb3544b84fa7233a513/inference.yml",
+        "size": 150579,
+        "sha256": "ab078671bb49f06228eadccd34f1bb501e157f7a047095ffb943ba81512c77d1"
+      },
+      {
+        "name": "PP-OCRv6_small_rec_cyrillic_onnx/inference.onnx",
+        "url": "https://huggingface.co/metrika-labs/PP-OCRv6_small_rec_cyrillic_onnx/resolve/38d4ce346f2308f392bda631ace4046ad977fb67/inference.onnx",
+        "size": 12520635,
+        "sha256": "2a65cb1e61be839195045783d6d85413374232cbaa7c9713a0c163c0ebf76e53"
+      },
+      {
+        "name": "PP-OCRv6_small_rec_cyrillic_onnx/inference.yml",
+        "url": "https://huggingface.co/metrika-labs/PP-OCRv6_small_rec_cyrillic_onnx/resolve/38d4ce346f2308f392bda631ace4046ad977fb67/inference.yml",
+        "size": 6877,
+        "sha256": "37370895cba74f07da393c4f099a4f8967bb478b068cf541769ab083aae2b822"
+      },
+      {
+        "name": "korean-ppocrv6-small-rec/inference.onnx",
+        "url": "https://huggingface.co/Beeam9/korean-ppocrv6-small-rec/resolve/d47e7e9279e7e403b66f61106b2b828e17255b43/model.onnx",
+        "size": 17872725,
+        "sha256": "22727987388a77f450b1cef20bea435f427d3aca63ed5b52c9fe2687b077e941"
+      },
+      {
+        "name": "korean-ppocrv6-small-rec/inference.yml",
+        "url": "https://huggingface.co/Beeam9/korean-ppocrv6-small-rec/resolve/d47e7e9279e7e403b66f61106b2b828e17255b43/inference.yml",
+        "size": 95902,
+        "sha256": "a494b6cdf5e864473644c54903bc56ceeb197486476230f361393704b5cab635"
+      }
+    ],
+    "total_size": 68464424
+  },
+  {
+    "name": "embeddinggemma-2",
+    "for": "Find photos and other pictures from what they show, also when no word stands in them. Runs on this computer.",
+    "licence": "Apache-2.0",
+    "licence_source": [
+      "https://huggingface.co/google/embeddinggemma-2",
+      "https://huggingface.co/onnx-community/embeddinggemma-2-ONNX/blob/daa72c51243991dfcaf9f9137d2c573d8f7790c0/README.md"
+    ],
+    "hosts": [
+      "huggingface.co",
+      "*.hf.co"
+    ],
+    "files": [
+      {
+        "name": "onnx/model_q4.onnx",
+        "url": "https://huggingface.co/onnx-community/embeddinggemma-2-ONNX/resolve/daa72c51243991dfcaf9f9137d2c573d8f7790c0/onnx/model_q4.onnx",
+        "size": 490742,
+        "sha256": "f9eeba97acddf139b8ee2ddf04bc30dceafa88de93fadf74d7644e0d61a477a9"
+      },
+      {
+        "name": "onnx/model_q4.onnx_data",
+        "url": "https://huggingface.co/onnx-community/embeddinggemma-2-ONNX/resolve/daa72c51243991dfcaf9f9137d2c573d8f7790c0/onnx/model_q4.onnx_data",
+        "size": 174028800,
+        "sha256": "c3975f2d1ab7a1878ae31a7d7a9b7804a827aff3800b60dfceafce21cac3df49"
+      },
+      {
+        "name": "onnx/vision_encoder_q4.onnx",
+        "url": "https://huggingface.co/onnx-community/embeddinggemma-2-ONNX/resolve/daa72c51243991dfcaf9f9137d2c573d8f7790c0/onnx/vision_encoder_q4.onnx",
+        "size": 159400,
+        "sha256": "7ea284226d4938f0ad921ab091f1d80a9ca699aa802984ef5cd5eec4f4761d96"
+      },
+      {
+        "name": "onnx/vision_encoder_q4.onnx_data",
+        "url": "https://huggingface.co/onnx-community/embeddinggemma-2-ONNX/resolve/daa72c51243991dfcaf9f9137d2c573d8f7790c0/onnx/vision_encoder_q4.onnx_data",
+        "size": 108957696,
+        "sha256": "0a9d6c927334f152a33dd90874f65d6ea5228999abe6a450d3f7813677fa704c"
+      },
+      {
+        "name": "tokenizer.json",
+        "url": "https://huggingface.co/onnx-community/embeddinggemma-2-ONNX/resolve/daa72c51243991dfcaf9f9137d2c573d8f7790c0/tokenizer.json",
+        "size": 32170510,
+        "sha256": "4d777ef5bdc1aa36227abdfb77c3e49e7b9c892d16e1b6bda41c393504828be4"
+      }
+    ],
+    "total_size": 315807148
+  },
+  {
+    "name": "granite-speech-5",
+    "for": "Find talks, voice notes and other recordings from words said in them: WAV files, and on Linux also MP3, M4A, Ogg and others where FFmpeg is installed. Runs on this computer.",
+    "licence": "Apache-2.0",
+    "licence_source": [
+      "https://huggingface.co/ibm-granite/granite-speech-5.0-470m-turboctc",
+      "https://huggingface.co/gagni/granite-speech-5.0-470m-turboctc-onnx/blob/67e808153220ecd3d8614adab9379c0d17bbe024/README.md"
+    ],
+    "hosts": [
+      "huggingface.co",
+      "*.hf.co"
+    ],
+    "files": [
+      {
+        "name": "model.int8.onnx",
+        "url": "https://huggingface.co/gagni/granite-speech-5.0-470m-turboctc-onnx/resolve/67e808153220ecd3d8614adab9379c0d17bbe024/model.int8.onnx",
+        "size": 552434296,
+        "sha256": "3db95700883af468c8b78c09131ede9302b273e8388c1467a778a02f1d00c632"
+      },
+      {
+        "name": "tokenizer.json",
+        "url": "https://huggingface.co/gagni/granite-speech-5.0-470m-turboctc-onnx/resolve/67e808153220ecd3d8614adab9379c0d17bbe024/tokenizer.json",
+        "size": 1699784,
+        "sha256": "a1c3ca763ce0690faf0df3456365358547acfdf766122c9e4a69be8e8708042e"
+      }
+    ],
+    "total_size": 554134080
+  }
+]

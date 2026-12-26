@@ -1,0 +1,41 @@
+/* An open file: its frame, its head, its edges, what stands there when it can’t be shown, its properties. Owner: open files and comparing. */
+.propertyInspector{box-sizing:border-box;width:min(30rem,calc(100vw - 2rem));max-height:calc(100vh - 2rem);overflow:auto;padding:1.15rem;border:1px solid var(--rule);border-radius:var(--corner-sheet);background:var(--paper);color:var(--ink);font-size:var(--text)}
+.propertyInspector::backdrop{background:var(--veil)}
+.propertyInspector h3{margin:.8em 0 .25em;font-size:1em}
+.propertyInspector .scanNames{margin:.2em 0;padding-inline-start:1.3em;overflow-wrap:anywhere}
+.propertyInspector h2{margin:0 0 .4em}.propertyInspector h2:focus{outline:none}
+.propertyPath{display:block;color:var(--sub);overflow-wrap:anywhere;margin-bottom:.9em}
+.propertyInspector label{display:block;font-weight:600}
+.savedCreator{display:block;box-sizing:border-box;width:100%;margin:.25em 0 .5em;font:inherit;color:inherit;font-weight:400;background:transparent;resize:vertical}
+.spaceHead{display:flex;align-items:center;gap:2px;flex:none;height:44px;padding:0 8px 0 18px;background:var(--paper);border-bottom:1px solid var(--rule)}
+.spaceHead h2{flex:1;min-width:0;margin:0 12px 0 0;font-size:var(--text);font-weight:500;line-height:1.3}
+.spaceChip{flex:none;font-size:var(--text-small);color:var(--accent);padding:0 8px}
+.spaceKeep{display:flex;align-items:center;gap:6px;height:32px;padding:0 10px;margin-inline-end:4px;border-radius:var(--corner);color:var(--paper);background:var(--accent);font-weight:550;font-size:var(--text-note)}
+.spaceKeep svg{width:16px;height:16px}.spaceKeep.on{background:none;color:var(--accent)}.spaceKeep.on svg{fill:currentColor}
+.spaceKeep:not(.on):hover{color:var(--paper);background:color-mix(in srgb,var(--accent) 88%,var(--ink))}.spaceKeep.on:hover{background:var(--active)}
+#canvasShell{--view-ground:color-mix(in srgb,var(--mat) 93%,var(--ink))}
+.spaceFile{flex:1;min-height:0;position:relative}
+.spaceLost{height:100%}
+/* Over the words that were read of it last. */
+.spaceFile:has(>.above){display:flex;flex-direction:column}.spaceLost.above{height:auto}
+.spaceSaved{position:absolute;inset:0;visibility:hidden}.above+.spaceSaved{position:relative;flex:1;min-height:0;visibility:visible}
+/* An open file lies over the ground. */
+#spaceBody{position:absolute;inset:0;pointer-events:none}
+.spacePane{position:absolute;pointer-events:auto;display:flex;flex-direction:column;overflow:hidden;border-radius:var(--corner-sheet);background:var(--mat);box-shadow:var(--over-all)}
+.spaceHead{cursor:grab;touch-action:none}
+.sheetEdge{position:absolute;z-index:var(--layer-low);touch-action:none}.sheetEdge:is(.l,.r){top:0;bottom:0;width:6px;cursor:ew-resize}.sheetEdge.l{left:0}.sheetEdge.r{right:0}.sheetEdge.b{left:0;right:0;bottom:0;height:6px;cursor:ns-resize}
+.sheetEdge:hover{background:color-mix(in srgb,var(--accent) 40%,transparent)}
+.covered .sheetEdge{display:none}.covered .spaceHead{cursor:default}
+@media(max-width:760px){.spaceHead [data-act=wide]{display:none}}
+/* Two files beside each other: the line of their differences stands between the two heads. */
+#spacePair{position:absolute;top:var(--sheetY);left:0;right:0;height:0;display:flex;justify-content:center}
+#spacePair>.fvPair{position:relative;margin-top:5px}
+#spaceBody:has(+#spacePair>.fvPair:not([hidden])){--pair-end:126px;--pair-start:130px} /* asked by itself: look/search.css */
+.spacePane:first-child>.spaceHead{padding-inline-end:var(--pair-end,8px)}.spacePane:last-child>.spaceHead{padding-inline-start:var(--pair-start,18px)}
+/* Without room for both they lie on each other, and their names switch between them. */
+.spacePane.behind{visibility:hidden}
+.spaceSides{flex:1;min-width:0;display:flex;gap:2px;margin-inline-start:-10px}
+.spaceSides button{gap:0;flex:0 1 auto;min-width:0;padding:6px 10px;border-radius:var(--corner);color:var(--sub);font-weight:500}
+.spaceSides button[aria-pressed=true]{background:var(--active);color:var(--accent)}
+.spaceHead>.fvPair{position:static;box-shadow:none;margin-inline:6px}
+@media(max-width:760px){.spaceHead.lies{height:auto;flex-wrap:wrap;padding-block:6px}.spaceHead.lies .spaceSides{flex-basis:calc(100% - 190px)}.spaceHead.lies>.fvPair{order:1;margin:4px auto 0}}

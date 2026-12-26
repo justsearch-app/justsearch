@@ -1,0 +1,101 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+exclude = ["programs/jsr-ocr", "programs/jsr-embed", "programs/model-runtime"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+# Every dependency is declared here once; each has its reason in docs/dependencies.md.
+[workspace.dependencies]
+unicode-normalization = "0.1"
+quick-xml = "0.42"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+miniz_oxide = "0.8"
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+crc32fast = "1"
+aes = "0.8"
+md-5 = "0.10"
+sha2 = "0.10"
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = { version = "=1.0.157", features = ["raw_value"] }
+base64 = "=0.22.1"
+tao = { version = "=0.35.3", default-features = false, features = ["rwh_06"] }
+wry = { version = "=0.55.1", default-features = false, features = ["os-webview", "protocol"] }
+dirs = "=6.0.0"
+gtk = "=0.18.2"
+webkit2gtk = { version = "=2.0.2", features = ["v2_38"] }
+webview2-com = "=0.38.2"
+windows = { version = "=0.61.3", features = ["System", "System_Power", "System_UserProfile", "Foundation_Collections", "Storage_Search", "Storage_Streams", "ApplicationModel_DataTransfer", "Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
+rfd = { version = "=0.16.0", default-features = false }
+cap = { version = "0.1.2", features = ["stats"] }
+fs2 = "=0.4.3"
+libc = "=0.2.191"
+seccompiler = { version = "=0.5.0", default-features = false }
+nix = { version = "=0.31.4", default-features = false, features = ["fs", "user", "process"] }
+toml_edit = "=0.25.19"
+getrandom = "=0.2.17"
+hayro = "0.9.0"
+hayro-ccitt = "0.5.0"
+png = "0.18.1"
+image-webp = "=0.2.4"
+zune-jpeg = "0.5.15"
+zune-core = "0.5.1"
+tiff = "0.11.3"
+jsr-api = { path = "crates/api" }
+jsr-engine = { path = "crates/engine" }
+jsr-tokenize = { path = "crates/tokenize" }
+jsr-embed = { path = "crates/embed" }
+jsr-office = { path = "crates/office" }
+jsr-pdf = { path = "crates/pdf" }
+jsr-pictures = { path = "crates/pictures" }
+jsr-places = { path = "crates/places" }
+jsr-extract = { path = "crates/extract" }
+jsr-walk = { path = "crates/walk" }
+jsr-wordindex = { path = "crates/wordindex" }
+jsr-record = { path = "crates/record" }
+jsr-store = { path = "crates/store" }
+windows-sys = { version = "=0.61.2", features = [
+  "Win32_Security_Authorization", "Win32_Security_Isolation", "Win32_System_JobObjects", "Win32_System_Threading",
+  "Win32_System_WindowsProgramming",
+] }
+jsr-confine = { path = "crates/confine" }
+jsr-sys = { path = "crates/sys" }
+jsr-settings = { path = "crates/settings" }
+jsr-recognize = { path = "crates/recognize" }
+jsr-render = { path = "crates/render" }
+jsr-scans = { path = "crates/scans" }
+jsr-runner-transport = { path = "crates/runner-transport" }
+jsr-look = { path = "crates/look" }
+jsr-listen = { path = "crates/listen" }
+jsr-meaning = { path = "crates/meaning" }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+unreachable = "deny"
+
+[profile.release]
+panic = "unwind"
+debug = 1
+
+# The checksum library is compiled with optimisation also in test builds: the store's fault sweeps
+# hash every block of every trial, and without it they take most of a minute instead of seconds.
+[profile.dev.package.sha2]
+opt-level = 3
+# One test names all 172,000 places: 19 seconds without it.
+[profile.dev.package.jsr-places]
+opt-level = 2
+[profile.dev.package.jsr-store]
+opt-level = 2
+[profile.dev.package.jsr-record]
+opt-level = 2

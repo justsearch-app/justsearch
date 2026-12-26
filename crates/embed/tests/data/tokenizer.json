@@ -1,0 +1,57 @@
+{
+  "version": "1.0",
+  "truncation": {"direction": "Right", "max_length": 8192, "strategy": "LongestFirst", "stride": 0},
+  "padding": {
+    "strategy": "BatchLongest", "direction": "Right", "pad_to_multiple_of": null,
+    "pad_id": 0, "pad_type_id": 0, "pad_token": "<pad>"
+  },
+  "normalizer": {"type": "Replace", "pattern": {"String": " "}, "content": "▁"},
+  "pre_tokenizer": {"type": "Metaspace", "replacement": "▁", "prepend_scheme": "always", "split": true},
+  "added_tokens": [
+    {"id": 2, "content": "<bos>", "single_word": false, "lstrip": false, "rstrip": false, "normalized": false, "special": true},
+    {"id": 15, "content": "\n\n", "single_word": false, "lstrip": false, "rstrip": false, "normalized": false, "special": false}
+  ],
+  "post_processor": {
+    "type": "TemplateProcessing",
+    "single": [
+      {"SpecialToken": {"id": "<bos>", "type_id": 0}},
+      {"Sequence": {"id": "A", "type_id": 0}},
+      {"SpecialToken": {"id": "<eos>", "type_id": 0}}
+    ],
+    "pair": [
+      {"SpecialToken": {"id": "<bos>", "type_id": 0}},
+      {"Sequence": {"id": "A", "type_id": 0}},
+      {"SpecialToken": {"id": "<eos>", "type_id": 0}},
+      {"Sequence": {"id": "B", "type_id": 0}},
+      {"SpecialToken": {"id": "<eos>", "type_id": 0}}
+    ],
+    "special_tokens": {
+      "<bos>": {"id": "<bos>", "ids": [2], "tokens": ["<bos>"]},
+      "<eos>": {"id": "<eos>", "ids": [1], "tokens": ["<eos>"]}
+    }
+  },
+  "decoder": {
+    "type": "Sequence",
+    "decoders": [
+      {"type": "Replace", "pattern": {"String": "▁"}, "content": " "},
+      {"type": "ByteFallback"},
+      {"type": "Fuse"}
+    ]
+  },
+  "model": {
+    "type": "BPE",
+    "dropout": null,
+    "unk_token": "<unk>",
+    "continuing_subword_prefix": null,
+    "end_of_word_suffix": null,
+    "fuse_unk": true,
+    "byte_fallback": true,
+    "ignore_merges": false,
+    "vocab": {
+      "<pad>": 0, "<eos>": 1, "<bos>": 2, "<unk>": 3, "▁": 4,
+      "a": 5, "b": 6, "c": 7, "bc": 8, "ab": 9, "abc": 10, "aa": 11, "aaa": 12, "▁a": 13,
+      "\n": 14, "\n\n": 15, "<": 16, "o": 17, "s": 18, ">": 19, "\t": 20
+    },
+    "merges": [["b", "c"], ["a", "b"], ["a", "bc"], ["a", "a"], ["aa", "a"], ["▁", "a"], ["\n", "\n"]]
+  }
+}

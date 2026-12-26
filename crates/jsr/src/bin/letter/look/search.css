@@ -1,0 +1,54 @@
+/* The search field, the filter, the lines under it and the buttons at the foot. The rows are results.css. Owner: search bar and results. */
+.search{position:relative;display:flex;align-items:center;overflow:hidden}
+.search input{appearance:none;outline:0;font-family:var(--serif);font-weight:500;letter-spacing:-.036em;line-height:1.32;caret-color:var(--accent)}
+.search input:focus-visible{outline:none}
+.search>svg{flex:none;color:var(--sub);width:19px;height:19px}
+#options,#clear{color:var(--sub);padding-inline:7px;min-width:32px}
+#clear:not([hidden])+#options{margin-left:-7px}
+/* One button in the field; chips only while something is set. */
+#narrowSearch{color:var(--sub);width:34px;height:34px;padding:0;display:grid;place-items:center;flex:none}
+#narrowSearch.on{color:var(--accent)}
+.home #narrowSearch:not(.on){display:none}
+#meter{position:absolute;height:2px;bottom:0;left:0;background:var(--accent);width:32%;animation:working calc(var(--pace-open)*4) alternate infinite var(--curve)}
+@keyframes working{from{transform:translateX(0);opacity:.36}to{transform:translateX(217%);opacity:.72}}
+.meta{min-height:32px;font-size:var(--text-small);color:var(--muted);padding:1px 5px}
+.meta:not(.said){display:none}
+/* The count is for a screen reader. */
+#count{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(100%);white-space:nowrap}
+#searchedInstead{font-size:var(--text-note);color:var(--accent);margin:7px 4px 0;overflow-wrap:anywhere;line-height:1.35}
+#callout,#filter{padding:4px 6px;font-size:var(--text-small);gap:6px;min-height:26px;font-variant-numeric:tabular-nums;color:var(--accent)}
+#filter{background:var(--active);flex-shrink:0}
+
+/* The filter stands in one line above the results it changes; only what is set takes room at rest. */
+#deskClues{display:flex;flex-direction:column;margin:0;color:var(--sub);font-size:var(--text-note)}
+#deskClues:has(#clueDrawer:not([hidden]),#clueTags:not(:empty),.clueLine>button:not([hidden]),#clueInvalid:not([hidden])){margin-block:9px 4px}
+.clueLine{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+/* What is shown or hidden is asked by the element itself, and those in it take the answer: a rule that reaches from there
+   to others makes the browser look through the whole page each time anything anywhere is shown or hidden. */
+#deskClues:has(#clueDrawer:not([hidden])){--tags:none;--clear:-8px}
+#clueTags{display:var(--tags,contents)}#clueTags:empty{display:none}
+#clueTags :is(span,button){max-width:100%;overflow-wrap:anywhere;border-radius:var(--corner-float);background:var(--active);color:var(--accent);padding:3px 10px;font-size:var(--text-small);font-weight:500}
+#clearClues,#tryClue,#undoClue{min-height:26px;font-size:var(--text-small);color:var(--muted);text-decoration:underline;text-underline-offset:2px}
+#clearClues{margin-left:var(--clear,0)}
+#clueDrawer:not([hidden]){order:-1;display:grid;grid-template-columns:repeat(auto-fit,minmax(9.2em,1fr));gap:9px 12px;align-items:end;padding-bottom:6px}
+.start #clueDrawer:not([hidden]){background:var(--paper);border-radius:var(--corner-float);padding:12px 14px;box-shadow:var(--floating)}
+.clueGrid,#clueDates:not([hidden]){display:contents}#clueOmitBox{grid-column:span 2}
+#clueDrawer label{min-width:0;display:grid;gap:3px;color:var(--sub);font-size:var(--text-note)}
+#clueDrawer :is(select,input){font-size:var(--text-note);min-width:0;max-width:100%;width:100%;color:var(--ink);border:1px solid var(--rule);background:var(--mat);border-radius:var(--corner);padding:5px 9px;height:36px}
+#clueOmitBox .clueFolderMode{display:flex;align-items:center;gap:7px;min-height:32px;color:var(--ink)}
+#clueDrawer #clueOmit{width:17px;height:17px;flex:none;padding:0;margin:0;accent-color:var(--accent)}
+#clueInvalid{color:var(--ink);margin:7px 0 0}
+
+/* The foot, and a file that could not be opened */
+footer{border-top:1px solid var(--rule);font-size:var(--text-note);color:var(--sub);padding-inline:6px 3px}
+#location{display:flex;align-items:center;gap:13px}
+@media(max-width:560px){#location{gap:4px}}
+.jump{max-width:100%;justify-content:flex-start;color:var(--accent)}
+.jump svg{flex-shrink:0;width:16px}.jump>span{flex:none;color:var(--sub)}
+#resultsOpenIssue{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:5px 12px;margin:6px 0 8px;padding:8px 11px;border-radius:var(--corner);background:var(--mat)}
+#resultsOpenIssue>div{flex:1 1 320px;min-width:0}
+#resultsOpenReason{font-size:var(--text-note);margin:0;color:var(--ink);overflow-wrap:anywhere}
+#resultsOpenPlace{display:block;color:var(--sub);font-size:var(--text-small);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:3px}
+#resultsOpenCheck{border:1px solid var(--rule);color:var(--accent);background:var(--paper);font-size:var(--text-note);flex:none}
+#resultsOpenCheck[aria-disabled=true]{opacity:.6;cursor:default}
+.composing #results{opacity:.52}

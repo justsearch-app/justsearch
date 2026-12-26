@@ -1,0 +1,1 @@
+One text form 1 record; fingerprint 000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f; given empty; maker example 1; bounds chars=10; outcome no-text; no text.

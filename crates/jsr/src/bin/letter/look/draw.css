@@ -1,0 +1,49 @@
+/* What is drawn, on pages and on the ground, and the bar it is drawn with. The colours are in values.css. Owner: drawing. */
+.ink{position:absolute;inset:0;pointer-events:none}
+.ink svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.inkGround,.inkLift>.ink:not(.asLight){inset:0 auto auto 0;width:1px;height:1px;transform-origin:0 0}.inkGround{z-index:var(--layer-ties)}
+.inkHidden .ink{visibility:hidden}
+/* The highlighter lets the letters of a page through as they are. On the ground there is nothing to read but cards. */
+.inkLight{opacity:.5}.asLight>.inkLight{opacity:1;mix-blend-mode:multiply}.inkLift .inkLight{opacity:.55;mix-blend-mode:normal}
+.ink0{--own:var(--pen-0)}.ink1{--own:var(--pen-1)}.ink2{--own:var(--pen-2)}.ink3{--own:var(--pen-3)}
+:is(.inkLight,.marking) .ink0{--own:var(--mark-0)}:is(.inkLight,.marking) .ink1{--own:var(--mark-1)}:is(.inkLight,.marking) .ink2{--own:var(--mark-2)}:is(.inkLight,.marking) .ink3{--own:var(--mark-3)}
+:is(.ink,#drawLive) path{fill:none;stroke:var(--own);stroke-linecap:round;stroke-linejoin:round}:is(.ink,#drawLive) path.full{fill:var(--own);stroke:none}
+:is(.inkLight,.marking) path{stroke-linecap:butt}
+.ink text,#drawText{font-family:Inter,system-ui,sans-serif;font-weight:500;letter-spacing:0;white-space:pre}.ink text{fill:var(--own)}
+/* Typed on print it can still be read. */
+.asLight .ink text,.asLight.ink text{paint-order:stroke;stroke:var(--halo);stroke-width:.22em;stroke-linejoin:round}
+
+/* Over everything of the Space, in the places of the window. */
+#drawOver{position:fixed;inset:0;z-index:var(--layer-low);pointer-events:none;overflow:hidden}#drawOver.marking{mix-blend-mode:multiply}#drawOver.marking:not(.asLight){mix-blend-mode:normal;opacity:.5}
+#drawLive{position:absolute;inset:0;width:100%;height:100%}.inkLift{position:absolute;inset:0}
+.drawFrame{fill:color-mix(in srgb,var(--accent) 10%,transparent);stroke:var(--accent)}
+#drawText{position:absolute;margin:0;padding:0;border:0;border-radius:0;resize:none;font-size:var(--size);overflow:hidden;line-height:1.3;white-space:pre-wrap;overflow-wrap:break-word;transform-origin:0 0;outline:1.5px solid var(--accent);outline-offset:4px;background:color-mix(in srgb,var(--paper) 88%,transparent);color:var(--own);pointer-events:auto;cursor:text;user-select:text;-webkit-user-select:text}
+#drawText.pen0{--own:var(--pen-0)}#drawText.pen1{--own:var(--pen-1)}#drawText.pen2{--own:var(--pen-2)}#drawText.pen3{--own:var(--pen-3)}
+#drawSel{position:absolute;border:1.5px solid var(--accent);border-radius:var(--corner)}
+#drawSel i{position:absolute;right:-8px;bottom:-8px;width:15px;height:15px;border-radius:50%;background:var(--paper);border:2px solid var(--accent);pointer-events:auto;cursor:nwse-resize;touch-action:none}#drawSel i::after{content:"";position:absolute;inset:-12px}
+#drawSel .sign{position:absolute;right:-2px;top:-42px;width:34px;height:34px;background:var(--paper);box-shadow:var(--floating);pointer-events:auto}#drawSel.low .sign{top:auto;bottom:-44px;right:16px}
+
+/* The pen is out: the ground, the cards and the pages are all paper. */
+.drawing :is(#canvasSurface,.fvScroll){touch-action:none}
+.drawing :is(#canvasDock,#canvasActs,.cardOut,.cardCorner,.tiePort,#spaceTake){display:none}.drawing .fvBar{bottom:calc(var(--drawn,48px) + 26px)}
+.drawing .spaceCard:hover{box-shadow:var(--at-rest)}
+:is(.tool-pen,.tool-marker,.tool-rubber) :is(#canvasSurface,#canvasSurface *,.fvPage,.fvPage *){cursor:var(--dot,crosshair)!important}
+.tool-text :is(#canvasSurface,#canvasSurface *,.fvPage,.fvPage *){cursor:text!important}.tool-move :is(#canvasSurface,#canvasSurface *,.fvPage,.fvPage *){cursor:default!important}
+
+#drawBar{position:absolute;left:50%;bottom:var(--dockB,12px);transform:translateX(-50%);z-index:var(--layer-low);display:flex;align-items:center;justify-content:center;gap:2px;padding:4px;width:max-content;max-width:calc(100% - 12px);border-radius:var(--corner-float);background:var(--paper);box-shadow:var(--floating);outline:0}
+:root.larger #drawBar{bottom:calc(var(--dockB,12px)/1.15);max-width:calc((100% - 12px)/1.15)}
+.drawPart{display:flex;align-items:center;gap:2px}.drawPart+.drawPart{border-inline-start:1px solid var(--rule);margin-inline-start:4px;padding-inline-start:6px}
+#drawBar button{height:38px;min-width:38px}#drawBar button[aria-pressed=true]{background:var(--active);color:var(--accent)}#drawBar button:disabled{opacity:.35}
+.drawInk{display:grid;place-items:center;padding:0;min-width:32px!important}.drawInk i{width:18px;height:18px;border-radius:50%;background:var(--own);box-shadow:inset 0 0 0 1px var(--rule)}
+.drawInk[aria-pressed=true]{background:none!important}.drawInk[aria-pressed=true] i{box-shadow:0 0 0 2.5px var(--paper),0 0 0 4.5px var(--accent)}
+.drawInk[data-ink="0"]{--own:var(--pen-0)}.drawInk[data-ink="1"]{--own:var(--pen-1)}.drawInk[data-ink="2"]{--own:var(--pen-2)}.drawInk[data-ink="3"]{--own:var(--pen-3)}
+.drawInk.light[data-ink="0"]{--own:var(--mark-0)}.drawInk.light[data-ink="1"]{--own:var(--mark-1)}.drawInk.light[data-ink="2"]{--own:var(--mark-2)}.drawInk.light[data-ink="3"]{--own:var(--mark-3)}
+.drawWide{display:grid;place-items:center;padding:0;color:var(--sub)}.drawWide:not(.letters) i{width:18px;height:3px;border-radius:var(--corner);background:currentColor}.drawWide[data-wide="1"]:not(.letters) i{height:7px}
+.drawWide.letters i{font:600 var(--text)/1 Inter,sans-serif}.drawWide.letters[data-wide="1"] i{font-size:var(--text-name)}
+#drawBar .drawDone{padding:0 14px;color:var(--paper);background:var(--accent);font-weight:550}#drawBar .drawDone:hover{color:var(--paper);background:color-mix(in srgb,var(--accent) 88%,var(--ink))}
+/* Above the line of an open video or recording: its play and its place stay in sight. */
+:root.fvPlays #drawBar{margin-bottom:56px}.drawing .fvTimed>.fvBar{bottom:calc(var(--drawn,48px) + 26px + var(--line))}
+@media(max-width:760px){
+ #drawBar{flex-wrap:wrap;width:min(400px,calc(100% - 12px));row-gap:2px}.drawPart.kinds{order:-1;flex-basis:100%;justify-content:center}.drawPart.kinds,.drawPart.tools{border:0;margin:0;padding:0}
+ #drawBar button{min-width:36px}.drawInk{min-width:40px!important}.drawPart+.drawPart{margin-inline-start:1px;padding-inline-start:3px}.drawing .fvBar{bottom:calc(var(--drawn,92px) + 26px)}.drawing .fvTimed>.fvBar{bottom:calc(var(--drawn,92px) + 26px + var(--line))}
+}

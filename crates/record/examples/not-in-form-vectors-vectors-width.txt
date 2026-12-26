@@ -1,0 +1,2 @@
+Not in form. vectors data width.
+The vectors part has only two of the declared three binary32 entries.

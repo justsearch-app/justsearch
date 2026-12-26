@@ -1,0 +1,65 @@
+/* A slide as it looks: everything in points, made as large as its page. */
+/* Set sixteen times as large and drawn smaller: at its own size the letters would be rounded to whole dots, and lines end elsewhere. */
+.fvBuilt{position:absolute;left:0;top:0;zoom:16;transform-origin:0 0;transform:scale(calc(var(--scale,1)/16));text-rendering:geometricPrecision}
+.fvFace{position:absolute;inset:0;overflow:hidden;background:#fff;color:#000;line-height:1.2}
+.fvThing{position:absolute}
+.fvOwn{position:absolute;left:0;top:0;zoom:.0625;transform-origin:0 0;transform:scale(16)}
+.fvShape{position:absolute;left:0;top:0;overflow:visible;pointer-events:none}
+.fvSays{position:absolute;box-sizing:border-box;display:flex;flex-direction:column}
+.fvBuilt p{position:relative;margin:0;white-space:pre-wrap;overflow-wrap:break-word;tab-size:72px}
+/* Written on one line however narrow its frame. */
+.fvSays.long p{white-space:pre}
+.fvSign{display:inline-block;font-style:normal;text-indent:0;user-select:none;white-space:pre}
+.fvSign.out{position:absolute}
+.fvGrid{border-collapse:collapse;table-layout:fixed}
+.fvGrid td{box-sizing:border-box;overflow-wrap:break-word}
+/* A drawing in a frame of its own ends at it, and some of its pictures are masks for the slide under it. */
+.fvDrawn{overflow:hidden;pointer-events:auto}
+.fvDrawn text{white-space:pre}
+/* What is not drawn, at its place. */
+.fvMissing{position:absolute;inset:0;box-sizing:border-box;padding:5px 8px;overflow:hidden;border:1px dashed #7d8887;border-radius:4px;background:#f6f7f6f0;color:#4c5958;font:12px/1.35 Inter,system-ui,sans-serif}
+.fvMissing>.fvSign{display:block;font-weight:600}
+/* Its notes: closed unless somebody or a match opens them. */
+.fvAside{position:absolute;inset:auto 0 0 0;pointer-events:none}
+.fvAside>button{position:absolute;right:8px;bottom:8px;padding:3px 9px;border:1px solid #0003;border-radius:6px;background:#fffd;color:#333;font:11px/1.4 Inter,system-ui,sans-serif;cursor:pointer;pointer-events:auto}
+.fvNotes{visibility:hidden;max-height:210px;overflow:auto;box-sizing:border-box;padding:12px 80px 12px 16px;border-top:1px solid #0003;background:#fffdf4;color:#222;font:13px/1.45 Inter,system-ui,sans-serif}
+.fvAside.open>.fvNotes{visibility:visible;pointer-events:auto}
+.fvBuilt .fvNotes p+p{margin-top:.5em}
+.fvUnseen{position:absolute;left:8px;top:8px;padding:2px 8px;border-radius:6px;background:#0009;color:#fff;font:11px/1.5 Inter,system-ui,sans-serif}
+.fvUnseen.low{top:auto;bottom:8px}
+.fvUnseen.right{left:auto;right:8px}
+/* The words of a slide that can't be drawn. */
+.fvSpoken{overflow:auto;box-sizing:border-box;padding:24px 32px;color:#222;font:13px/1.45 Inter,system-ui,sans-serif}
+.fvBuilt .fvSpoken p+p{margin-top:.4em}
+.fvBuilt .fvSpoken>.fvSign{display:block;color:#5b6766}
+.fvStill .fvAside>button,.fvPart .fvAside{display:none}
+/* Letters about as wide as those of a font this computer does not have, so that lines end where
+   they should: a font every Linux has, by a hundredth of its size. */
+@font-face{font-family:"like sans 90";src:local("Liberation Sans");size-adjust:90%}
+@font-face{font-family:"like sans 90";font-weight:bold;src:local("Liberation Sans Bold");size-adjust:90%}
+@font-face{font-family:"like sans 90";font-style:italic;src:local("Liberation Sans Italic");size-adjust:90%}
+@font-face{font-family:"like sans 90";font-weight:bold;font-style:italic;src:local("Liberation Sans Bold Italic");size-adjust:90%}
+@font-face{font-family:"like sans 94";src:local("Liberation Sans");size-adjust:94%}
+@font-face{font-family:"like sans 94";font-weight:bold;src:local("Liberation Sans Bold");size-adjust:94%}
+@font-face{font-family:"like sans 94";font-style:italic;src:local("Liberation Sans Italic");size-adjust:94%}
+@font-face{font-family:"like sans 94";font-weight:bold;font-style:italic;src:local("Liberation Sans Bold Italic");size-adjust:94%}
+@font-face{font-family:"like sans 97";src:local("Liberation Sans");size-adjust:97%}
+@font-face{font-family:"like sans 97";font-weight:bold;src:local("Liberation Sans Bold");size-adjust:97%}
+@font-face{font-family:"like sans 97";font-style:italic;src:local("Liberation Sans Italic");size-adjust:97%}
+@font-face{font-family:"like sans 97";font-weight:bold;font-style:italic;src:local("Liberation Sans Bold Italic");size-adjust:97%}
+@font-face{font-family:"like sans 107";src:local("Liberation Sans");size-adjust:107%}
+@font-face{font-family:"like sans 107";font-weight:bold;src:local("Liberation Sans Bold");size-adjust:107%}
+@font-face{font-family:"like sans 107";font-style:italic;src:local("Liberation Sans Italic");size-adjust:107%}
+@font-face{font-family:"like sans 107";font-weight:bold;font-style:italic;src:local("Liberation Sans Bold Italic");size-adjust:107%}
+@font-face{font-family:"like serif 94";src:local("Liberation Serif");size-adjust:94%}
+@font-face{font-family:"like serif 94";font-weight:bold;src:local("Liberation Serif Bold");size-adjust:94%}
+@font-face{font-family:"like serif 94";font-style:italic;src:local("Liberation Serif Italic");size-adjust:94%}
+@font-face{font-family:"like serif 94";font-weight:bold;font-style:italic;src:local("Liberation Serif Bold Italic");size-adjust:94%}
+@font-face{font-family:"like serif 107";src:local("Liberation Serif");size-adjust:107%}
+@font-face{font-family:"like serif 107";font-weight:bold;src:local("Liberation Serif Bold");size-adjust:107%}
+@font-face{font-family:"like serif 107";font-style:italic;src:local("Liberation Serif Italic");size-adjust:107%}
+@font-face{font-family:"like serif 107";font-weight:bold;font-style:italic;src:local("Liberation Serif Bold Italic");size-adjust:107%}
+@font-face{font-family:"like serif 111";src:local("Liberation Serif");size-adjust:111%}
+@font-face{font-family:"like serif 111";font-weight:bold;src:local("Liberation Serif Bold");size-adjust:111%}
+@font-face{font-family:"like serif 111";font-style:italic;src:local("Liberation Serif Italic");size-adjust:111%}
+@font-face{font-family:"like serif 111";font-weight:bold;font-style:italic;src:local("Liberation Serif Bold Italic");size-adjust:111%}
