@@ -118,7 +118,7 @@ See [the CLI README](../crates/jsr/README.md) for all settings commands and the 
 
 ## Search from an assistant
 
-Have JustSearch index your folders first. It need not stay open. **Connecting sends no files by itself.** When the assistant searches or reads a citation, the indexed passages and file paths it receives can reach its provider. The assistant can search, read, gather everything that names a client, person or project, and show it to you as a Space in the JustSearch window. It gets no permission to edit files, the index, your settings or a Space you made or changed. Connecting does not change the assistant's other tools or approval settings.
+Have JustSearch index your folders first. It need not stay open. **Connecting sends no files by itself.** When the assistant searches or reads a citation, the indexed passages, file paths and contents of a Space it receives can reach its provider. The assistant can search, read, gather everything that names a client, person or project, and show it to you as a Space in the JustSearch window. It gets no permission to edit files, the index or your settings. To a Space you made or changed it can only add files. Connecting does not change the assistant's other tools or approval settings.
 
     jsr assistants list
     jsr assistants connect claude --share-paths-and-passages
