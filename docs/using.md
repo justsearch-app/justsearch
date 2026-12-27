@@ -49,6 +49,19 @@
   waits on your computer, with your address, until you send or erase it. Of what you sent, JustSearch keeps the start there, so that a later
   version can tell you that it is done.
 
+## What can be found
+
+| Found by | Windows 11 | Ubuntu |
+|---|---|---|
+| Words in documents, spreadsheets, mail | yes | yes |
+| Words in scans and photos (68 MB) | yes | yes |
+| Passages that say the same in other words (164 MB) | yes | yes |
+| What a photo shows (316 MB) | yes | yes |
+| Words said in a recording (554 MB) | WAV files | yes |
+| iPhone photos (HEIC), what a video shows | name and date | yes |
+
+Entries with a size need a download, from Hugging Face or GitHub. It comes only when you ask for it. On Ubuntu, `apt` brings a few more programs for the last two; the next part says which, and why.
+
 ## Photos, videos and recordings
 
 - From a photo JustSearch keeps the day and the nearest town, never the exact position, and looks
@@ -79,6 +92,12 @@
 - The Ubuntu package asks `apt` for all of these programs. **Ubuntu 24.04 lets `bubblewrap` work only
   where it is allowed;** the package brings that permission for JustSearch's own programs and what
   they start, and takes it away again. In a build of your own such files are found by name there.
+
+## What is left out
+
+Password stores, key files, the data of common browsers and the sign-ins of some command line programs
+are left out from the start. The settings show the names, and you can add to them. Some folders
+and sign-in files of other programs are left out too, though the settings do not list them.
 
 ## The terminal
 
@@ -127,11 +146,11 @@ does not reach JustSearch. For Copilot one connection serves its CLI and GitHub'
 on this computer. If you only have the app, start it once before you connect. Copilot in an editor or on
 github.com has settings of its own.
 
-- Connecting sends nothing by itself. When the assistant searches or reads, the passages and file
-  paths it receives can reach its provider. What was shared cannot be taken back.
+- Connecting sends nothing by itself. When the assistant searches or reads, the passages, file
+  paths and contents of a Space it receives can reach its provider. What was shared cannot be taken back.
 - The assistant can search, read the text JustSearch has read, gather everything that names a client,
-  person or project, and show it to you as a Space. It gets no permission to change files, the index,
-  your settings or a Space you made or changed.
+  person or project, and show it to you as a Space. It gets no permission to change files, the index
+  or your settings. To a Space you made or changed it can only add files.
 - Ask in your own words, such as "Put together everything about Harbour Clinic, sorted by the dates
   we dealt with them, and show it to me in JustSearch". Later you can have files added to that Space
   or taken out. Files stay where they are.
@@ -168,6 +187,8 @@ your computer until **Delete all JustSearch data**, at the end of the settings.
   instead `jsr schedule off`, `jsr shortcut disable` and `jsr assistants disconnect claude` (or
   `claude-desktop`, `codex`, `copilot`) for what you had turned on. Your own files are never touched. Delete an index
   of your own making, such as `~/indexes`, yourself.
+- **The former JustSearch** (0.3.6 and older) was another program. It is left alone; its index and
+  settings are not taken over.
 
 ## Limits
 

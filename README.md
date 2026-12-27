@@ -1,96 +1,110 @@
-# JustSearch
+<p align="center"><img src="docs/pictures/icon.png" width="96" alt=""></p>
 
-Find the file you remember, even when you have forgotten its name or where you saved it.
-You might remember what you bought, a sentence in an attachment or the subject of a scan.
-JustSearch gets you back to the right original.
+<h1 align="center">JustSearch</h1>
 
-It is for anyone with years of documents, scans, photos and mail on their own computer:
-letters and bills, contracts, spreadsheets, a Thunderbird mailbox. It runs on Windows 11 and
-Ubuntu, and everything it reads stays there.
+<p align="center"><b>Find the file you remember, even when you have forgotten its name or where you saved it.</b></p>
 
-![A search for "delivery note lumen". Photographed delivery notes stand in one line on top, below them a mail and scanned PDFs, with the words marked.](docs/pictures/search.png)
+<p align="center">Free and open source, for Windows 11 and Ubuntu. Your files stay on your computer.</p>
 
-## What it does
+<p align="center">
+  <a href="https://github.com/justsearch-app/justsearch/releases/download/v0.9.0/JustSearch-0.9.0-x64-setup.exe"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/windows-dark.png"><img src="docs/pictures/windows-light.png" width="246" alt="Download for Windows 11, 52 MB"></picture></a>
+  <a href="https://github.com/justsearch-app/justsearch/releases/download/v0.9.0/justsearch-desktop_0.9.0_amd64.deb"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/ubuntu-dark.png"><img src="docs/pictures/ubuntu-light.png" width="246" alt="Download for Ubuntu 24.04 or newer, 40 MB"></picture></a>
+</p>
 
-- **Search by words** from inside your files, by their names, or both. You can search while it
-  is still reading.
-- **Look without leaving.** Enter unfolds a result where your words stand, Enter again opens the
-  file large. The original and its folder are one key away.
-- **Keep what belongs together** as cards in a Space: your own files, where you want them.
-- **Text in scans, search by meaning, what pictures show, speech in recordings.** Four downloads,
-  only if you want them.
-- **Works with assistants.** Claude Code, Codex, GitHub Copilot and, on Linux, Claude Desktop
-  can search your files, if you connect them.
+<p align="center"><a href="#install">How to install</a></p>
 
-![A Space named Harbour Clinic: a photographed delivery note, a mail, a schedule and an invoice as cards, some of them in groups.](docs/pictures/space.png)
+https://github.com/user-attachments/assets/704a54f5-4d9b-4935-ba02-eba67d9cd381
 
-| Found by | Windows 11 | Ubuntu |
+<p align="center"><i>The first start, in about a minute. No sound. The program is real, the files are invented. Finding words in photos takes an extra download (68 MB) that you don't see here.</i></p>
+
+## Why I built it
+
+I can find almost anything on the internet with Google. Why isn't it just as easy to find something on
+my own computer? That question is how JustSearch started.
+
+Search was the first part. Now I'm working on the next one: how to better organize what you find.
+
+## Find it
+
+Type what you remember. JustSearch looks inside your PDFs, Word and Excel files, mail, scans and photos,
+not only at their names, and shows you the place it found.
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/find-dark.png"><img src="docs/pictures/find-light.png" alt="A search for lighthouse. It finds a photo of a lighthouse and a file called letter 3b.pdf, unfolded where it says: School trip to the lighthouse."></picture>
+
+Five searches in invented files:
+
+| You type | It finds | Extra download |
 |---|---|---|
-| Words in documents, spreadsheets, mail | yes | yes |
-| Words in scans and photos (68 MB) | yes | yes |
-| The same said in other words (164 MB) | yes | yes |
-| What a photo shows (316 MB) | yes | yes |
-| Words said in a recording (554 MB) | WAV files | yes |
-| iPhone photos (HEIC), what a video shows | name and date | yes |
+| cat | the landlord's letter that allows one, `document(5).pdf` | none |
+| guarantee | a photographed receipt, as in the film | 68 MB |
+| stolen bike | the insurance policy, which only says "Theft, also of bicycles" | 164 MB |
+| lighthouse | a photo of one, as in the picture above | 316 MB |
+| forty centimetres | the voice note in which somebody says it | 554 MB |
 
-On Ubuntu, `apt` brings a few more programs for the last two:
-[which ones, and why](docs/using.md#photos-videos-and-recordings).
+You choose which of these downloads you want. On Windows, recordings must be WAV files for now:
+[what works where](docs/using.md#what-can-be-found).
+
+## Organize it
+
+Keep what you found as cards in a Space: files, photos or just one sentence. Group them, draw
+on a PDF or a photo, and come back to them later. Your files stay where they are, unchanged.
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/space-dark.png"><img src="docs/pictures/space-light.png" alt="A Space named The flat with three groups. The cat: one sentence from the landlord's letter and a photo of the cat. The rent: a letter about the new rent. The washing machine: a photographed receipt, the end of its guarantee circled in red."></picture>
+
+Two versions of the same letter? See them side by side, with the words that differ marked.
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/compare-dark.png"><img src="docs/pictures/compare-light.png" alt="Two letters about the rent side by side. The years and amounts that differ are marked."></picture>
+
+Claude Code, Codex, GitHub Copilot and, on Linux, Claude Desktop can search your files and put what
+they find into a Space, if you [connect them](docs/using.md#ai-assistants). So far this
+has been tried on Linux only.
+
+## Not for you if
+
+- you use a Mac. There is no version for it.
+- your mail is only online or only in Outlook. JustSearch reads Thunderbird's mail, saved mails and Outlook
+  data files (`.pst`).
+- everything it keeps must be encrypted. The next part says what it keeps.
 
 ## What stays on your computer
 
-- Your files, what JustSearch reads from them and your searches. It reads only the folders you
-  choose and never moves or changes anything in them.
-- Password stores, key files, the data of common browsers and the sign-ins of some command line programs
-  are left out from the start. The settings show the names, and you can add to them. The places of a few
-  programs are left out without standing there.
-- The index is a copy of the words in your files. Only your account may read it, but it is
-  **not encrypted**: whoever can read your disk can read it too.
-- JustSearch goes online for two things, each when you press the button for it: a download
-  (from Hugging Face or GitHub), and **Send** in a feedback note. It does not look for updates.
-- If you connect an [assistant](docs/using.md#ai-assistants), the passages and file paths it asks
-  for can reach that assistant's provider.
+- **Your files, what is read from them and your searches.** JustSearch reads only the folders you
+  choose and never moves or changes your documents, photos or mail. Password stores, key files and the data of common
+  browsers are [left out from the start](docs/using.md#what-is-left-out).
+- **The index is not encrypted.** It is a copy of the words in your files, about half their size. Other
+  ordinary accounts on the computer can't read it, but whoever can read your disk can.
+- **It goes online only when you ask it to:** for a download, or to
+  [send feedback](docs/using.md#the-window). It does not look for updates.
+- **An assistant you connect can pass things on:** the passages, file paths and contents of a
+  Space it asks for can reach its provider.
 
 ## Install
 
-Both files and their fingerprints are on the [download page](https://github.com/justsearch-app/justsearch/releases).
+- **Windows 11, 64-bit:** open the downloaded setup. You need no administrator password. Windows may
+  warn while the program is new: choose **More info**, then **Run anyway**.
+- **Ubuntu 24.04 or newer, 64-bit (amd64):** in the folder with the download, run
+  `sudo apt install ./justsearch-desktop_*.deb`. It also fetches up to about 60 MB of system parts.
 
-- **Windows 11, 64-bit:** open the setup file (about 50 MB). You need no administrator password.
-  Windows may still warn while the program is new: choose **More info**, then **Run anyway**.
-  Afterwards **JustSearch Desktop** is in the Start menu.
-- **Ubuntu 24.04 or newer, 64-bit (amd64):** in the folder with the package (about 40 MB), run
-  `sudo apt install ./justsearch-desktop_*.deb`. It also fetches the system parts JustSearch needs, up
-  to about 60 MB. Afterwards **JustSearch Desktop** is in the menu.
+Open **JustSearch Desktop** from the menu, press **Choose your folders**, pick one, then **Start searching**
+and type a few words. You can search while it still reads; scans take a few seconds a page. The window is
+in English or German; your files can be in other languages.
 
-Choose a folder, press **Start searching** and type a few words. The window is in English or German,
-as your computer is; you can choose in its settings. Your files can be in other languages. The index takes
-about half the size of your documents. The former JustSearch was another program and is left alone;
-its index and settings are not taken over.
+The [download page](https://github.com/justsearch-app/justsearch/releases) has the fingerprints of both
+files. [How to update or remove it](docs/using.md#update-and-remove): read this before `apt remove` on
+Ubuntu, or your settings and index stay behind.
 
-**To update,** close the window and install the newer file over the old one. **To remove it,** see
-[Update and remove](docs/using.md#update-and-remove): on Ubuntu there is a step before `apt remove`.
+## Help and more
 
-**If the window does not open** or something else goes wrong, write it on the
-[issue page](https://github.com/justsearch-app/justsearch/issues). Everybody can read what stands
-there, so leave out private things. In the window, **Feedback** reaches us directly.
-A security weakness is better [reported privately](SECURITY.md).
+- Something goes wrong? Press **Feedback** in the window, which reaches us directly, or write on the
+  [issue page](https://github.com/justsearch-app/justsearch/issues). Everybody can read that page, so
+  leave out private things. Please [report a security weakness privately](SECURITY.md).
+- [Using JustSearch](docs/using.md): the window, the terminal, assistants, where things are, limits
+- For developers: [how it works](docs/how-it-works.md), [building and checks](docs/building-and-checks.md),
+  [code rules](docs/code-rules.md), [dependencies](docs/dependencies.md), [data for the checks](docs/data.md),
+  [packaging](packaging/README.md)
 
-## More
-
-- [Using JustSearch](docs/using.md): the window, kinds of files, the terminal, assistants, where
-  things are, limits
-- From the source: `cargo test --offline --locked` runs the tests. All libraries lie in `vendor/`, so
-  neither building nor testing needs the network. The tests need
-  Python 3 and, for six of them, `bubblewrap`; more in
-  [building and checks](docs/building-and-checks.md).
-- For developers: [how it works](docs/how-it-works.md), [code rules](docs/code-rules.md), [dependencies](docs/dependencies.md), [data for the
-  checks](docs/data.md), [packaging](packaging/README.md)
-
-## Licence
-
-JustSearch's own code is under the [Apache License 2.0](LICENSE).
-
-JustSearch is made with the work of others. Their names, licences and notices come with the
-installed program: `LICENCES.txt` in its folder on Windows,
-`/usr/share/doc/justsearch-desktop/copyright` on Ubuntu.
+JustSearch's own code is under the [Apache License 2.0](LICENSE). It is made with the work of others:
+their names, licences and notices come with the installed program, in `LICENCES.txt` in its folder on
+Windows and in `/usr/share/doc/justsearch-desktop/copyright` on Ubuntu.
 
 Maintained by [Elias Justus](https://github.com/eliasjustus).
