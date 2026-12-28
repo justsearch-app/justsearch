@@ -38,6 +38,8 @@ pub fn log_helper(args: std::fmt::Arguments<'_>) {
 /// The exit status by which a helper says that it could not get the file's bytes (an error of
 /// reading, not of the content); a short reason is its output. `EX_IOERR` of sysexits.h.
 pub const UNREAD: u8 = 74;
+/// The most characters of a reader's reason that are kept.
+const REASON_CHARS: usize = 200;
 /// Who reads a file's content for the engine. The product starts a helper process; a test puts
 /// its own reader in its place and learns, by the two notices, where the run is.
 pub trait Readers: Send + Sync {
@@ -247,7 +249,8 @@ impl Answer {
             {
                 return Err(damage("helper message map bound"));
             }
-            let metadata = !["text", "notes", "marks", "evidence"].contains(&name.as_str())
+            let metadata = !["text", "notes", "marks", "evidence", "outcome"]
+                .contains(&name.as_str())
                 && (name != crate::messages::PART || plant("messages-map-bounded-as-metadata"));
             if metadata && n > 1_048_576 {
                 return Err(damage("helper metadata bound"));
@@ -259,6 +262,16 @@ impl Answer {
             let s = std::str::from_utf8(&v).map_err(|_| damage("helper UTF-8"))?;
             if name == "text" && s.chars().count() > bounds.chars {
                 return Err(damage("helper char bound"));
+            }
+            // The totals keep every reason: many files with long ones of their own must not
+            // outgrow what the store holds in one row.
+            if name == "outcome"
+                && s.starts_with("failed ")
+                && let Some((at, _)) = s.char_indices().nth(REASON_CHARS)
+                && !plant("failure-reason-unbounded")
+            {
+                parts.push((name, format!("{}…", s[..at].trim_end()).into_bytes()));
+                continue;
             }
             parts.push((name, v));
         }
@@ -414,7 +427,7 @@ fn run_once(
     if status.code() == Some(i32::from(UNREAD)) {
         let reason: String = String::from_utf8_lossy(bytes.as_deref().unwrap_or_default())
             .chars()
-            .take(200)
+            .take(REASON_CHARS)
             .map(|c| if c.is_control() { ' ' } else { c })
             .collect();
         return Ok(HelperResult::Unread(reason));
@@ -449,6 +462,21 @@ fn output_limit(bounds: &Bounds) -> Result<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_long_reason_keeps_its_beginning_and_a_short_one_all() {
+        let bounds = Bounds::default();
+        let of = |reason: &str| {
+            let wire = Answer::failed(&format!("failed {reason}")).wire().unwrap();
+            let parsed = Answer::parse("docx", &wire, &bounds).unwrap();
+            parsed.outcome().unwrap().to_owned()
+        };
+        assert_eq!(of("missing main part"), "failed missing main part");
+        let edge = "é".repeat(REASON_CHARS - "failed ".len());
+        assert_eq!(of(&edge), format!("failed {edge}"));
+        assert_eq!(of(&format!("{edge}x")), format!("failed {edge}…"));
+        assert_eq!(of(&"雪".repeat(300_000)).chars().count(), REASON_CHARS + 1);
+    }
+
     #[test]
     fn reader_bounds_belong_to_dispatched_kind() -> Result<()> {
         let limits = Bounds::default();

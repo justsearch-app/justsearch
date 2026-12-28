@@ -11,21 +11,35 @@ window.Space=(()=>{
   other:new Map([...files.values()].filter(f=>f.space!=null&&f.space!==S.current&&!f.excerpt&&f.identity).map(f=>[f.identity,nameOf(f.space)]))});
 
  // ---- keeping
- function place(f,space,spot,group=null,more=[]){
+ // fit: what makes room for a new card. A card that is found again stays where it lay.
+ function place(f,space,spot,group=null,more=[],day=null,fit=[]){
   f.space=space;f.spot=spot;mine.set(f.handle,{space,until:performance.now()+1500});
-  together([{op:'keep',handle:f.handle,space,spot},...(group?[{op:'join',group,cards:[f.handle]}]:[]),...more.map(one=>one.card?{...one,space}:one)]);
+  together([...(day?[{op:'day',handle:f.handle,day}]:[]),{op:'keep',handle:f.handle,space,spot},...(group?[{op:'join',group,cards:[f.handle]}]:[]),...(fit.length?[{op:'fit',actions:fit}]:[]),...more.map(one=>one.card?{...one,space}:one)]);
   // What the card shows of it: where the words were found, if they are what is looked at or it is still being opened, else its beginning.
   const seen=!f.face&&f.v?.shot?.(true);if(seen)f.face=Cards.faceOf(f,seen);else if(!f.v?.shot?.()&&f.at)f.found={page:f.at.page||1,words:f.words,lines:f.at.lines};
   if(f.face)face(f,f.face);
   const view=f.v?.state()||f.view||(f.at?.page?{v:1,form:'pages',page:f.at.page,top:0,zoom:0}:null);
   if(view){f.view=view;say({op:'view',handle:f.handle,view})}
  }
+ // Played on its card: as if it had been open there. It may close because the card goes, and then there is none to tell of.
+ const stood=(f,view)=>{f.view=view;if(files.get(f.handle)?.space!=null)say({op:'view',handle:f.handle,view})};
  const face=(f,face)=>{if(f.space!=null&&f.read)say({op:'face',handle:f.handle,read:f.read,face})};
+ // The day the paper itself says, as its row told it, or its mail: never the one it was changed.
+ const dayOfFile=f=>f.excerpt?null:f.said?.day||f.mail?.date||f.about?.mail?.date||f.day||null;
  // more: what is done with it in the same step. False: there is no room for it.
  function keepFile(f,spot=null,group=null,more=[]){
   if(f.space===S.current)return true;
   if(kept().length>=MOST){S.host.tell(t('This Space is full. Take a card out first.'));return false}
-  place(f,S.current,{...(Guide.spot(f)||Surface.free(f)),...spot},group,more);
+  // Where the cards show their days, as in a collection, it shows its own too.
+  const all=kept(),day=!f.said?.day&&all.length&&all.filter(o=>o.said?.day).length*2>=all.length?dayOfFile(f):null;if(day)f.said={...f.said,day};
+  // A Space that goes by its months takes a file up under its own, unless the hand says where it goes.
+  const month=!spot&&!group&&!Guide.here()&&Made.month(dayOfFile(f),groups.filter(g=>g.space===S.current)),at=month&&Surface.below(f,month.cards);
+  const fit=at?[{op:'join',group:month.id,cards:[f.handle]},...at.moves.map(([handle,spot])=>({op:'spot',handle,spot}))]:[];
+  if(at){
+   spot=at.spot;
+   for(const [h,spot] of at.moves)if(files.has(h))files.get(h).spot=spot;
+  }
+  place(f,S.current,{...(Guide.spot(f)||Surface.free(f)),...spot},group,more,day,fit);
   if(f.handle===S.passing)S.passing=null;
   if(f.pane)dressHead(f);
   paint();if(S.shown[0]===f.handle)Steps.note();changed();redress(f);
@@ -33,10 +47,10 @@ window.Space=(()=>{
  }
  // A mail leafed to is kept or taken out in the frame of the one that was opened.
  const redress=but=>{for(const h of S.shown){const f=files.get(h);if(f?.pane&&f!==but)dressHead(f)}};
- function keep({ticket,identity=null,at=null,words=[],mail=null,spot=null,group=null}){
+ function keep({ticket,identity=null,at=null,words=[],mail=null,day=null,spot=null,group=null}){
   const had=known(identity);
   if(had){if(had.space==null)keepFile(had,spot,group);else point(had);return}
-  ask({ticket,at,words,mail,keep:true,spot,group});
+  ask({ticket,at,words,mail,day,keep:true,spot,group});
  }
  // What a person changes is a step that can be taken back; the native side keeps the steps.
  // An offer to undo names the change before this one, so it ends here.
@@ -102,27 +116,56 @@ window.Space=(()=>{
  const passages=list=>list.every(h=>!files.has(h)||files.get(h).excerpt);
  function copy(list){
   list=Surface.reading(list);
-  // Files go as files: the native side has them, the page only names the cards.
-  if(!passages(list)){say({op:'copy',cards:list});return}
-  const text=list.map(h=>files.get(h)).filter(f=>f?.name).map(quote).join('\n\n');if(!text)return;
-  copyText(text,list.length>1?t('Copied, each with its file'):t('Copied, with its file'),t('Copying didn’t work'));
+  // Files go as files, and several cards under their headings: the native side has both, the page only names the cards.
+  if(list.length>1||!passages(list)){say({op:'copy',cards:list});return}
+  const f=files.get(list[0]),text=f?.name&&quote(f);if(!text)return;
+  copyText(text,t('Copied, with its file'),t('Copying didn’t work'));
  }
- // What came of it: also which of them are not on the clipboard, by why.
- function copied({ok,count,text,missing,leftOut}){
+ // What did not come along, by why.
+ const WHY={changing:t('Changed while it was copied'),full:t('No room left there'),large:t('Too large for that drive'),lost:t('The place to save it can’t be reached'),failed:t('Couldn’t be read')},capital=said=>said[0].toUpperCase()+said.slice(1);
+ function left({missing,leftOut}){
   const lost={};for(const [state,name] of missing)(lost[state]??=[]).push(name);
   const few=names=>names.length>3?t('{names} and {n} more',{names:names.slice(0,3).join(', '),n:num(names.length-3)}):names.join(', ');
-  const said=[...(!ok?[t('Copying didn’t work')]:count?[text?many(count,'Copied','{n} cards copied'):many(count,'Copied','{n} files copied')]:[]),
-   ...Object.entries(lost).map(([state,names])=>(Item.STATES[state]||Item.STATES.gone)[0]+': '+few(names)),
+  return [...Object.entries(lost).map(([state,names])=>(WHY[state]||(Item.STATES[state]||Item.STATES.gone)[0])+': '+few(names)),
    ...(leftOut?[Item.STATES['left-out'][0]+': '+many(leftOut,'{n} file','{n} files')]:[])];
+ }
+ // What came of it: of a mail in a mailbox and of a passage only the words are on the clipboard.
+ function copied({ok,count,mails=0,passages=0,...rest}){
+  const files=count-mails-passages,what=inTurn([files&&many(files,'{n} file','{n} files'),mails&&many(mails,'the text of {n} mail','the text of {n} mails'),passages&&many(passages,'the text of {n} passage','the text of {n} passages')].filter(Boolean));
+  const said=[...(!ok?[t('Copying didn’t work')]:count?[count===1?t('Copied'):capital(t('{what} copied',{what}))]:[]),...left(rest)];
   if(said.length)S.host.tell(said.join('. '));
+ }
+
+ // ---- the Space as a folder, for somebody else. The native side asks where, copies and says how far it is.
+ let saving=null;
+ const folder=ask=>S.host.send({kind:'folder',ask});
+ function savedSoFar({on,over,refused,...end}){
+  if(refused||over){saving?.off();saving=null}
+  if(refused){S.host.tell(told(refused));return}
+  if(over){savedAll(end);return}
+  const words=()=>t('Saving the folder, {n} %',{n:num(saving.on)});
+  if(saving){saving.on=on;saving.say?.(words());return}
+  // What takes a moment only is not announced.
+  const now=saving={on,off:slowly(()=>{
+   now.off=Notice.offer(words(),[[t('Stop'),()=>folder({op:'stop'})]],{stays:true,next:true,live:say=>{now.say=say},field:S.host.field});S.host.announce(t('Saving the folder.'));
+  })};
+ }
+ function savedAll({kept,as,count,of,stopped,...rest}){
+  const what=count?many(count,'{n} file','{n} files'):t('the overview');
+  const all=stopped?[kept?many(count,'Stopped. Only {n} of {all} files is in the folder','Stopped. Only {n} of {all} files are in the folder',{all:num(of)}):t('Stopped. Nothing was saved')]
+   :[kept?as?t('Saved {what} in “{folder}”',{what,folder:as}):t('Saved {what}',{what}):as?t('Nothing was saved in “{folder}”',{folder:as}):t('Nothing was saved')];
+  if(!kept&&stopped){S.host.tell(all[0]);return}
+  const words=[...all,...left(rest)].join('. ');S.host.announce(words+'.');
+  Notice.offer(words,[...(kept?[[t('Show folder'),()=>folder({op:'show'})]]:[]),[t('Close'),()=>{}]],{stays:true,next:true,field:S.host.field});
  }
  function cardMenu(handle,list,x,y){
   const f=files.get(handle),spot={x,y};
   if(!f){Menu.open(spot,[...(kept().length?[[t('Arrange'),arrange],...(el('canvasSort').hidden?[]:[[t('Sort by topic'),sort]]),[t('Choose all'),()=>Surface.all()]]:[]),[t('New Space'),addSpace]]);return}
   if(list.length>1){const compare=Files.both(list);Menu.open(spot,[...(compare?[[t('Compare'),compare]]:[]),...(window.Ties?[[t('Group'),()=>Ties.group(list)],...(list.length===2?[[t('Link'),()=>Ties.link(...list)]]:[])]:[]),[passages(list)?t('Copy with sources'):t('Copy'),()=>copy(list)],...elsewhere(list).map(([n,fn,fresh])=>[Item.movedTo(n,fresh),fn]),null,[t('Take out {n} cards',{n:num(list.length)}),()=>takeOutFile(...list.map(h=>files.get(h)))]]);return}
-  Menu.open(spot,Item.actions({...Files.can(f,spot),takeOut:()=>takeOutFile(f),move:elsewhere([handle]),...(window.Ties&&!window.Ties.of(handle)?{group:()=>window.Ties.group([handle])}:{}),...(f.excerpt&&f.name?{quote:()=>copy([handle])}:{})},{passage:f.excerpt,keys:['open','original','folder','compare','takeOut']}));
+  Menu.open(spot,Item.actions({...Files.can(f,spot),takeOut:()=>takeOutFile(f),move:elsewhere([handle]),...(window.Ties&&!window.Ties.of(handle)?{group:()=>window.Ties.group([handle])}:{}),...(f.excerpt&&f.name?{quote:()=>copy([handle])}:{})},{passage:f.excerpt,elsewhere:f.elsewhere,keys:['open','original','folder','compare','takeOut']}));
  }
- const openCard=handle=>{const f=files.get(handle);S.came=handle;if(f)f.excerpt?openPassage(f):openFile(handle)};
+ // What plays on it goes on in its file.
+ const openCard=handle=>{const f=files.get(handle);S.came=handle;FileView.hand?.(handle);if(f)f.excerpt?openPassage(f):openFile(handle)};
  function key(e){
   if(el('work')?.hidden||el('panel')?.open||e.target?.closest?.('input,textarea,[contenteditable=true],dialog'))return;
   const card=e.target?.closest?.('.spaceCard')?.dataset.handle,chosen=Surface.picked().length?Surface.picked():card?[card]:[];
@@ -164,7 +207,7 @@ window.Space=(()=>{
   const here=S.current,inside=kept(here),taken=inside.filter(f=>f.excerpt).length,count=inside.length-taken;
   const drawings=window.Strokes?.count(here),all=[count&&many(count,'{n} file','{n} files'),taken&&many(taken,'{n} passage','{n} passages'),drawings&&many(drawings,'{n} drawing','{n} drawings')].filter(Boolean),held=inTurn(all);
   Menu.open(anchor,[...S.spaces.map(s=>[nameOf(s.id),()=>choose(s.id),{on:s.id===here}]),null,
-   [t('New Space'),addSpace],[t('Rename'),()=>{naming=here;paint()}],...(Guide.stands()?[[t('Start over'),Guide.restart]]:[]),
+   [t('New Space'),addSpace],[t('Rename'),()=>{naming=here;paint()}],...(inside.length&&!saving&&!Guide.stands()?[[t('Save as folder…'),()=>folder({op:'save',space:here})]]:[]),...(Guide.stands()?[[t('Start over'),Guide.restart]]:[]),
    ...(S.spaces.length>1?[[t('Remove {space}',{space:nameOf(here)}),()=>{
     if(!held)return dropSpace(here);
     Menu.open(anchor,[[t('Remove it with {what}',{what:held}),()=>dropSpace(here)],[t('Keep it'),()=>{}]],{note:t('The files themselves stay where they are.')});
@@ -200,7 +243,28 @@ window.Space=(()=>{
   for(const g of groups)g.shown=made?Made.heading(g.name):g.name;
   for(const f of kept()){if(made)f.said||={};f.group=f.said?heading.get(f.handle)||'':undefined}
   Surface.draw({space:S.current,returns:returning>performance.now(),open:S.shown.map(h=>(files.has(h)&&Files.cardOf(files.get(h))?.handle)||h),files:kept(),labels:labels(),groups:groups.filter(g=>g.space===S.current),links:links.filter(l=>l.space===S.current)});
-  meet();window.Draw?.changed();
+  meet();window.Draw?.changed();offerFound();
+ }
+ // ---- files of lost cards that lie elsewhere now (shelf/moved.rs). One line offers them all, until it was answered: then only
+ // others are asked about. An earlier version is offered on its card alone.
+ const answered=new Set(),foundKey=f=>f.handle+' '+f.elsewhere.full;
+ let line={key:''},spoken='',taking=[];
+ function offerFound(){
+  const all=kept().filter(f=>f.state==='gone'&&f.elsewhere&&!f.elsewhere.earlier&&!answered.has(foundKey(f))),key=all.map(foundKey).sort().join('\n');
+  if(line.key===key)return;line.close?.();line={key};if(!all.length)return;
+  const {n,words,tip}=Item.foundSaid(all);
+  line.close=Notice.offer(words,[[n===1?t('Use it there'):t('Use them there'),()=>follow(all)],[t('Not now'),()=>{for(const f of all)answered.add(foundKey(f));line={key:''}}]],{stays:true,field:S.host.field,tip});
+  if(spoken!==key)S.host.announce(words+'.');spoken=key;
+ }
+ // These cards go on with their files where those are now: one step.
+ function follow(list){taking=list.filter(f=>f.elsewhere).map(f=>({f,key:foundKey(f)}));for(const {key} of taking)answered.add(key);did({op:'follow',cards:list.map(f=>f.handle)});offerFound()}
+ function followed({cards}){
+  const of=is=>taking.filter(({f})=>files.get(f.handle)===f&&(f.state==='gone')===is),stay=of(true),count=list=>new Set(list.map(({f})=>f.full+(f.mail?.print||''))).size;
+  const lost=stay.length?many(count(stay),'{n} file has changed or moved since','{n} files have changed or moved since'):'';
+  // What did not go on is asked about again once it is found anew.
+  for(const {key} of stay)answered.delete(key);
+  if(!cards){if(lost)S.host.tell(lost);say({op:'list'});return}
+  const done=many(count(of(false)),'Found again: {n} file','Found again: {n} files');offer([done,lost].filter(Boolean).join('. '),turnBack);S.host.announce([done,lost,t('Undo is offered.')].filter(Boolean).join('. '));
  }
  // What an assistant put together is laid out when the person first sees it.
  function meet(){
@@ -253,7 +317,9 @@ window.Space=(()=>{
  }
  function received(data){
   if(data.topics){sorted(data.topics);return}
+  if(data.followed){followed(data.followed);return}
   if(data.copied){copied(data.copied);return}
+  if(data.folder){savedSoFar(data.folder);return}
   if(data.refused){window.Strokes?.refused();S.host.tell(told(data.refused));mine.clear();following=false;along=null;quiet();say({op:'list'});return}
   if(data.error){const wish=asked.get(data.id);asked.delete(data.id);Flight.off();if(wish&&(wish.keep||wish.turn===S.turn)&&!wish.again)S.host.tell(told(data.error));return}
   const got=data.file;if(!got)return;
@@ -261,7 +327,7 @@ window.Space=(()=>{
   let f=files.get(got.handle);
   if(!f){
    if(!wish){return}
-   f={handle:got.handle,words:wish.words,asked:wish.asked,at:wish.at,apart:wish.apart,space:null};files.set(f.handle,f);
+   f={handle:got.handle,words:wish.words,asked:wish.asked,at:wish.at,apart:wish.apart,day:wish.day,space:null};files.set(f.handle,f);
    merge(f,{...got,space:null},data.drew);if(wish.view)f.view=wish.view;
    if(wish.leaf){
     // It is a card already, or it can be kept.
@@ -317,7 +383,11 @@ window.Space=(()=>{
   }
   const laid=Guide.arrives(data.current);let brought=null;
   if(laid==='again')offer(t('Started over'),turnBack);else if(laid)Notice.close();
-  if(laid||first||following||returning>now||!S.spaces.some(s=>s.id===S.current)){
+  if(data.collected){
+   fresh=true;S.count++;returning=0;following=false;
+   Layout.fold();overview();offer(t('Space created'),turnBack);S.host.field?.();
+  }
+  if(data.collected||laid||first||following||returning>now||!S.spaces.some(s=>s.id===S.current)){
    const moved=!first&&S.current!==data.current;S.current=data.current;
    if(following)naming=made=S.current;
    if(following||moved){const large=files.get(S.shown[0]);if(!large||large.handle!==S.passing)present([])}
@@ -353,7 +423,7 @@ window.Space=(()=>{
   el('canvasShell').addEventListener('keydown',out);document.addEventListener('keydown',key);
   el('canvasUndo').onclick=()=>turnBack();el('canvasRedo').onclick=()=>turnBack(false);el('canvasArrange').onclick=arrange;el('canvasSort').onclick=sort;
  }
- const api={init,takeOutFile,keepFile,point,choose,leave,file:h=>files.get(h),front,any:()=>!ready?false:kept().length>0||S.shown.length>0||!!window.Strokes?.any(S.current),mark,again:open=>{reopen=open},check:handle=>say({op:'check',handle}),show,keep,takeOut,closePassing,status,openFile,openCard,moved,arrange,turnBack,turnKey,copy,cardMenu,keepPassage,face,did,together,offer,
+ const api={init,overview,takeOutFile,keepFile,point,choose,leave,file:h=>files.get(h),front,any:()=>!ready?false:kept().length>0||S.shown.length>0||!!window.Strokes?.any(S.current),mark,again:open=>{reopen=open},check:handle=>say({op:'check',handle}),show,keep,takeOut,closePassing,status,openFile,openCard,moved,arrange,turnBack,turnKey,copy,cardMenu,keepPassage,face,stood,did,together,offer,follow,
   elsewhere:(list,anchor)=>{Menu.open(anchor,elsewhere(list).map(([n,fn])=>[n,fn]))},
   sized,chosen:()=>{for(const h of S.shown){const f=files.get(h),p=f?.v?.chosen?.();if(p&&open(f))return {f,...p}}return null},lostNote:h=>lostNote(files.get(h),true),
   frame:()=>files.get(S.shown[0])?.body||null,place:page=>files.get(S.shown[0])?.v?.place?.(page)||null,out:(...list)=>takeOutFile(...list.map(h=>files.get(h))),list:()=>say({op:'list'}),paint,onchange:null,onstand:null};

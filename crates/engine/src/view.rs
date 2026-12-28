@@ -23,13 +23,16 @@ use std::{
     sync::Arc,
 };
 mod best_mail;
+pub(crate) mod chosen;
 mod compound;
 mod excluded_dir;
 mod forms;
+mod mail_days;
 mod mail_from;
 mod mail_scan_label;
 pub(crate) mod mails;
 mod other_language;
+pub use chosen::{Chosen, ChosenFile};
 pub use mail_scan_label::SavedMailScanLabels;
 pub use mails::{
     MailEntry, MailList, MailNear, MailPlace, MailSeen, MailsAsked, mail_at, mail_name,
@@ -44,8 +47,9 @@ mod rebuild;
 #[cfg(target_os = "linux")]
 mod scan_language;
 mod typo;
+pub use mail_days::{MailDays, Within};
 pub use other_language::whole_other;
-pub use ranked::{SearchFilter, SearchOrder, SearchScope, WordGroups, WordList};
+pub use ranked::{OwnTime, OwnTimes, SearchFilter, SearchOrder, SearchScope, WordGroups, WordList};
 
 /// Questions for a person typing.
 #[derive(Default)]
@@ -323,8 +327,14 @@ impl Hit {
     fn cite(
         &mut self,
         marks: Option<&[u8]>,
-        // The source map, whether the reading is complete, and a mailbox's message map.
-        (locations, full_reading, messages): (Option<&str>, bool, Option<&str>),
+        // The source map, whether the reading is complete, a mailbox's message map, and which
+        // of its mails are asked for.
+        (locations, full_reading, messages, mails): (
+            Option<&str>,
+            bool,
+            Option<&str>,
+            Option<mail_days::Asked>,
+        ),
         notes: &str,
         text: &str,
         maker: &str,
@@ -360,9 +370,16 @@ impl Hit {
             marks: &marks,
             container: matches!(reader_kind, Some("mail" | "mbox" | "pst" | "zip" | "msg")),
         });
-        let (breaks, heads) = crate::messages::mailbox(messages, text);
+        let (breaks, mut heads) = crate::messages::mailbox(messages, text);
+        let mut seen = std::borrow::Cow::Borrowed(text);
+        if let Some(asked) = mails.filter(|_| !heads.is_empty()) {
+            seen = mail_days::Asked::only(text, &asked.parts(text, &breaks, &heads)).into();
+            for (mail, head) in heads.iter_mut().enumerate() {
+                head.date = (head.date).filter(|date| asked.holds(Some(mail), Some(date)));
+            }
+        }
         self.lines = citations::select_in_mailbox(
-            text,
+            &seen,
             &breaks,
             &heads,
             query,
@@ -488,6 +505,7 @@ pub struct Index {
     probes: std::cell::OnceCell<pieces::Probes>,
     /// The word stretches of mailboxes read for ranking, by served record (best_mail.rs).
     mail_words: best_mail::Cache,
+    mail_prints: chosen::Prints,
     /// The listings read for ranking, by key (`ranked_place`): each keystroke reads
     /// most of the last one's again, and an open index never changes them.
     places: std::cell::RefCell<KeptPlaces>,
@@ -525,6 +543,7 @@ impl Index {
         Ok(Self {
             probes: Default::default(),
             mail_words: Default::default(),
+            mail_prints: Default::default(),
             places: Default::default(),
             reader,
             folders,
@@ -1217,7 +1236,7 @@ impl Index {
         limit: usize,
         exact: bool,
     ) -> Result<(Vec<Hit>, Option<CodeCounts>)> {
-        self.search_meaning_filtered(question, maker, query, limit, exact, None)
+        self.search_meaning_filtered(question, maker, query, limit, exact, Within::default())
     }
 
     pub fn search_meaning_filtered(
@@ -1227,9 +1246,10 @@ impl Index {
         query: &str,
         limit: usize,
         exact: bool,
-        allowed: Option<&BTreeSet<Vec<u8>>>,
+        within: Within<'_>,
     ) -> Result<(Vec<Hit>, Option<CodeCounts>)> {
-        let (hits, counts) = self.meaning_shown(allowed, limit, |limit| {
+        let allowed = within.allowed;
+        let (mut hits, counts) = self.meaning_shown(allowed, limit, |limit| {
             if exact {
                 jsr_meaning::search(self, question, maker, allowed, limit).map(|hits| (hits, None))
             } else {
@@ -1238,7 +1258,14 @@ impl Index {
             }
             .map_err(crate::meaning::engine_error)
         })?;
-        let (query, _) = parse(query, None)?;
+        if let Some(mails) = within
+            .mails
+            .filter(|_| !crate::plant("meaning-by-any-mail-of-the-box"))
+        {
+            hits = self.of_these_mails(question, maker, hits, mails)?;
+        }
+        let (mut query, _) = parse(query, None)?;
+        query.mails = within.mails.cloned();
         Ok((self.meaning_hits(hits, Some(&query.compile()))?, counts))
     }
 
@@ -1275,6 +1302,60 @@ impl Index {
         let _hits = self.meaning_hits(hits, None)?;
         figures.finish_hits();
         Ok((figures, counts))
+    }
+
+    /// The hits, a mailbox by the nearest passage of its mails of the days asked for: another one
+    /// was nearer over all of it. Without such a passage it is no hit.
+    fn of_these_mails(
+        &self,
+        question: &[f32],
+        maker: &str,
+        mut hits: Vec<jsr_meaning::Hit>,
+        mails: &MailDays,
+    ) -> Result<Vec<jsr_meaning::Hit>> {
+        let mut again = BTreeMap::new();
+        for hit in &hits {
+            let Some(asked) = mails.of(&hit.place) else {
+                continue;
+            };
+            let bytes = self.reader.get(&hit.place)?;
+            let Some(served) = bytes
+                .map(|b| Place::decode(&b))
+                .transpose()?
+                .and_then(|p| p.served)
+            else {
+                continue;
+            };
+            let answer = run::stored_answer(&self.reader, &served.record)?;
+            let text = answer.text()?;
+            let map = answer.string(crate::messages::PART)?;
+            let (breaks, heads) = crate::messages::mailbox(map, text);
+            if heads.is_empty() {
+                continue;
+            }
+            let parts = asked.parts(text, &breaks, &heads);
+            if !mail_days::Asked::speaks(&parts, &hit.range) {
+                again.insert(hit.place.clone(), parts);
+            }
+        }
+        if again.is_empty() {
+            return Ok(hits);
+        }
+        let limit = hits.len();
+        hits.retain(|hit| !again.contains_key(&hit.place));
+        let wanted = |place: &[u8], passage: &std::ops::Range<usize>| {
+            again
+                .get(place)
+                .is_some_and(|parts| mail_days::Asked::speaks(parts, passage))
+        };
+        let places = again.keys().cloned().collect();
+        hits.extend(
+            jsr_meaning::search_parts(self, question, maker, &places, wanted)
+                .map_err(crate::meaning::engine_error)?,
+        );
+        hits.sort_by(|a, b| b.score.total_cmp(&a.score));
+        hits.truncate(limit);
+        Ok(hits)
     }
 
     fn meaning_hits(
@@ -1358,9 +1439,10 @@ impl Index {
                 hit.head = head_lines(text);
             }
             hit.mails_from = record.as_ref().and_then(|r| mails_from(r, text));
+            let mails = query.and_then(|query| query.mails?.of(key));
             hit.cite(
                 marks,
-                (locations, full_reading, messages),
+                (locations, full_reading, messages, mails),
                 notes,
                 text,
                 maker,
@@ -1517,11 +1599,16 @@ impl Index {
 
     /// At which second of the video with this reader record its frame `n` stands.
     pub fn frame_second(&self, record: &[u8], n: u32) -> Result<Option<f64>> {
-        let saved = self.saved_fields(&[record.to_vec()], "field-video")?;
-        let length = saved.into_iter().next().flatten();
-        Ok(length
-            .and_then(|text| text.strip_prefix("seconds ")?.parse::<f64>().ok())
-            .map(|seconds| jsr_scans::film::moment(seconds, n)))
+        let seconds = self.video_seconds(&[record.to_vec()])?;
+        let seconds = seconds.into_iter().next().flatten();
+        Ok(seconds.map(|seconds| jsr_scans::film::moment(seconds, n)))
+    }
+
+    /// How long the videos with these reader records are.
+    pub fn video_seconds(&self, records: &[Vec<u8>]) -> Result<Vec<Option<f64>>> {
+        let saved = self.saved_fields(records, "field-video")?.into_iter();
+        let seconds = |text: String| text.strip_prefix("seconds ")?.parse::<f64>().ok();
+        Ok(saved.map(|text| text.and_then(seconds)).collect())
     }
 
     pub fn list(&self, out: &mut dyn Write) -> Result<()> {
@@ -2605,6 +2692,7 @@ fn parse(q: &str, words_index: Option<(&[View<'_>], u64)>) -> Result<(CitationQu
             loose,
             integers: citations::integer_ranges(q),
             times: citations::asked_times(q),
+            mails: None,
             answer: None,
         },
         cut,

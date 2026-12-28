@@ -7,7 +7,10 @@ use std::{
     io::{self, Read},
     path::{Path, PathBuf},
     process::{Child, Command, ExitStatus, Stdio},
-    sync::mpsc,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -105,7 +108,7 @@ fn part_size(path: &Path) -> io::Result<u64> {
     Ok(partial_metadata(path)?.map_or(0, |m| m.len()))
 }
 
-fn allow(address: &str, hosts: &[String]) -> FetchResult<()> {
+pub(super) fn allow(address: &str, hosts: &[String]) -> FetchResult<()> {
     let authority = address
         .split_once("://")
         .map_or(address, |(_, value)| value)
@@ -241,15 +244,34 @@ fn call(tool: &Path, remaining: u64, part: &Path, url: &str) -> FetchResult<(Exi
             .map_err(io::Error::other)??;
         Ok((status, String::from_utf8_lossy(&tail).into_owned()))
     })();
-    result.map_err(|error| {
+    result.map_err(|error: io::Error| {
         let _ = child.kill();
         let _ = child.wait();
+        if error.kind() == io::ErrorKind::Interrupted && stopped() {
+            return ModelCheck::failed(17, STOPPED_WHY);
+        }
         after_request(at(tool, error))
     })
 }
 
+/// Somebody pressed "Stop the download". What has been loaded stays, and the next fetch goes on
+/// from there.
+static STOPPED: AtomicBool = AtomicBool::new(false);
+pub(super) const STOPPED_WHY: &str = "stopped";
+
+pub(super) fn stop() {
+    STOPPED.store(true, Ordering::Release);
+}
+
+fn stopped() -> bool {
+    STOPPED.load(Ordering::Acquire) && !plant("fetch-hears-no-stop")
+}
+
 fn wait(child: &mut Child, start: Instant) -> io::Result<ExitStatus> {
     loop {
+        if stopped() {
+            return Err(io::ErrorKind::Interrupted.into());
+        }
         if let Some(status) = child.try_wait()? {
             return Ok(status);
         }

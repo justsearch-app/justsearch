@@ -7,9 +7,14 @@
 - **One window.** Starting JustSearch again brings the open window to the front.
 - **Search.** Type a name or some words you remember. The best answer comes first. When several
   pictures match, they stand in one line on top. The funnel in the search bar narrows a search to a
-  kind of file, a folder or the time a file was last changed. While you work in the window, new
+  kind of file, a folder or a time, and can put the newest first. Both go by the day a letter, a
+  mail or a photo is from; a file without such a day goes by the day it was last changed. A time
+  also finds what you changed in it, however old the letter is. A mail counts only by the day
+  it was sent. While you work in the window, new
   files are noticed within about five minutes, later during a long reading. A ring in the bar appears while JustSearch is reading
-  or needs something. Press it to see how far the reading is.
+  or needs something. Press it to see what can be found already and about when the rest is ready.
+  Where something isn't read yet, pressing those words offers to read that file next, or to ask the
+  same search again once everything is read.
 - **Look.** Enter unfolds a result at the part that was found. Enter again opens the file large,
   with your words marked. The button with the arrow (Ctrl+Enter) opens it in its own program; the
   menu beside it has the rest, such as **Show folder**. Ctrl+F finds a word inside an open file.
@@ -21,6 +26,20 @@
   file can be kept as a card of their own. Move cards, group them, link them, or let **Arrange**
   do it; every step can be undone. You can have several Spaces with names, and they are still
   there after closing. A card is not a copy: your files stay where they are.
+  Where the groups are months, a file you keep goes under its own month; what lies there makes room.
+- **To search only in a Space,** press the filters beside the search, then **Search in**, **This Space**. It
+  searches the files that lie in the Space in front of you, of a mailbox only the mails you
+  kept. Go to another Space and that one is searched.
+- **Copy cards** (Ctrl+C) and paste them into a folder as files, or into a text as a list: the names
+  under the headings of their groups, with the day and your notes.
+- **To put a whole matter together,** search for a name and press **Collect 7 files**. You can add other
+  names with Enter. Press **Make Space** to keep the matching files together, sorted by month.
+- **Files you moved or renamed** are found again after the next check. One line offers them; press
+  **Use them there** and their cards go on at the new place. Nothing changes before you press.
+- **To give a Space to somebody,** choose **Save as folder…** in its menu. A new folder gets a copy
+  of each file, sorted by groups and days, a mail of a mailbox as a file of its own, and
+  `Overview.html`, which shows the Space for reading and printing. It has the notes you typed, not
+  what you drew. Files left out of Search do not come along.
 - **Draw** (Ctrl+D) on the pages of PDFs, pictures and slides and on the ground of the Space: pen,
   highlighter, typed words, eraser, and a hand to move what is drawn. Keep the button down at the end
   of a stroke and it becomes a clean line, arrow, circle, box, triangle or curve. Turning the wheel meanwhile makes it thicker or
@@ -57,8 +76,9 @@
 | Words in scans and photos (68 MB) | yes | yes |
 | Passages that say the same in other words (164 MB) | yes | yes |
 | What a photo shows (316 MB) | yes | yes |
-| Words said in a recording (554 MB) | WAV files | yes |
-| iPhone photos (HEIC), what a video shows | name and date | yes |
+| Words said in a recording (554 MB) | yes | yes |
+| What a video shows (with the photos) | yes | yes |
+| iPhone photos (HEIC) | name and date | yes |
 
 Entries with a size need a download, from Hugging Face or GitHub. It comes only when you ask for it. On Ubuntu, `apt` brings a few more programs for the last two; the next part says which, and why.
 
@@ -73,22 +93,27 @@ Entries with a size need a download, from Hugging Face or GitHub. It comes only 
 - With **What pictures show** (settings, a download of 316 MB), photos that look like what you typed follow
   those found by name, place and words: “dog in the snow”. They are suggestions and marked “Looks
   like it”. Each picture is looked at once, for about 3 seconds, after everything else is read.
-  Of a video four still frames are looked at, with `ffmpeg` and `bubblewrap` on Linux.
+  Of a video four still frames are looked at, with `ffmpeg` and `bubblewrap` on Linux, on Windows
+  with what Windows itself can play. When all else is done, longer ones are looked at in more places: 12 from
+  2½ minutes on, 36 from 5 and 108 from 20. The video opens at the place that looks most like what you typed.
   What is said in a video is not searched. “Photo …” brings no videos
   and “Video …” no photos.
-- On Linux an opened video or recording plays in the window, with the same two programs and just as
-  shut in: **Space** plays and pauses, the arrow keys go five seconds. It starts at the place that
-  was found; in a recording with its words a click on a sentence plays it from there. Opened again while the
-  window stays open, it goes on where you left it. Nothing plays
-  by itself, one thing plays at a time, and the file is only read. Where a file can't be played here
-  the window says so, and **Open original** plays it in your own program, as on Windows for now.
+- A video or recording plays in the window: right on its card in the Space, with **Play** on the card, or larger once it is opened. Then
+  **Space** plays and pauses, the arrow keys go five seconds. It starts at the place that was found,
+  a recording with the sentence your word is in; opened, a click on a sentence plays it from there.
+  A card goes on where you left it, also after a restart. Opening a card that plays goes on in the
+  large view. Nothing plays by itself, one thing plays at a time, and the file is only read. Where
+  a file can't be played here the window says so, and **Open original** plays it in your own
+  program. On Linux this takes the same two programs, on Windows what Windows itself can play. The
+  part that reads the file is shut in: it reaches no other file and no network.
 - With **Speech in recordings** (settings, a download of 554 MB), talks, voice notes and meetings are found
   by words said in them. A recording of up to five minutes is heard whole; of a longer one the
   first minute and then one in five, at most 24, each with its time above its words. An hour-long
-  talk takes about two minutes, once, and up to 1.9 GB of memory meanwhile. WAV files work
-  everywhere; MP3, M4A, Ogg and others with `ffmpeg` and `bubblewrap` on Linux.
-- JustSearch brings no decoder of its own and fetches none. Without these programs, and on Windows
-  for now, such files are found by name and date.
+  talk takes about two minutes, once, and up to 1.9 GB of memory meanwhile. MP3, M4A, AAC,
+  Ogg, Opus, FLAC, AIFF and WAV files need nothing else. WMA, AMR and Speex files, telephone recordings in GSM and a few rare kinds of AAC are heard on
+  Linux with `ffmpeg` and `bubblewrap`; elsewhere they are found by name and date.
+- For iPhone photos and videos JustSearch brings no decoder of its own and fetches none. Without these programs such files
+  are found by name and date, and on Windows for now iPhone photos too.
 - The Ubuntu package asks `apt` for all of these programs. **Ubuntu 24.04 lets `bubblewrap` work only
   where it is allowed;** the package brings that permission for JustSearch's own programs and what
   they start, and takes it away again. In a build of your own such files are found by name there.
@@ -98,6 +123,13 @@ Entries with a size need a download, from Hugging Face or GitHub. It comes only 
 Password stores, key files, the data of common browsers and the sign-ins of some command line programs
 are left out from the start. The settings show the names, and you can add to them. Some folders
 and sign-in files of other programs are left out too, though the settings do not list them.
+
+A home folder also holds what programs store for themselves: `AppData` on Windows, and folders whose
+name begins with a dot. When you choose your home folder, these stay out unless you turn on **Also
+search what programs store**. Mail that is found among them is offered as a folder of its own. In the
+settings they stand among the names left out in that folder, and a press takes them in. On the command
+line it is `jsr folders with-programs <folder>`. A home folder chosen in version 0.9.0 is still read with
+all of this, until you remove it in the settings and choose it again, or call `jsr folders without-programs <folder>`.
 
 ## The terminal
 
@@ -171,13 +203,40 @@ github.com has settings of its own.
 
 `jsr data` shows what is kept, where, and how much. The index is not encrypted.
 
-A folder or name you leave out is no longer searched. What was read from it before stays on
-your computer until **Delete all JustSearch data**, at the end of the settings.
+**What JustSearch forgets.** It keeps the text it read from your files. When a file is deleted, its
+text goes too, one to two weeks later. Now and then it takes a week more, while a file that cannot
+be read just now may be the same one under another name. The same goes for earlier versions of a
+file you changed. If a hundred or more files disappear within a week, their text stays a month or a
+little longer, because reading that many again can take days. A folder you remove or a name you
+leave out is no longer searched, and what was read from it goes in one of the next checks. After
+reading everything again, what was read before goes once the new reading is a week old and has
+everything.
+
+- **Forget deleted files…** in the settings, under **Files**, does it at once, also while reading is
+  paused. In the terminal it is `jsr forget mine`. If you changed a file and JustSearch has not read
+  it again yet, its earlier text goes in one of the checks after that. It says when something is left.
+- **What stays:** files on a drive that is not connected or whose folder cannot be reached, files
+  that are only online now, text that another copy still has (one in the trash of a chosen folder
+  counts), and what you put into a Space: passages, notes, drawings. A card of a whole file keeps
+  its name.
+- **What it cannot do:** it does not wipe the disk's free space, change your backups or take back
+  what an assistant received. JustSearch has to run: while reading is paused, only the button works.
 
 ## Update and remove
 
-- **Update:** close the window, then install the newer file over the old one. Your choices, Spaces
-  and index stay. When an update changes the form of the index, your files are read again.
+- **Keep it up to date:** JustSearch asks once whether to do that by itself. If you say yes, it asks GitHub
+  once a week while its window is open, downloads a newer version and installs it when you close the window,
+  or at once with **Restart to update**. Right before installing it asks once more whether that version is
+  still the newest. Your choices, Spaces and index stay. You can change your
+  answer in the settings, where **Look for a new version** also looks at once, whatever you answered.
+  - Some updates read your files again. Such a one waits until you press **Update**.
+  - On Ubuntu an update needs your password. If you close the question, the version you have stays, and only
+    **Restart to update** asks again for that version.
+  - On Windows an update waits while an assistant or a terminal is using JustSearch.
+  - Without enough free space on the disk an update waits, and **Restart to update** says so.
+  - Shutting the computer down installs nothing. If an update is cut short, JustSearch puts itself in order: on
+    Windows at once or when you sign in again, on Ubuntu with the button **Finish**.
+- **Update by hand:** close the window, then install the newer file over the old one. Nothing is lost.
 - **Remove on Windows:** Windows Settings, Apps, Installed apps, JustSearch Desktop, Uninstall. It
   asks whether your settings, Spaces, index and downloads go too.
 - **Remove on Ubuntu:** close the window, then run `jsr data delete`. **It deletes your settings,
@@ -199,7 +258,8 @@ your computer until **Delete all JustSearch data**, at the end of the settings.
   250 pages about 25 minutes. What has been read can be
   searched meanwhile.
 - Scans are read in languages of Latin and Cyrillic script, Chinese, Japanese and Korean. On Linux with Tesseract
-  installed, Tesseract reads them instead, in the scan languages you choose. On Windows, scans in Greek,
+  installed, Tesseract reads them instead, in the scan languages you choose. If the download
+  **Text in scans** is there too, photographed pages are read once more with it, after everything else. On Windows, scans in Greek,
   Arabic or Hebrew are not read yet.
 - The index takes about half the size of your documents: in our tests 40 % for 2,001 mixed files
   and 63 % for 200 small ones.

@@ -275,6 +275,7 @@ fn untouched_partial_books_are_not_read_and_recovery_advances_once() -> Result<(
             turn: Turn::Listed,
             long: VecDeque::new(),
             summary_bytes: 0,
+            replaced: None,
         };
         ledger.keep(&first.0, first.1)?;
         // A wrong composition, copy, or an earlier runner may leave later retained work.
@@ -430,6 +431,7 @@ fn time_a_light_pass_over_a_thousand_existing_prefixes() -> Result<()> {
         turn: Turn::Listed,
         long: VecDeque::new(),
         summary_bytes: 0,
+        replaced: None,
     };
     for (i, (place, raw)) in rows.iter().enumerate() {
         let served = Place::decode(raw)?.served.ok_or(damage("missing book"))?;

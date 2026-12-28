@@ -35,7 +35,8 @@ impl<R: Read + Seek> Package<R> {
         }
         let names = zip
             .file_names()
-            .map(|n| (n.to_ascii_lowercase(), n.to_string()))
+            .flatten() // Any bytes make a name (UTF-8, else code page 437).
+            .map(|n| (n.to_ascii_lowercase(), n.into_owned()))
             .collect();
         Ok(Package {
             zip,
@@ -79,7 +80,8 @@ impl<R: Read + Seek> Package<R> {
         self.names = self
             .zip
             .file_names()
-            .map(|n| (n.to_owned(), n.to_owned()))
+            .flatten()
+            .map(|n| (n.to_string(), n.into_owned()))
             .collect();
         self.exact = true;
         self

@@ -22,7 +22,7 @@ module.exports=scripts=>(pictures=true)=>{
  Object.defineProperty(vm.runInContext('look',c),'larger',{get:()=>type.larger});
  const Surface=window.Surface;
  const bared=[],say=name=>(...a)=>did.push([name,...a]);
- Surface.init({icon:()=>new Node('svg'),face:say('face'),on:()=>true,pictures:()=>pictures,open:say('open'),out:say('out'),moved:say('moved'),menu:say('menu'),copy:say('copy'),bareGround:()=>{bared.push(1)},elsewhere:say('elsewhere'),both:list=>list.join()==='s:a,s:b'?()=>did.push(['compare']):null,room:()=>cover,list:()=>lies.list,bare:x=>x<850,file:h=>files.find(f=>f.handle===h)});
+ Surface.init({icon:()=>new Node('svg'),face:say('face'),view:say('view'),first:h=>({id:'original',name:'Open original',run:()=>did.push(['original',h])}),on:()=>true,pictures:()=>pictures,open:say('open'),out:say('out'),moved:say('moved'),menu:say('menu'),copy:say('copy'),bareGround:()=>{bared.push(1)},elsewhere:say('elsewhere'),both:list=>list.join()==='s:a,s:b'?()=>did.push(['compare']):null,room:()=>cover,list:()=>lies.list,bare:x=>x<850,file:h=>files.find(f=>f.handle===h)});
  // What waits for a moment of rest.
  const calm=()=>{for(let i=0;i<4;i++){const now=rests;rests=now.map(()=>()=>{});now.forEach(f=>f())}rests=[]};
  const draw=(all,open=[])=>{files=all;Surface.draw({space:1,open,files,groups:ties.groups,links:ties.links,labels:new Map(files.map(f=>[f,{name:f.name||'File',more:''}]))});calm()};

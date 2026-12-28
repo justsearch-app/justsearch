@@ -16,17 +16,21 @@ pub mod playing;
 mod reading;
 pub mod runner;
 pub mod scan_model;
+pub mod signs;
 mod stage;
 #[cfg(test)]
 mod tests;
-pub use decide::{NOT_SUPPLIED, WAITING, attachments, waiting_reason};
+pub use decide::{NOT_SUPPLIED, WAITING, attachments, given_up_before, waiting_reason};
 pub use ledger::{Coverage, Ledger, Opened, Place, Records};
+pub use stage::photo_pages::{
+    Failed, Looked, photo_for, photo_key, photo_maker, photo_settled, second_look,
+};
 pub use stage::{
     Drawer, Helper, Pages, Recognizer, Session, check, preferred_key, read_ahead, recognize,
     relist_key, served_model, winner_key,
 };
 
-/// What failed: damage in what a helper or record said, a caller's mistake, the owner's own
+/// What failed: damage in what a record said, a caller's mistake, the owner's own
 /// failure (an operation error, such as an allocation it could not make), or the system.
 #[derive(Debug)]
 pub enum Error {
@@ -76,6 +80,14 @@ impl<E> From<io::Error> for StageError<E> {
     }
 }
 pub type Result<T> = std::result::Result<T, Error>;
+/// Trouble with a program or the computer. Only what is read from the index itself can be
+/// damage: that word sends a person to make the whole index again.
+pub(crate) fn trouble(message: impl Into<String>) -> Error {
+    if plant("reader-failure-is-damage") {
+        return damage(message);
+    }
+    Error::Operation(message.into())
+}
 pub(crate) fn damage(message: impl Into<String>) -> Error {
     Error::Damaged(message.into())
 }
@@ -130,6 +142,9 @@ pub struct Options {
     /// in a place serving no composition of its content, is read by the cheap reader of
     /// `cheap::default_reader` (README, "The default reading"). Not an explicit request.
     pub default: bool,
+    /// The own reader looks at photographed pages again after this run's Tesseract
+    /// (`second_look`).
+    pub second: bool,
 }
 /// The one reader of a run: the heavy reader (the default) or the cheap one.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -147,6 +162,13 @@ impl Route {
             Self::Heavy => {
                 own(maker) == Some(scan_model::RECOGNIZE)
                     || own(maker).is_some() && crate::plant("own-earlier-steps-served")
+            }
+            // A photographed page the own reader took over for these languages (`second_look`).
+            Self::Cheap
+                if language.is_some_and(|l| photo_for(maker, l))
+                    && !crate::plant("photo-pages-read-back") =>
+            {
+                true
             }
             Self::Cheap => {
                 let stored = maker.split(';').find_map(|s| s.strip_prefix("language="));

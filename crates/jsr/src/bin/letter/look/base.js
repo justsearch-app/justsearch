@@ -23,7 +23,7 @@ const button = (label,fn,cls) => {
   return b;
 };
 // Why something can't be shown, in the box that stands in its place: the words, more to say of it on pointing (and read
-// aloud), and the acts that help, each {name,run}.
+// aloud), and the acts that help, each {name,run,tip}.
 const unshown = (box,words,more,...acts) => {
   const said=make('p','',words);
   if(more){said.dataset.tip=more;said.append(make('span','sr','. '+more))}
@@ -31,7 +31,7 @@ const unshown = (box,words,more,...acts) => {
   box.replaceChildren(said);
   if(!(acts=acts.filter(Boolean)).length)return box;
   const help=make('div','unshownActs');box.append(help);
-  for(const {name,run} of acts){const b=button(name,e=>{e?.stopPropagation?.();run(b)});help.append(b)}
+  for(const {name,run,tip} of acts){const b=button(name,e=>{e?.stopPropagation?.();run(b)});if(tip)explainOn(b,tip);help.append(b)}
   return box;
 };
 let status, request=0, picking=0, saving=0, draft=[], notice;
@@ -69,7 +69,7 @@ const iconPath={
  search:'M16.5 16.5L21 21M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0Z',
  settings:'M10.39 5.29L10.78 2.88A9.2 9.2 0 0 1 13.22 2.88L13.61 5.29A6.9 6.9 0 0 1 15.61 6.12L17.58 4.69A9.2 9.2 0 0 1 19.31 6.42L17.88 8.39A6.9 6.9 0 0 1 18.71 10.39L21.12 10.78A9.2 9.2 0 0 1 21.12 13.22L18.71 13.61A6.9 6.9 0 0 1 17.88 15.61L19.31 17.58A9.2 9.2 0 0 1 17.58 19.31L15.61 17.88A6.9 6.9 0 0 1 13.61 18.71L13.22 21.12A9.2 9.2 0 0 1 10.78 21.12L10.39 18.71A6.9 6.9 0 0 1 8.39 17.88L6.42 19.31A9.2 9.2 0 0 1 4.69 17.58L6.12 15.61A6.9 6.9 0 0 1 5.29 13.61L2.88 13.22A9.2 9.2 0 0 1 2.88 10.78L5.29 10.39A6.9 6.9 0 0 1 6.12 8.39L4.69 6.42A9.2 9.2 0 0 1 6.42 4.69L8.39 6.12A6.9 6.9 0 0 1 10.39 5.29ZM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z',
  more:'M5.5 11.4a.6.6 0 1 0 0 1.2.6.6 0 0 0 0-1.2ZM12 11.4a.6.6 0 1 0 0 1.2.6.6 0 0 0 0-1.2ZM18.5 11.4a.6.6 0 1 0 0 1.2.6.6 0 0 0 0-1.2Z',
- clear:'M6 6l12 12M18 6 6 18',
+ clear:'M6 6l12 12M18 6 6 18',tick:'m5 12.5 4.5 4.5L19 7.5',
  undo:'M8.5 5 4 9.5 8.5 14M4 9.5h10.5a5 5 0 0 1 0 10H11',redo:'M15.5 5 20 9.5 15.5 14M20 9.5H9.5a5 5 0 0 0 0 10H13',
  pin:'M7 3h10v2l-1 1v5l3 3v1H5v-1l3-3V6L7 5ZM12 15v6',
  back:'M20 12H4m7-7-7 7 7 7',

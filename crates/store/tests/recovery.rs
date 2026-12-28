@@ -7,8 +7,8 @@ use jsr_store::{
 };
 use std::sync::Arc;
 type Result = std::result::Result<(), Box<dyn std::error::Error>>;
-fn work(d: Arc<MemoryDisk>, upkeep: bool) -> jsr_store::Result<u64> {
-    let mut w = Writer::open(d, Options::small())?;
+fn work(d: Arc<MemoryDisk>, upkeep: bool, o: &Options) -> jsr_store::Result<u64> {
+    let mut w = Writer::open(d, o.clone())?;
     if upkeep {
         return Ok(w.upkeep()?.commit);
     }
@@ -17,8 +17,11 @@ fn work(d: Arc<MemoryDisk>, upkeep: bool) -> jsr_store::Result<u64> {
     w.commit()
 }
 fn sweep(base: &MemoryDisk, upkeep: bool, old: u64, new: u64) -> Result {
+    sweep_with(base, upkeep, old, new, &Options::small())
+}
+fn sweep_with(base: &MemoryDisk, upkeep: bool, old: u64, new: u64, o: &Options) -> Result {
     let probe = Arc::new(base.fork()?);
-    work(probe.clone(), upkeep)?;
+    work(probe.clone(), upkeep, o)?;
     let trace = probe.trace()?;
     let mut trials = 0;
     for (at, kind) in trace.iter().enumerate() {
@@ -31,7 +34,7 @@ fn sweep(base: &MemoryDisk, upkeep: bool, old: u64, new: u64) -> Result {
             }
             let stopped = Arc::new(base.fork()?);
             stopped.arm(at, fault)?;
-            let result = work(stopped.clone(), upkeep);
+            let result = work(stopped.clone(), upkeep, o);
             assert!(
                 result.is_err(),
                 "fault {fault:?} at {at} {kind} was not reached"
@@ -78,6 +81,72 @@ fn all_operations_first_creation_and_commit() -> Result {
     w.commit()?;
     drop(w);
     sweep(&d, false, 1, 2)
+}
+fn lone_record(n: u8) -> std::result::Result<Vec<u8>, Box<dyn std::error::Error>> {
+    let key = jsr_record::Key {
+        fingerprint: [n; 32],
+        kind: "unknown",
+        form: 19,
+        given: b"",
+        maker: b"test",
+        bounds: b"",
+    };
+    let part = jsr_record::Part {
+        name: "opaque",
+        bytes: &[n; 40],
+    };
+    Ok(jsr_record::encode(&key, &[part])?)
+}
+fn joining() -> Options {
+    Options {
+        join_files: 5,
+        max_files: 60,
+        ..Options::small()
+    }
+}
+#[test]
+fn small_record_files_are_joined_before_the_store_is_full_of_them() -> Result {
+    let d = Arc::new(MemoryDisk::new());
+    let mut w = Writer::open(d.clone(), joining())?;
+    for n in 0..150 {
+        w.add_record(&lone_record(n)?)?;
+        if n % 3 == 2 {
+            let gone = lone_record(n - 1)?;
+            let key = jsr_record::Record::read(&gone, gone.len(), None)?
+                .key
+                .to_vec();
+            w.remove_record(&key)?;
+        }
+        w.commit()?;
+        while w.upkeep()?.more {}
+    }
+    drop(w);
+    let r = Reader::open(d, joining())?;
+    r.check()?;
+    for n in 0..150 {
+        let raw = lone_record(n)?;
+        let key = jsr_record::Record::read(&raw, raw.len(), None)?
+            .key
+            .to_vec();
+        let kept = (n % 3 != 1).then_some(raw);
+        assert_eq!(r.record(&key)?, kept, "record {n}");
+    }
+    Ok(())
+}
+#[test]
+fn joining_survives_every_fault() -> Result {
+    let d = Arc::new(MemoryDisk::new());
+    let mut o = joining();
+    o.level0_files = 50;
+    let mut w = Writer::open(d.clone(), o.clone())?;
+    for n in 0..5 {
+        w.add_record(&lone_record(n)?)?;
+        w.commit()?;
+    }
+    drop(w);
+    let probe = Arc::new(d.fork()?);
+    assert_eq!(Writer::open(probe, o.clone())?.upkeep()?.step, "join");
+    sweep_with(&d, true, 5, 6, &o)
 }
 #[test]
 fn all_operations_upkeep() -> Result {

@@ -39,9 +39,9 @@ class Suite:
   self.empty_docx(f/'blank.docx');write(f/'locked.txt','locked content');(f/'locked.txt').chmod(0)
   raw=os.fsencode(f)+b'/invalid-\xff.txt';fd=os.open(raw,os.O_CREAT|os.O_WRONLY,0o600);os.write(fd,b'alpha invalid');os.close(fd);os.utime(raw,ns=(STAMP,STAMP))
   os.symlink('alpha.txt',f/'link.txt');os.symlink('../folder',f/'loop')
-  # A valid marker excludes its entire folder, even without a database.
-  write(f/'marked'/'justsearch-index',b'justsearch index folder\n');write(f/'marked'/'secret.txt','excluded')
-  r=self.run([f],ix,opts=['--bound','file-bytes=10000','--bound','chars=30']);ps=self.places(ix);same(len(ps),9,'each regular place listed once')
+  # A file named like the marker hides nothing; the index inside the folder is left out.
+  write(f/'marked'/'justsearch-index',b'justsearch index folder\n');write(f/'marked'/'secret.txt','found')
+  r=self.run([f],ix,opts=['--bound','file-bytes=10000','--bound','chars=30']);ps=self.places(ix);same(len(ps),11,'each regular place listed once')
   paths=[p.get('path_hex',os.fsencode(p['path']).hex()) for p in ps];same(paths,sorted(set(paths)),'listing order/uniqueness by path bytes');require(raw.rsplit(b'/',1)[1].hex() in paths,'non-UTF8 path missing exact bytes')
   for p in ps:
    require(isinstance(p['outcome'],str) and p['outcome'],'one outcome missing')

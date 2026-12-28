@@ -3,7 +3,7 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),vm=require('node:vm');
 const {Node,page}=require('./dom.cjs');
-let js=require('./scripts.cjs')('play');
+let js=require('./shipped.cjs').read('look/parts.js').match(/^const slowly=.*$/mu)[0]+'\n'+require('./scripts.cjs')('play');
 // Fault injection here mutates the test copy in memory, never the shipped asset.
 const plants={
  'plays-by-itself':['if(found!==null)own.found([found]);','if(found!==null){own.found([found]);own.play(found)}'],
@@ -13,15 +13,18 @@ const plants={
  'picture-by-its-own-clock':['if(gap>0)r.begin+=gap+.05;',''],
  'reads-all-at-once':['||r.begin!==null&&r.until-(time(r)-r.begin)>AHEAD',''],
  'stops-out-of-sight':['if(run===r){feed();ended()}',''],
- 'old-run-heard':['||data.run!==r.id',''],
+ 'old-run-heard':['if(!r||data.run!==r.id)return;','if(!r)return;'],
+ 'old-run-heard-after-the-wait':['if(run!==r||data.run!==r.id)return;','if(run!==r)return;'],
  'plays-beside-its-program':['FileView.quiet=()=>now?.stop();','FileView.quiet=()=>{};'],
  'sound-stays-awake':['now=null;sound?.suspend?.()','now=null'],
  'pause-forgets-the-place':['at=here();for(const s of run.sources)','for(const s of run.sources)'],
  'silent-without-sound':['r.silent=sound.state!==\'running\'}','}'],
  'end-has-no-return':['if(from>=last()-.2)from=0;',''],
+ 'unknown-end-has-no-return':['spent?0:here()','here()'],
+ 'nothing-to-go-on-from':['if(!r.until&&r.from&&!about.seconds)','if(false)'],
  'button-plays-twice':["if(on.closest?.('button'))return false;",''],
  'field-loses-its-keys':["on.localName==='input'&&on!==bar",'false'],
- 'pens-over-another-player':['[...players.values()].some(p=>!p.element.hidden)','false'],
+ 'pens-over-another-player':['[...players.values()].some(p=>!p.element.hidden&&!p.card)','false'],
  'closed-plays-on':['quit();rest();closed=true','closed=true'],
  'starts-within-the-sentence':['t-from>8?t-2:from','t'],
  'minute-name-is-a-place':['!!hit&&!places[hit[0]].head','!!hit'],
@@ -32,10 +35,32 @@ const plants={
  'left-film-place-before-the-found-one':['back||found===null?','true?'],
  'one-behind-plays':['behind(lately.element)?','false?'],
  'one-behind-is-marked':['!playing||behind(root)','!playing'],
- 'place-lost-on-return':['own.aim(was||(','own.aim(0||('],
- 'left-place-before-the-found-one':['been||!file.at?left.get(key):0','left.get(key)'],
+ 'place-lost-on-return':['left.get(key)||(PLACE','0||(PLACE'],
+ 'left-place-before-the-found-one':['been||!file.at?left.get(key)||','true?left.get(key)||'],
  'last-sentence-stays-marked':['h=new Highlight());h.clear();','h=new Highlight());if(!ranges)h.clear();'],
  'last-played-forgotten':['now=lately=me;','now=me;lately??=me;'],
+ 'card-plays-from-its-beginning':['own.aim(state&&long?state.top*long:about.found??(left.get(key)||0));','own.aim(0);'],
+ 'card-forgets-its-place':['if(long)on.kept?.(','if(false)on.kept?.('],
+ 'card-recording-forgets-its-place':['(PLACE.kept(file.state)?.top||0)*long','0'],
+ 'card-beside-another':['FileView.card=function(host,file,on){\n card?.close();','FileView.card=function(host,file,on){\n '],
+ 'card-leaves-its-place-behind':['const from=taken(file);','const from=null;'],
+ 'card-handed-to-another-file':['handed?.handle===file.handle?','handed?'],
+ 'card-stops-when-opened':['    if(from?.on)own.play();','    '],
+ 'card-recording-stops-when-opened':['own.aim(from?.at??0);if(from?.on)own.play();','own.aim(from?.at??0);'],
+ 'card-recording-begins-elsewhere':['if(from){from=null;return}','from=null;'],
+ 'card-heard-under-a-file':['if(card&&now?.card)now.stop()',''],
+ 'card-begins-again-under-a-file':["'.behind,[inert]'","'.behind'"],
+ 'card-pushes-the-pens':['&&!p.card)',')'],
+ 'pictures-as-large-as-there-are':['at,wide:asked','at,wide:9999'],
+ 'pictures-stay-small':['most=data.most||0;','most=0;'],
+ 'pictures-anew-for-nothing':['now<=asked*SHARP','now<=asked'],
+ 'pictures-anew-while-it-grows':['else if(rests&&!run.over)','else if(!run.over)'],
+ 'paused-picture-stays-small':['if(!run)still();else if','if(!run)return;else if'],
+ 'larger-pictures-break-the-sound':['{run.id=++runs;run.waits=false;begin(run.from+run.until)}','play()'],
+ 'larger-pictures-from-elsewhere':['begin(run.from+run.until)','begin(here())'],
+ 'card-says-nothing-of-it':['on.closed?.(why)','on.closed?.()'],
+ 'card-sound-awake-for-nothing':['if(!now)sound?.suspend?.();',''],
+ 'card-moment-is-a-left-place':['Math.abs(back.top*v.long-found)<.1','false'],
  'next-match-unheard':['free();own.go(before(hit))','free()'],
 };
 if(process.env.JSR_PLAY_PLANT){
@@ -61,7 +86,7 @@ function scene(sound='running'){
   toString(){let out='';for(const t of text(this.of||this.a[0])){if(t===this.b[0])return out+t.own.slice(this.a?.[0]===t?this.a[1]:0,this.b[1]);out+=t.own}return out}}
  Object.assign(document,{createRange:()=>new Range(),createTreeWalker(n){const all=text(n);return {nextNode:()=>all.shift()||null}},caretPositionFromPoint:()=>s.caret});
  const c=vm.createContext({console:{error(e){if(sound==='running')throw e}},document,hear:(k,f)=>{hears[k]=f},devicePixelRatio:1,atob,performance:{now:()=>s.now*1000},AudioContext:Audio,
-  Image:class{constructor(){this.complete=true;this.naturalWidth=640;this.naturalHeight=360}},requestAnimationFrame:f=>frames.push(f),cancelAnimationFrame(){},
+  Image:class{constructor(){this.complete=true;this.naturalWidth=640;this.naturalHeight=this.naturalWidth*9/16}},requestAnimationFrame:f=>frames.push(f),cancelAnimationFrame(){},
   setTimeout:f=>waits.push(f),clearTimeout(){},queueMicrotask:f=>f(),getComputedStyle:()=>({position:'absolute'}),ResizeObserver:class{observe(){}disconnect(){}},
   Highlight:class extends Set{get said(){return this.size?[...this].map(String):null}},CSS:{highlights:new Map()},getSelection:()=>({isCollapsed:!s.chosen}),Event:class{constructor(type){this.type=type}}});
  c.window=c;c.ipc={postMessage:t=>{const m=JSON.parse(t);if(m.kind==='play')sent.push(m.ask)}};vm.runInContext(js,c);
@@ -72,10 +97,10 @@ function scene(sound='running'){
   // The clock goes on, in steps as the window paints; whatever sound is over says so. Out of sight nothing is painted.
   pass(seconds,seen=true){for(let i=0;i<Math.round(seconds*20);i++){s.now+=.05;if(seen)draw();for(const p of s.played)if(!p.ended&&p.onended&&p.at+p.buffer.seconds<=s.now){p.ended=true;p.onended()}}},
   // The native side: a part for each that was asked for, until the file is over.
-  serve(player,{pictures=true,until=Infinity,run=s.last('start').run}={}){
+  serve(player,{pictures=true,until=Infinity,run=s.last('start').run,most=640}={}){
    s.served??={};const start=s.last('start');
-   for(let most=99;;most--){const n=s.served[run]??0;if(!most||s.sent.filter(a=>a.op==='more'&&a.run===run).length<=n)return n;s.served[run]=n+1;
-    const at=start.at+n/2,over=at>=until;s.tell(player,'part',{run,pictures:over||!pictures?[]:Array.from({length:15},(_,k)=>n+'.'+k),sound:over?'':QUIET})}
+   for(let left=99;;left--){const n=s.served[run]??0;if(!left||s.sent.filter(a=>a.op==='more'&&a.run===run).length<=n)return n;s.served[run]=n+1;
+    const at=start.at+n/2,over=at>=until;s.tell(player,'part',{run,most,pictures:over||!pictures?[]:Array.from({length:15},(_,k)=>n+'.'+k),sound:over?'':QUIET})}
   },
   wait:()=>{const all=waits;waits=[];all.forEach(f=>f())},
  });
@@ -142,6 +167,13 @@ test('at its end it stands still, and Play begins anew',()=>{
  for(let i=0;i<10;i++){s.serve(f.id,{until:1});s.pass(.2)}
  assert.equal(f.press.textContent,'Play');assert.equal(f.clock(),'0:01');f.press.click();assert.equal(s.last('start').at,0);
 });
+test('a film whose length nobody knows begins anew after its end, and also where there is nothing to go on from',()=>{
+ const s=scene(),f=film(s,{seconds:null}),on=until=>{for(let i=0;i<10;i++){s.serve(f.id,{until});s.pass(.2)}};f.still();f.press.click();on(1);
+ assert.equal(f.press.textContent,'Play');assert.equal(f.clock(),'0:01');f.press.click();assert.equal(s.last('start').at,0);
+ // Taken further by hand it begins there. If nothing comes, it is played from its beginning, and only once.
+ on(1);f.key('ArrowRight');const n=s.asked('start').length;f.press.click();assert.ok(s.last('start').at>5);on(0);
+ assert.deepEqual(s.asked('start').slice(n).map(a=>a.at>0),[true,false]);assert.equal(f.press.textContent,'Play');
+});
 test('a computer without sound still shows its videos',async()=>{
  for(const kind of ['none','stuck']){
   const s=scene(kind),f=film(s);f.still();const n=f.drawn().length;f.press.click();s.serve(f.id);await settle();s.wait();await settle();s.pass(.5);
@@ -207,7 +239,7 @@ test('a recording is come back to where it was left, but a place found in it is 
  const s=scene(),file={identity:'i-talk'},one=heard(s,[],0,file);one.press.click();const from=s.last('start').at;s.serve(one.id,{pictures:false,until:9});s.pass(4);const at=one.clock();assert.notEqual(at,'0:00');one.h.close();
  // Another opening of the same file, by whatever number it goes now.
  const two=heard(s,[],0,{...file,handle:'s:2'});assert.equal(two.clock(),at);two.h.close();
- const found=heard(s,[hit(3,SECOND,'boat')],0,{...file,handle:'s:3',at:{line:4}});assert.equal(found.clock(),'1:03');found.h.close();found.h.open();
+ const found=heard(s,[hit(3,SECOND,'boat')],0,{...file,handle:'s:3',at:{line:4},state:{v:1,form:'pages',page:1,top:.75,zoom:0}});assert.equal(found.clock(),'1:03');found.h.close();found.h.open();
  s.tell(s.last('open').player,'opened',{seconds:120,pictures:false,sound:true,found:null,said:[0,1].map(m=>[m,[FIRST,SECOND][m].split(' ').map((_,i)=>1000+i*500)])});assert.equal(found.clock(),'1:03','put away for a moment it stays where it was');
  assert.equal(heard(s,[],0,{identity:'i-other'}).clock(),'0:00');assert.ok(Number.isFinite(from));
 });
@@ -215,6 +247,8 @@ test('a video is come back to where it was left, from wherever it is opened, but
  const s=scene(),one=film(s,{},{identity:'i-sea'});one.go(40);one.still();assert.equal(one.clock(),'0:40');one.v.close();
  const two=film(s,{},{identity:'i-sea',handle:'s:7'});assert.equal(two.clock(),'0:40');two.v.close();
  const found=film(s,{found:12},{identity:'i-sea',handle:'s:8'});assert.equal(found.clock(),'0:12');found.v.close();
+ // A card that was never opened stands where it was found: that is no place it was left at.
+ const card=film(s,{found:12},{identity:'i-sea',handle:'s:9',state:{v:1,form:'pages',page:1,top:.12,zoom:0}});assert.equal(card.clock(),'0:12');card.v.close();
  assert.equal(film(s,{},{identity:'i-other'}).clock(),'0:00');
 });
 test('of two that lie over each other the one behind neither begins to play by a key nor marks its words',()=>{
@@ -223,6 +257,8 @@ test('of two that lie over each other the one behind neither begins to play by a
  pane(two).add('behind');two.press.click();assert.equal(s.c.FileView.again(),false);
  const r=heard(s,[]);r.press.click();s.serve(r.id,{pictures:false});s.pass(1.5);assert.ok(r.said());
  const over=r.sheet.up.up;over.classList.add('behind');s.pass(.2);assert.equal(r.said(),null);over.classList.remove('behind');s.pass(.2);assert.ok(r.said());
+ // Nor a card that a file covers.
+ const under=scene(),card=carded(under);card.press().click();card.box.inert=true;assert.equal(under.c.FileView.again(),false);
 });
 test('a key pressed where nothing is typed goes on with what was played last, as long as it is there',()=>{
  const s=scene(),again=()=>s.c.FileView.again();assert.equal(again(),false);const g=film(s),f=film(s);assert.equal(again(),false,'nothing was played yet');
@@ -234,4 +270,71 @@ test('the words of a recording look like those of any text: no style of another 
  const {readFileSync,readdirSync}=require('node:fs'),dir=require('node:path').join(__dirname,'../view');
  for(const f of readdirSync(dir).filter(f=>f.endsWith('.css')&&f!=='play.css'))assert.doesNotMatch(readFileSync(dir+'/'+f,'utf8'),/\.fvHeard\b/,f);
  assert.doesNotMatch(readFileSync(dir+'/slide.css','utf8'),new RegExp('\\.(?:'+own.filter(c=>c!=='fvTimed').join('|')+')\\b'));
+});
+
+// ---- on a card of the Space
+function carded(s,file={},about={}){
+ const box=new Node('div'),did=[];s.document.body.append(box);const on={opened:()=>did.push(['opened']),shaped:r=>did.push(['shaped',r]),kept:v=>did.push(['kept',v.page,v.top]),closed:why=>did.push(['closed',why?.message??null])};
+ const c=s.c.FileView.card(box,{handle:'s:1',name:'a.mp4',kind:'video',words:[],...file},on),id=s.last('open').player;
+ if(about)s.tell(id,'opened',{seconds:100,pictures:true,sound:true,found:null,said:null,...about});
+ return {c,id,box,did,line:()=>box.querySelector('.fvTime'),press:()=>box.querySelector('.fvTime').querySelector('button')};
+}
+test('a card plays by the hand that pressed Play: where it was found, else where it stood, and tells where it is left',()=>{
+ const s=scene(),one=carded(s,{},{found:37.5});assert.equal(s.last('start').at,37.5);assert.deepEqual(one.did,[['opened']]);
+ s.serve(one.id);s.pass(2.1);assert.deepEqual(one.did[1],['shaped',.5625]);one.press().click();assert.equal(one.did.at(-1)[0],'kept','paused');
+ one.press().click();s.serve(one.id);s.pass(2.1);one.c.close();const [,page,top]=one.did.at(-2);assert.equal(page,1);assert.ok(top>.375&&top<.43,String(top));assert.equal(one.did.at(-1)[0],'closed');assert.equal(one.box.kids.length,0);assert.equal(s.last('close').player,one.id);
+ carded(s,{state:{v:1,form:'pages',page:1,top:.6,zoom:0}},{found:37.5});assert.equal(s.last('start').at,60,'its own place is newer than the moment it was found by');
+ const talk=talking(s,{handle:'s:5'});s.serve(talk.id,{pictures:false});s.pass(1.1);talk.card.close();assert.ok(talk.left.at(-1)?.top>.005&&talk.left.at(-1).top<.015,'also a recording that has words');
+});
+test('its pictures are made as large as they are seen, and larger ones join what plays once they are seen much larger',async()=>{
+ const s=scene(),one=carded(s);let wide=300,more=0;one.box.kids[0].getBoundingClientRect=()=>({width:wide+=more,height:wide*9/16});
+ const starts=()=>s.asked('start').slice(1).map(a=>a.wide),on=seconds=>{for(let i=0;i<seconds*5;i++){s.serve(one.id,{most:1280});s.pass(.2)}};
+ one.press().click();one.press().click();assert.deepEqual(starts(),[300]);const before=s.played.length,cut=s.stopped;on(3);assert.deepEqual(starts(),[300]);
+ // A little larger is not worth it. While it still grows nothing is made, and then once.
+ wide=370;on(2);assert.deepEqual(starts(),[300]);wide=420;more=20;on(3);assert.deepEqual(starts(),[300]);wide=600;more=0;on(3);assert.deepEqual(starts(),[300,600]);
+ // They follow the last of what was in hand, so the sound goes on without a gap.
+ on(4);const heard=s.played.slice(before);assert.ok(heard.length>25,String(heard.length));heard.reduce((a,b)=>{assert.ok(Math.abs(b.at-a.at-.5)<.001,a.at+' then '+b.at);return b});assert.equal(s.stopped,cut);
+ assert.ok(heard.some(p=>Math.abs(p.at-heard[0].at-s.last('start').at)<.001),'from the place in the film that is heard there');
+ // Paused, one picture is made anew, as large as there is.
+ one.press().click();const n=s.asked('still').length;one.c.look();assert.equal(s.asked('still').length,n);wide=1200;one.c.look();one.c.look();assert.equal(s.asked('still').length,n+1);
+ // Of a film that has no larger ones none are asked for.
+ const small=scene(),two=carded(small);small.serve(two.id);small.pass(1);small.serve(two.id);small.pass(1);small.serve(two.id);assert.equal(small.asked('start').length,1);
+
+ // Asked for while the first part still waits for a sound that never begins: that part is left out, and only the larger ones are shown.
+ const late=scene('stuck'),slow=carded(late);wide=300;slow.box.kids[0].getBoundingClientRect=()=>({width:wide,height:wide*9/16});
+ const part=()=>late.serve(slow.id,{most:1280}),waited=async()=>{late.wait();await settle()};part();await waited();slow.press().click();slow.press().click();
+ part();const old=late.last('start');wide=900;slow.c.look();slow.c.look();const now=late.last('start');assert.notEqual(now.run,old.run);assert.equal(now.at,old.at);
+ await waited();assert.equal(late.asked('more').filter(a=>a.run===now.run).length,1,'the old part is not taken for the first of the new ones');
+});
+test('one card has the player at a time, and it moves nothing that lies over the files',()=>{
+ const s=scene(),one=carded(s),two=carded(s,{handle:'s:2'});assert.ok(one.did.some(d=>d[0]==='closed'));assert.equal(one.line(),null);assert.ok(two.line());
+ assert.equal(s.document.documentElement.classList.contains('fvPlays'),false);
+});
+test('a video that plays on its card goes on in its file, a paused one waits there, and no other file takes that over',()=>{
+ const s=scene(),one=carded(s);s.serve(one.id);s.pass(2.1);s.c.FileView.hand('s:1');assert.equal(one.did.at(-1)[0],'closed');
+ const other=film(s,{},{handle:'s:9'});assert.ok(!other.line.dataset.on);
+ const own=film(s,{found:10});assert.equal(own.line.dataset.on,'1');assert.ok(s.last('start').at>1.5&&s.last('start').at<2.5,String(s.last('start').at));own.v.close();
+ const again=carded(s,{handle:'s:4'});again.press().click();s.c.FileView.hand('s:4');assert.ok(!film(s,{},{handle:'s:4'}).line.dataset.on);
+});
+test('a recording that plays on its card goes on in its file, whatever word was found in it',()=>{
+ const s=scene();let own=null;s.c.FileView.open=(host,file)=>{own=heard(s,[hit(3,SECOND,'The')],0,{...file,handle:'s:1'});return {close:()=>own.h.close()}};
+ const box=new Node('div');s.document.body.append(box);const card=s.c.FileView.card(box,{handle:'s:1',name:'talk.mp3',kind:'sound',at:{line:4}},{});
+ assert.equal(s.last('start').at,63,'with the sentence of the word');assert.equal(card.on(),true);assert.ok(box.querySelector('.fvTime'));assert.equal(box.querySelector('.cardHeard').inert,true);
+ s.serve(own.id,{pictures:false});s.pass(1.1);s.c.FileView.hand('s:1');const large=heard(s,[hit(1,FIRST,'boat')],0,{at:{line:2}});assert.equal(large.press.textContent,'Pause');assert.equal(large.clock(),'1:04');
+});
+// A recording whose words were read: its view opens unseen behind the card.
+function talking(s,file={}){
+ let own=null;const left=[],box=new Node('div');s.document.body.append(box);
+ s.c.FileView.open=(host,file)=>{own=heard(s,[],0,file);return {close:()=>own.h.close()}};
+ const card=s.c.FileView.card(box,{handle:'s:1',name:'talk.mp3',kind:'sound',...file},{kept:v=>left.push(v)});return {card,id:own.id,left};
+}
+test('a recording whose words were read goes on where its card was left, also after a restart',()=>{
+ const s=scene();talking(s,{state:{v:1,form:'pages',page:1,top:.75,zoom:0}});assert.equal(s.last('start').at,90);
+});
+test('a card under a file that covers it falls silent',()=>{
+ const s=scene(),one=carded(s);s.serve(one.id);s.pass(1);const n=s.stopped;s.c.FileView.hush();assert.equal(one.line().dataset.on,'');assert.ok(s.stopped>n);
+});
+test('a file that cannot be played on its card says why, and nothing keeps the sound awake',()=>{
+ const s=scene(),one=carded(s,{},null);assert.equal(s.context.state,'running','woken by the hand itself');s.tell(one.id,'failed',{message:'This can’t be played here'});
+ assert.deepEqual(one.did,[['closed','This can’t be played here']]);assert.equal(one.box.kids.length,0);assert.equal(s.context.state,'suspended');
 });

@@ -24,6 +24,7 @@ use std::{
         mpsc::{self, SyncSender},
     },
     thread,
+    time::{Duration, Instant},
 };
 
 /// What the first results of an example must be.
@@ -392,24 +393,91 @@ fn examples(
     programs: &PathBuf,
     scope: &str,
     german: bool,
-    shown: &[Example],
+    kept: &mut Kept,
     typed: &AtomicBool,
 ) -> Result<Option<Vec<Example>>> {
     let mine = Mine::new(programs).map_err(|e| e.to_string())?;
     let settings = settings_for(&mine, scope)?;
     let index = mine.open_recorded().map_err(|e| e.to_string())?;
+    let summary = &index.index().summary;
+    let files = (settings.change, summary.places, summary.documents);
     let mixed = index.discovery();
     let mut session = mine.session(SearchSession::default());
-    let chosen = refresh(
-        current_year(),
-        german,
-        shown,
-        unless_typed(typed, |q| {
-            first_results(&mixed, &mut session, Some(&settings), q)
-        }),
-    );
+    let chosen = {
+        let mut search = unless_typed(
+            typed,
+            rested(typed, |q| {
+                first_results(&mixed, &mut session, Some(&settings), q)
+            }),
+        );
+        if kept.still(files) {
+            // Too few fitted these very files a while ago: only what is shown is asked again.
+            let mut shown = kept.shown.clone();
+            shown.retain(|e| judge(&e.want, &search(&e.text)));
+            shown
+        } else {
+            refresh(current_year(), german, &kept.shown, search)
+        }
+    };
     let _ = session.close();
-    Ok((!typed.load(Ordering::Acquire)).then_some(chosen))
+    if typed.load(Ordering::Acquire) {
+        return Ok(None);
+    }
+    if !kept.still(files) {
+        kept.chosen = Some((files, Instant::now()));
+    }
+    kept.shown = chosen.clone();
+    Ok(Some(chosen))
+}
+
+/// The settings, the files listed and those with text.
+type Files = (Option<u64>, u64, u64);
+
+/// The examples shown, and for which files they were chosen.
+#[derive(Default)]
+struct Kept {
+    shown: Vec<Example>,
+    chosen: Option<(Files, Instant)>,
+}
+
+impl Kept {
+    /// How long a choice that found too few examples stands while the files stay as many. Every
+    /// check commits, also one that found nothing new, and each time all candidates were asked.
+    const STANDS: Duration = Duration::from_secs(3600);
+
+    fn still(&self, files: Files) -> bool {
+        self.chosen
+            .is_some_and(|(of, at)| of == files && at.elapsed() < Self::STANDS)
+            && !jsr_engine::plant("desktop-examples-chosen-every-commit")
+    }
+}
+
+/// After a slow search a rest of three times its length, so that examples never take more than
+/// about a quarter of one core. Typing ends the rest.
+fn rested<'a>(
+    typed: &'a AtomicBool,
+    mut search: impl FnMut(&str) -> Vec<Seen> + 'a,
+) -> impl FnMut(&str) -> Vec<Seen> + 'a {
+    let mut rest = Duration::ZERO;
+    move |q| {
+        let until = Instant::now() + rest;
+        while !typed.load(Ordering::Acquire)
+            && let left = until.saturating_duration_since(Instant::now())
+            && !left.is_zero()
+        {
+            thread::sleep(left.min(Duration::from_millis(50)));
+        }
+        let began = Instant::now();
+        let found = search(q);
+        let took = began.elapsed();
+        rest = if took < Duration::from_millis(20) || jsr_engine::plant("desktop-examples-no-rest")
+        {
+            Duration::ZERO
+        } else {
+            took * 3
+        };
+        found
+    }
 }
 
 /// One worker; a newer ask replaces one still waiting. A search typed meanwhile stops it
@@ -425,20 +493,18 @@ impl Examples {
         thread::Builder::new()
             .name("letter-examples".into())
             .spawn(move || {
-                let mut shown: ((String, bool), Vec<Example>) = Default::default();
+                let mut shown: ((String, bool), Kept) = Default::default();
                 for scope in recv {
                     // Those of one language are not kept for the other.
                     let german = crate::view::german();
                     let now = (scope.clone(), german);
                     if shown.0 != now {
-                        shown = (now, Vec::new());
+                        shown = (now, Kept::default());
                     }
-                    let answer = match examples(&programs, &scope, german, &shown.1, &stop) {
+                    let answer = match examples(&programs, &scope, german, &mut shown.1, &stop) {
                         Ok(Some(items)) => {
                             let texts: Vec<&str> = items.iter().map(|e| e.text.as_str()).collect();
-                            let answer = json!({"kind":"examples","scope":scope,"items":texts});
-                            shown.1 = items;
-                            answer
+                            json!({"kind":"examples","scope":scope,"items":texts})
                         }
                         Ok(None) => json!({"kind":"examples","scope":scope,"stopped":true}),
                         Err(_) => json!({"kind":"examples","scope":scope,"items":[]}),
@@ -482,6 +548,49 @@ mod tests {
             .map(|(q, s)| ((*q).to_owned(), s.clone()))
             .collect();
         move |q| map.get(q).cloned().unwrap_or_default()
+    }
+
+    #[test]
+    fn a_choice_with_too_few_examples_stands_while_the_files_stay_as_many() {
+        let mut kept = Kept::default();
+        let files = (Some(7), 40_550, 24_000);
+        assert!(!kept.still(files));
+        kept.chosen = Some((files, Instant::now()));
+        assert!(kept.still(files));
+        for other in [
+            (Some(8), 40_550, 24_000),
+            (Some(7), 40_551, 24_000),
+            (Some(7), 40_550, 23_999),
+        ] {
+            assert!(!kept.still(other), "{other:?}");
+        }
+        let earlier = Instant::now().checked_sub(Kept::STANDS);
+        kept.chosen = earlier.map(|at| (files, at));
+        assert!(!kept.still(files), "an hour later all are asked again");
+    }
+
+    #[test]
+    fn slow_example_searches_rest_between_and_typing_ends_the_rest() {
+        let slow = |_: &str| {
+            thread::sleep(Duration::from_millis(40));
+            Vec::new()
+        };
+        let typed = AtomicBool::new(false);
+        let mut search = rested(&typed, slow);
+        let began = Instant::now();
+        search("a");
+        search("b");
+        assert!(began.elapsed() >= Duration::from_millis(200));
+        typed.store(true, Ordering::Release);
+        let began = Instant::now();
+        search("c");
+        assert!(began.elapsed() < Duration::from_millis(160));
+        // Quick ones follow each other at once.
+        typed.store(false, Ordering::Release);
+        let mut search = rested(&typed, |_: &str| Vec::new());
+        let began = Instant::now();
+        (0..30).for_each(|_| drop(search("d")));
+        assert!(began.elapsed() < Duration::from_millis(500));
     }
 
     #[test]

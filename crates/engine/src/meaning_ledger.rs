@@ -20,6 +20,8 @@ struct MeaningLedger<'a> {
     /// Long files put back until the short ones are done.
     long: VecDeque<Vec<u8>>,
     summary_bytes: usize,
+    /// What the files held before they were changed, once a passage is missing.
+    replaced: Option<BTreeMap<Vec<u8>, Vec<Vec<u8>>>>,
 }
 
 /// In which order waiting files get their vectors.
@@ -48,7 +50,7 @@ impl Turn {
                     && !slice.prior_stops.contains_key(&WorkStage::Vectors)
                     && !plant("slice-vectors-as-listed") =>
             {
-                if golden(slice.number) < u64::MAX / 4 * 3 || plant("slice-always-short-first") {
+                if !long_first(slice.number) || plant("slice-always-short-first") {
                     Self::ShortFirst
                 } else {
                     Self::LongFirst
@@ -61,7 +63,7 @@ impl Turn {
 
 /// About 64 passages of 200 words. In a test folder nine of ten files were shorter, and they
 /// held a tenth of all passages.
-const SHORT_WORDS: u64 = 12_800;
+pub(crate) const SHORT_WORDS: u64 = 12_800;
 /// Put back at most this many. A longer list would only cost memory.
 const PUT_BACK: usize = 10_000;
 
@@ -70,6 +72,11 @@ const PUT_BACK: usize = 10_000;
 /// fixed point.
 fn golden(run: u64) -> u64 {
     run.saturating_sub(1).wrapping_mul(0x9e37_79b9_7f4a_7c15)
+}
+
+/// Whether a full run of this number takes the long texts first.
+pub(crate) fn long_first(run: u64) -> bool {
+    golden(run) >= u64::MAX / 4 * 3
 }
 
 /// The served version of a place whose vectors this run may make.
@@ -145,6 +152,11 @@ pub(super) struct VectorWork {
 }
 
 const SHORTS_PER_PREVIEW: u8 = 4;
+
+/// Of a file that changes all day, only so many earlier versions are looked for, and the
+/// passages of only so many that have vectors are used.
+const VERSIONS_BEFORE: usize = 64;
+const VERSIONS_USED: usize = 4;
 
 fn startup_failure(reason: &str) -> bool {
     reason.starts_with("runner not started:")
@@ -255,6 +267,7 @@ impl Engine {
             turn,
             long: VecDeque::new(),
             summary_bytes: 0,
+            replaced: None,
         };
         if let Some(prior) = ledger
             .engine
@@ -639,6 +652,31 @@ impl Ledger for MeaningLedger<'_> {
         };
         Ok(!plant("meaning-engine-ignores-the-next-gap")
             && Self::next_group_retained(self.engine, key, &served)? == Some(false))
+    }
+
+    fn earlier_groups(&mut self, key: &[u8]) -> Result<Vec<Vec<u8>>> {
+        let reader = self.engine.writer.reader();
+        let replaced = match &mut self.replaced {
+            Some(replaced) => replaced,
+            None => self.replaced.insert(forgetting::replaced_contents(reader)?),
+        };
+        // Changed in this very run, or an index that keeps no notes.
+        let now = self.engine.replaced.get(key);
+        let now = now.filter(|_| !plant("meaning-forgets-what-this-run-changed"));
+        let noted = replaced.get(key).into_iter().flatten();
+        let noted = noted.filter(|_| !plant("meaning-ignores-the-notes-of-changes"));
+        let noted = noted.filter(|content| now != Some(*content));
+        let mut groups = Vec::new();
+        let mut used = 0;
+        for content in now.into_iter().chain(noted).take(VERSIONS_BEFORE) {
+            let of = reader.record_keys(&[content, b"\x07vectors".as_slice()].concat())?;
+            used += usize::from(!of.is_empty() || plant("meaning-counts-versions-without-vectors"));
+            groups.extend(of);
+            if used == VERSIONS_USED {
+                break;
+            }
+        }
+        Ok(groups)
     }
 
     fn interrupted(&self) -> bool {

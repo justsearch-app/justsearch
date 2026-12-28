@@ -169,6 +169,9 @@ lengths. One call of upkeep does the first of these that is due:
 3. **A push for deletions**: the first file of a level from 1 to 62 whose entries are
    deletions by half or more.
 4. **A record file written again** without its removed records (as before).
+5. **Small record files joined**, when at least `join_files` record files are at most half of
+   `record_file_bytes` long: the first of them that fit one file together. Every commit with a
+   record makes a file, and a store holds at most `max_files`.
 
 A push merges one file X with the files of the next level its keys overlap, as many as fit
 `upkeep_bytes` (at least the first, where there is one). Where an overlapping file is left
@@ -219,7 +222,7 @@ Writer commands:
 | `piece-add <name> <bytes>` | `ok` |
 | `piece-del <name>` | `ok` |
 | `commit` | `committed <n>` |
-| `upkeep` | `upkeep <n> more=<0 or 1> step=<none, level0, push, deletions or records> from=<level or -> inputs=<n> outputs=<n> input-bytes=<n> read-bytes=<n> written-bytes=<n> merged-runs=<n> rewritten-records=<n>`: the commit number it made, or the current one if nothing was due; whether work remains; the step; the level a table step took its file from; table files read and written and the lengths of those read; bytes by the disk's count; `merged-runs` equals `inputs` |
+| `upkeep` | `upkeep <n> more=<0 or 1> step=<none, level0, push, deletions, records or join> from=<level or -> inputs=<n> outputs=<n> input-bytes=<n> read-bytes=<n> written-bytes=<n> merged-runs=<n> rewritten-records=<n>`: the commit number it made, or the current one if nothing was due; whether work remains; the step; the level a table step took its file from; table files read and written and the lengths of those read; bytes by the disk's count; `merged-runs` equals `inputs` |
 | `rewrite` | `rewrite <n> more=0 step=<rewrite or none> inputs=<n> outputs=<n> input-bytes=<n> read-bytes=<n> written-bytes=<n>`. Reports the new commit number, or the current one with `step=none` when the table has no files. Counts table files read and written, the lengths of the inputs, and bytes read and written by the disk's count. |
 
 What a writer staged is visible to nobody, itself included, before `commit`. A commit with
@@ -435,6 +438,7 @@ All defaults are guesses, not measured safe limits. `Options` is supplied at ope
 | `cache_bytes` | bound of the index sections a reader keeps | 32 MiB | 4 KiB | 2^48 |
 | `record_file_bytes` | target record-file bytes | 4 MiB | 1 KiB | 2^48 |
 | `rewrite_dead_bytes` | dead bytes prioritizing a record rewrite | 1 MiB | 1 | 2^48 |
+| `join_files` | small record files that make joining some due | 1,024 | 1,024 | none |
 | `upkeep_bytes` | most bytes a step takes of level-0 files, and of files of the level a push writes into; also the largest record file a rewrite takes | 128 MiB | 2 MiB | 2^48 |
 | `max_item_bytes` | maximum item / record bytes | 64 MiB | 1 MiB | 2^32 - 2 |
 | `max_file_bytes` | maximum physical file bytes | 16 GiB | 16 MiB | 2^48 |

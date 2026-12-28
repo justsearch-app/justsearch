@@ -17,6 +17,9 @@ page never decodes earlier pages. JPEG EXIF IFD0 orientation and TIFF orientatio
 all eight rotations/reflections; missing orientation means 1. Malformed JPEG EXIF (including
 orientations outside 1–8) decodes unturned with a note. Invalid TIFF orientation tags fail. EXIF subdirectories and next-IFD pointers are not followed.
 
+`jpeg_of(planes, width, height)` is the one thing written here: a baseline JPEG from bare
+brightness and colours, for a video that plays on Windows (`jsr-scans`, Playing).
+
 Colour uses Pillow's rounded fixed-point ITU-R 601-2 conversion (0.299 R + 0.587 G + 0.114 B).
 PNG expands palettes and low-bit samples, strips 16-bit colour channels to their high byte and
 ignores alpha, as converting RGBA to L does. PNG and TIFF 16-bit grey integer samples scale the full 0–65535 range to 0–255, rounded;

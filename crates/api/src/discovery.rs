@@ -114,6 +114,11 @@ pub struct DiscoveryPage<'a, M = Metadata> {
     pub total: usize,
     /// How many files have too little to do with the question; `Request::related` only.
     pub left_out: Option<usize>,
+    /// Words of the question, as typed, that no file holds in its text or its name, and that were
+    /// not searched otherwise either; `Request::apart` only.
+    pub nowhere: Vec<String>,
+    /// How many results stand behind the others; `Request::apart` only.
+    pub less: usize,
     pub limited: bool,
     /// Interactive-only status; ordinary search/CLI JSON is unchanged.
     pub word_starts: Option<&'static str>,
@@ -363,6 +368,8 @@ struct SearchPlan<'a> {
     meaning_eligible: usize,
     limited: bool,
     left_out: Option<usize>,
+    nowhere: Vec<String>,
+    less: usize,
     word_starts: Option<&'static str>,
     word_forms: bool,
     word_corrections: Vec<(String, String)>,
@@ -423,6 +430,8 @@ impl<'a> SearchPlan<'a> {
             meaning_eligible: self.meaning_eligible,
             limited: self.limited,
             left_out: self.left_out,
+            nowhere: self.nowhere.clone(),
+            less: self.less,
             word_starts: self.word_starts,
             word_forms: self.word_forms,
             word_corrections: self.word_corrections.clone(),
@@ -2665,7 +2674,8 @@ impl Discovery<'_> {
         // meaning has answered every file found stays. So it does for a quoted question and one
         // naming a sum or a day. A question whose words no file holds is answered by meaning
         // alone and its next page asked so: that is judged alike.
-        let telling_asked = ((request.related && !plant("related-lists-everything"))
+        let telling_asked = (((request.related || request.apart)
+            && !plant("related-lists-everything"))
             && !jsr_engine::has_query_quotes(&pool.question)
             && !(asked == Mode::Meaning && plant("related-forgets-the-next-page"))
             && (content.meaning == ListStatus::Ran || plant("related-without-meaning"))
@@ -2673,6 +2683,11 @@ impl Discovery<'_> {
             && asked_dates.is_empty())
         .then(|| related::telling(&pool.question, window.as_ref()))
         .flatten();
+        let nowhere = if request.apart && !plant("missing-word-untold") {
+            self.nowhere(&pool.question, &typed, words.as_ref(), folds)?
+        } else {
+            Vec::new()
+        };
         let mut left_out = 0;
         if let Some(asked) = telling_asked {
             let forms: Vec<(String, String)> = typed
@@ -2770,14 +2785,18 @@ impl Discovery<'_> {
                             .any(|copy| names.contains_key(&(&copy.folder[..], &copy.path[..])))
                 })
                 .collect();
-            for (selected, _) in picks.iter().zip(&stays).filter(|(_, stays)| !**stays) {
-                left_out += 1 + selected.group.copies.len();
+            if request.related {
+                for (selected, _) in picks.iter().zip(&stays).filter(|(_, stays)| !**stays) {
+                    left_out += 1 + selected.group.copies.len();
+                }
+                locations -= left_out;
+                groups::keep(&mut picks, &stays);
+            } else {
+                groups::set_apart(&mut picks, &stays);
             }
-            locations -= left_out;
-            groups::keep(&mut picks, &stays);
             // Only files still listed: neither those left out here nor those that hold
             // nothing but little words.
-            if !plant("left-out-still-counted") {
+            if request.related && !plant("left-out-still-counted") {
                 word_matches = picks
                     .iter()
                     .flat_map(|selected| {
@@ -2794,11 +2813,17 @@ impl Discovery<'_> {
             return Ok(None);
         }
         let picks = if order != SearchOrder::Relevance {
-            groups::by_date(self.index, picks, words.as_ref(), &scored, order)?
+            groups::by_date(
+                self.index,
+                picks,
+                (words.as_ref(), &scored),
+                (order, &filter),
+            )?
         } else {
             picks
         };
         let total = picks.len();
+        let less = picks.iter().filter(|selected| selected.group.less).count();
         let take = keep.min(total.saturating_sub(request.from));
         let mut rows = Vec::with_capacity(take);
         let mut scored: Vec<_> = scored.into_iter().map(Some).collect();
@@ -2864,6 +2889,8 @@ impl Discovery<'_> {
                 meaning_eligible,
                 limited,
                 left_out: request.related.then_some(left_out),
+                nowhere,
+                less,
                 word_starts,
                 word_forms: typed.forms,
                 word_corrections: typed.corrections,
@@ -2871,6 +2898,58 @@ impl Discovery<'_> {
             },
             content,
         )))
+    }
+
+    /// The words of the question that no file holds. A word searched in another spelling or
+    /// form, one that begins a longer word and one that names a kind of file say enough
+    /// themselves, and so do little words.
+    fn nowhere(
+        &self,
+        question: &str,
+        typed: &Typed,
+        words: Option<&WordList<'_>>,
+        folds: bool,
+    ) -> Result<Vec<String>, SearchError> {
+        if jsr_engine::has_query_quotes(question) || typed.broad {
+            return Ok(Vec::new());
+        }
+        let mut asked: Vec<(String, String)> = Vec::new();
+        for word in question.split_whitespace() {
+            let word = word.trim_matches(|c: char| !c.is_alphanumeric());
+            if let Some([one]) = related::telling(word, None).as_deref()
+                && kind_words::kinds(one).is_none()
+                && !asked.iter().any(|(_, had)| had == one)
+            {
+                asked.push((word.to_owned(), one.clone()));
+            }
+        }
+        if asked.is_empty() {
+            return Ok(Vec::new());
+        }
+        let spelled: Vec<String> = asked.iter().map(|(word, _)| word.clone()).collect();
+        let held = self.index.index.held_spellings(&spelled)?;
+        let found: BTreeSet<String> = words
+            .map(|list| {
+                let ranks = 0..list.locations().count();
+                let each = ranks.flat_map(|rank| list.matching_words(rank));
+                each.map(normalized).collect()
+            })
+            .unwrap_or_default();
+        let otherwise = typed.alike.iter().chain(&typed.corrections);
+        let otherwise: BTreeSet<String> = otherwise.map(|(word, _)| normalized(word)).collect();
+        let names = self.recorded_names().map_err(|e| e.into_engine())?;
+        let mut nowhere = Vec::new();
+        for ((word, one), held) in asked.into_iter().zip(held) {
+            let there = held
+                || otherwise.contains(&one)
+                || found.iter().any(|found| related::same(&one, found))
+                || names.holds_word(&word)
+                || names.any_path(|path| named_as(path, &one, folds));
+            if !there {
+                nowhere.push(word);
+            }
+        }
+        Ok(nowhere)
     }
 }
 

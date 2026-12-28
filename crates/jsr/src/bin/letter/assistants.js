@@ -78,6 +78,8 @@ hear('assistants',data=>{
  assistantOffer.name=data.hasIndex&&!all.some(hasAccess)?all.find(mayConnect)?.name||'':'';paintAssistantOffer();
 });
 hear('state:page',paintAssistantOffer);
+// Settings were open when it could have been asked.
+hear('turn',data=>{if(data.folders.length&&!assistantOffer.id)paintAssistantOffer()});
 // The commands in what the native side says about the shortcut and the assistants (shortcut.rs).
 const TO_COPY=/(hl\.bind\(.*\)|bind = .*|gtk-launch justsearch-desktop)/;
 const withCommands=text=>text.split(TO_COPY).filter(words=>words!=='.').map((words,i)=>{const box=make('span',i%2?'toCopy':'',i%2?'':words);if(i%2)box.append(...command(words));return box});

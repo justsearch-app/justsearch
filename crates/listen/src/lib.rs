@@ -4,12 +4,13 @@
 #![forbid(unsafe_code)]
 
 mod decoder;
+mod packed;
 mod runner;
 mod sound;
 pub mod wav;
-pub use decoder::{available, lacks};
+pub use decoder::available;
 pub use runner::{ANSWER_SECONDS, Failure, Runner, Word};
-pub use sound::{MAX_DECODED_BYTES, NAMES, Piece, Sound, answer, is_sound, unread};
+pub use sound::{MAX_DECODED_BYTES, NAMES, Piece, Sound, answer, is_beyond, is_sound, unread};
 
 /// Samples of one second of sound.
 pub const RATE: u32 = 16_000;

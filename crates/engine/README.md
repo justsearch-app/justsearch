@@ -363,6 +363,13 @@ maker, cut (u64), and reason. The summary appends a count of entries keyed by ma
 cut (u64). Each holds served places, passages, over-limit passages and a counted reason map.
 The summary's document count is the number of eligible places.
 
+`summary-worded` beside it counts the places whose own text has at least one word: that count,
+then the summary's places, documents and two field lengths, each u64. It is believed only where
+those four are the summary's, so what an earlier program, which passes over the row, wrote since
+is noticed. Without a believed row the count is estimated from the outcomes, and the next run
+that changes a place counts the places once. The row is no part of the engine form, and a missing
+or old one is no damage.
+
 Text records use record's lasting form, maker `<kind>:<version>` and canonical
 character/file/memory bounds; time and walk bounds are not part of that key. Old maker results
 remain stored until their content can be forgotten.
@@ -635,8 +642,8 @@ them. The model program sees nothing but them.
 
 A video (by its name's ending, up to 4 GB) is looked at in the same stage, in one order with the
 pictures and counted as one of them: four frames, taken at (2n-1)/8 of its length by the
-system's `ffmpeg` (crates/scans, "Videos"), get a `look` record each, as pages 1 to 4 of its
-content.
+system's own programs (crates/scans, "Videos"), get a `look` record each, as pages 1 to 4 of its
+content. Long ones get more later (below).
 
 - A video is a place of kind `unread-kind`, a name, until all four are settled; then its kind is
   `video`, with the length in the field `video` of its reader record. It has no text and
@@ -645,13 +652,51 @@ content.
   nothing here decodes costs a run some 0.1 s and no reading. It waits, with the reason in the
   stage's `stopped`, and is not counted as waiting work. After 200 such
   the rest is taken from another place in every run, and after 400 no more is tried.
+  One that is not opened in time (10 s on Linux, 20 on Windows) waits the same way, as a drive may only be waking up; it counts as
+  70 of them, so six at most are tried. A frame that takes too long once the video is open is settled without a look.
 - Finished frames are kept one by one: a run that ends in the middle goes on with the next one.
   A copied or renamed video is read for its identity and not looked at again.
 - One without a picture is settled in silence; when no frame can be read the outcome is `failed`
   with a reason. Neither is tried again.
 - No video is begun with less than 20 seconds left.
 
+### Long videos
+
+A video of 2.5 minutes or more gets further looks, 12 in all, from 5 minutes on 36 and from 20 minutes
+on 108, so that up to an hour some half a minute at most lies between two. Three times as many equal
+shares have the middles of the ones before among theirs: pages 1 to 4 stay what they are, and
+the further ones are pages 5 and up (`film::share`).
+
+- They are the very last stage, `scenes`, and it begins once nothing else waits: every video can be found by its
+  first four before any gets more, and the times told for the rest don't change.
+- What is missing is seen from the looks themselves. Neither the place nor its record changes, so an
+  index of an earlier version gets them too, and an earlier version reads this one.
+- The newest video first, at most a third of a slice, one place after the other: a run that ends goes on
+  with the next. No video is read whole again; each place counts only while size and time are those it was settled with.
+- `RunFacts.waiting_scenes` counts the places left, not videos.
+
+On 99 moments of films between 2.5 and 19 minutes, described by somebody who saw only that picture, among
+98 films (28 December 2026), four places brought the right film first for 61 and among the first three
+for 78, up to 12 for 75 and 89, up to 36 for 82 and 93. 108 were not measured.
+
 On one core a picture takes 1.3 to 2.6 s, under load about 3 s; the program holds 530 MB.
+
+## Photographed pages
+
+With `Options.second` (the own reader beside Tesseract, route `cheap`) a full personal run ends
+with the stage `photos`: picture files Tesseract is done with are looked at once more
+(crates/scans, "Photographed pages"), newest first.
+
+- It begins once nothing waits for reading, recognition, pictures or recordings, takes at most a
+  third of a slice and begins no photo with less than 10 seconds left.
+- Nothing is done while a chosen language, or one the run wanted, is none the own reader writes.
+- The texts found get their vectors in the same run, or in the next one.
+- Three failures in a row end the stage. A photo that ran out of time three times is given up. One
+  that ended the reader is given up after two times; these count only once the reader worked on another photo, if
+  they were fewer than three in a row, or when the stage stopped for it in three runs before: else the reader is to blame.
+  The text stays Tesseract's in every case.
+- After a stop the next run begins at another photo.
+- `RunFacts.waiting_photos` counts what is left.
 
 ## Listening
 

@@ -279,9 +279,9 @@ const NOT_MADE: &str =
     "“How it works” couldn’t be opened. Check the free space on the disk, then try again.";
 
 /// Reading its files takes about a second. Nobody waits long before the window that was to help: then it begins without a guide. Who
-/// asked for it knows what is being waited for.
+/// asked for it knows what is being waited for, and a slow computer that is busy may need a minute.
 const UNASKED: Duration = Duration::from_secs(10);
-const ASKED: Duration = Duration::from_secs(30);
+const ASKED: Duration = Duration::from_secs(120);
 
 fn make(programs: &Path, guide: Guide, patience: Duration) -> Option<Bytes> {
     let mine = Mine::new(programs).ok()?;

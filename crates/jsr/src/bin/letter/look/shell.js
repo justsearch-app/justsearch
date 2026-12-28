@@ -70,23 +70,15 @@ function needsOf(data){
 function paintNeeds(data){
  const n=needsOf(data);sayLine('needs',n?n.words+'\n'+n.tip:'',()=>[n.words,n.tip,button(n.act,n.run)]);
 }
-// The ring beside the settings button: only while something is waiting or running. It fills as far as the reading is,
-// where the whole is known, and the number stands beside it. Pointing says all that is left and that searching works meanwhile.
+// The ring beside the settings button: only while something is waiting or running, a download too. It fills as far as the
+// reading is, where the whole is known. Pointing says when all is ready; pressed, it tells the rest (look/waiting.js).
 // Scans wait and no reader is on this computer: the ring's mark leads to the Reading page.
 const readerMissing=data=>!!data?.readerWait&&(data.files?.waiting?.recognition||0)>0;
 function ringShown(data){
- const w=Progress.of(data).waiting;
- return !!data?.folders?.length&&(!!data.busy||!!data.rebuilding||(w.reading||0)>0||(w.recognition||0)>0||!!needsOf(data)||data.folders.some(f=>f.noLongerHere));
+ const p=Progress.of(data),w=p.waiting;
+ return !!data?.folders?.length&&(!!data.busy||!!data.rebuilding||!!data.download||data.forgetting==='going'||(w.reading||0)>0||(w.recognition||0)>0||p.said!==''||data.chain==='reading'||!!needsOf(data)||data.folders.some(f=>f.noLongerHere));
 }
-function ringWords(data){
- const n=needsOf(data);
- // The cause once: its words, then the whole sentence unless that sentence already starts with them.
- const lines=n?[n.tip&&n.tip.toLowerCase().startsWith(n.words.toLowerCase())?n.tip:n.words+(n.tip?'. '+n.tip:'')]:[];
- for(const part of n?[]:readyParts(data))lines.push(part);
- if(!n&&data.work!=='paused')lines.push(t('You can search meanwhile.'));
- const closing=closingDetail(data);if(closing)lines.push(closing);
- return lines.join('\n');
-}
+const ringName=(data,p)=>p.state==='finished'&&data.download?t('Download'):p.state==='waiting'&&!p.unplugged?t('Files waiting to be read'):p.name;
 hear('state:page',data=>{paintNeeds(data);paintRing(data)});
 function paintRing(data){
  const ring=$('ring');if(!ring)return;
@@ -95,13 +87,15 @@ function paintRing(data){
  // What the line under the search says already gets no mark here.
  ring.classList.toggle('needs',show&&readerMissing(data)&&!need&&$('readerOffer').hidden);
  ring.classList.toggle('paused',show&&p.state==='paused');
- const said=show&&(!need||p.state==='paused')?p.said:'',share=said&&p.share!==null;
- ring.classList.toggle('share',!!share);ring.style.setProperty('--share',String(share?p.share:0));
- ring.classList.toggle('turns',!!said&&p.alive&&!Move.calm());
+ const load=data.download,said=show&&(!need||p.state==='paused')?p.said:'';
+ // A download alone fills it too; beside the reading its part stands in the pop-up.
+ const share=!show||need&&p.state!=='paused'?null:p.share??(p.state==='finished'&&load?.bytes>0?load.bytes/load.size:null);
+ ring.classList.toggle('must',!!said&&p.unplugged);
+ ring.classList.toggle('share',share!==null);ring.style.setProperty('--share',String(share??0));
+ ring.classList.toggle('turns',show&&(p.alive||!!load||data.forgetting==='going')&&!need&&!Move.calm());
  if(!ring.said){ring.said=make('span','ringSaid');ring.append(ring.said)}
  if(ring.said.textContent!==said)ring.said.textContent=said;
  if(!show){explainOn(ring,'');ring.setAttribute('aria-label',t('Reading'));return}
- const name=need?need.words:readerMissing(data)&&!data.busy?t('Scans wait for a reader'):p.state==='waiting'&&p.name!==said?t('Files waiting to be read'):p.name;
- ring.setAttribute('aria-label',said&&said!==name?name+', '+said:name);
- const tip=ringWords(data);if(ring.dataset.tip!==tip){explainOn(ring,tip);refreshTip(ring)}
+ ring.setAttribute('aria-label',need?need.words:readerMissing(data)&&!data.busy?t('Scans wait for a reader'):ringName(data,p));
+ const tip=Waiting.tip(data);if(ring.dataset.tip!==tip){explainOn(ring,tip);refreshTip(ring)}
 }

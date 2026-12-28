@@ -2,7 +2,7 @@
 mod arranged;
 mod files;
 mod gathered;
-mod output;
+pub(crate) mod output;
 mod tools;
 
 use jsr_engine::{Result, plant};

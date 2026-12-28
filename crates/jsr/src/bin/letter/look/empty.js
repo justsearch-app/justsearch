@@ -1,8 +1,10 @@
 'use strict';
 // What stands in the place of the results when there are none: what was found out, and the one act that helps.
-function empty(title,details,actions=[],more=null){
+function empty(title,details,actions=[],more=null,rest=null){
  const box=make('section','none');
- box.append(make('h1','',title));if(details)box.append(make('p','',details));
+ box.append(make('h1','',title));
+ // Which files were read only in part (rest) can come a moment later, into its place.
+ if(details||rest!=null){const p=make('p','',details);if(rest!=null)p.append(details?' ':'',make('span','partlyRead',rest));p.hidden=!details&&!rest;box.append(p)}
  if(more)box.append(more);
  if(actions.length){const bar=make('div','bar');bar.append(...actions);box.append(bar)}
  results.replaceChildren(box);
@@ -37,9 +39,18 @@ function newFilesCheck(){
  return check;
 }
 hear('state:page',()=>results.querySelector('.waitingPageCheck')?.sync());
+// What the index this answer comes from has not read yet, or could not.
+function unreadOf(coverage,{files=true,lost=true}={}){
+ if(coverage?.exact!==true)return [];
+ const {waiting=0,recognition:{waiting:pages=0,failed=0}={}}=coverage,gaps=[];
+ if(files&&waiting)gaps.push(many(waiting,'{n} file isn’t read yet','{n} files aren’t read yet'));
+ if(pages)gaps.push(many(pages,'{n} page of scans and photos isn’t read yet','{n} pages of scans and photos aren’t read yet'));
+ if(failed&&lost)gaps.push(many(failed,'{n} page couldn’t be read','{n} pages couldn’t be read'));
+ return gaps;
+}
 function missing(){
  if(Guide.here()&&!list.error){const words=input.value;
-  empty(t('Nothing found'),t('Only the files of this Space are searched here.'),status?.folders.length?[button(t('Search your files'),()=>Guide.leave(words),'primary')]:[]);return}
+  empty(t('Nothing found in “How it works”'),t('Only the example files are searched here.'),status?.folders.length?[button(t('Search your own files'),()=>Guide.leave(words),'primary')]:[]);return}
  const retry=button(t('Try again'),()=>ask(true),'primary');
  const folders=button(t('Settings'),showPanel);
  if(list.error){empty(t('Search couldn’t finish'),list.error,[retry,folders]);return}
@@ -64,14 +75,9 @@ function missing(){
  // While a run goes on or is due, how much is left is said there.
  const unread=list.route!=='names'&&!inside&&!incomplete&&coverage?.exact===true?coverage.waiting||0:0;
  const partial=waiting>0||failed>0||unread>0;
- // Files too long or too large to be read to their end; pictures have none.
- const cut=list.route!=='names'&&!inside&&coverage?.exact===true&&deskClues.applied().kind!=='pictures'?Object.entries(coverage).reduce((n,[k,v])=>k.startsWith('cut ')?n+v:n,0):0;
- const rest=cut?many(cut,'Only part of {n} file was read, the rest is not found.','Only part of {n} files was read, the rest is not found.'):'';
+ const rest=partlyRead(list.data);
  const title=inside?t('Nothing found in the folders still chosen'):partial?t('Nothing found in what was read so far'):incomplete?t('Nothing found yet'):list.route==='names'?t('No file or folder of that name'):t('Nothing found');
- const gaps=[];
- if(unread)gaps.push(many(unread,'{n} file isn’t read yet','{n} files aren’t read yet'));
- if(waiting)gaps.push(many(waiting,'{n} page of scans and photos isn’t read yet','{n} pages of scans and photos aren’t read yet'));
- if(failed)gaps.push(many(failed,'{n} page couldn’t be read','{n} pages couldn’t be read'));
+ const gaps=list.route==='names'?[]:unreadOf(coverage,{files:unread>0});
  // An unchanged question already found no names here. Sending the person
  // to Names would also stop their *next* clue from finding words inside a file.
  const editWords=list.route==='files'&&!inside&&!incomplete&&!partial&&!list.more&&
@@ -93,9 +99,9 @@ function missing(){
  if(narrow){
    const out=button(narrow.out,()=>{if(list.data!==data||list.asking||list.waiting)return;input.focus({preventScroll:true});deskClues.widen()},'primary');
    const looks=list.route==='files'&&deskClues.applied().kind==='pictures'?picturesOnEmpty():null;
-   empty(narrow.title,[narrow.why,partial||incomplete?hint:'',rest].filter(Boolean).join(' '),[...(list.more?[button(t('Show more'),more)]:[]),out,...looks?[looks.get]:[]],looks?.text);return;
+   empty(narrow.title,[narrow.why,partial||incomplete?hint:''].filter(Boolean).join(' '),[...(list.more?[button(t('Show more'),more)]:[]),out,...looks?[looks.get]:[]],looks?.text,rest);return;
  }
- const actions=list.route!=='files'?[button(t('Search inside files too'),()=>setRoute('files'),'primary')]:
+ let waits=null;const actions=list.route!=='files'?[button(t('Search inside files too'),()=>setRoute('files'),'primary')]:
    unquote?[button(t('Search without quotes'),()=>{
       if(list.data!==data||list.dirty||list.asking||list.waiting||clueTrial||input.value.trimStart()!==list.question)return;
       tryAlternateClue({text:unquote,from:input.selectionStart,to:input.selectionEnd});
@@ -103,6 +109,8 @@ function missing(){
    editWords?[]:[button(t('Search names only'),()=>setRoute('names'),'primary')];
  if(waiting>0&&!inside&&list.route==='files')actions.push(waitingPageCheck(data));
  else if(!inside&&!incomplete&&!list.more&&status.work==='on')actions.push(newFilesCheck());
+ // What isn't read yet may hold it: the search asks again by itself then.
+ if(list.route==='files'&&!inside&&unreadOf(coverage,{lost:false}).length&&(coverage.waiting>0||!readerMissing(status))){for(const b of actions)b.classList.remove('primary');waits=Waiting.onPage({files:coverage.waiting>0,pages:waiting>0});actions.unshift(waits.act)}
  if(list.more)actions.unshift(button(t('Show more'),more,'primary'));
  // Only once reading has finished: until then the page says that reading goes on, and the line above how much is left.
  const meaning=list.route==='files'&&!inside&&!incomplete&&!list.more&&!unquote?meaningOnEmpty(data):null;
@@ -112,5 +120,5 @@ function missing(){
  // With nothing left to read or to take off, only the person knows what is missing. A page
  // that can’t be read may stay so for good, and is no reason to keep quiet.
  const known=inside||incomplete||waiting>0;
- empty(title,[hint,rest].filter(Boolean).join(' '),[...actions,...(known||partial?[folders]:[]),...(known?[]:[expectedButton()])],meaning?.text);
+ empty(title,waits?.wished?'':hint,[...actions,...(known||partial?[folders]:[]),...(known?[]:[expectedButton()])],meaning?.text||waits?.line,waits?.wished?null:rest);
 }

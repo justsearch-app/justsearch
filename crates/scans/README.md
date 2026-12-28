@@ -33,8 +33,8 @@ sources a composition made now has and the composition that serves (R2), the pla
 stopped at three time-outs, tried this run), settling one outcome of a drawing or a
 recognition (a record kept, or a count, and `died` at the second death), the coverage and the
 composed record's bytes. The loop (`stage`) draws a planned page, hands its pixels to the
-runner, settles each final outcome, commits a portion after 16 page decisions or at the byte
-budget, and at the end composes and serves. An answer is final only once the next exchange
+runner, settles each final outcome, commits a portion after 16 page decisions, after 30 seconds
+(`SAVE_AFTER`: on a slow computer sixteen pages take a quarter of an hour) or at the byte budget, and at the end composes and serves. An answer is final only once the next exchange
 or the closing confirms it (`Answers`, above the runner's owner, whose interface does not
 change): it is drained before each portion commit, before reuse for the same pixels, and at
 the end of a file. The drawing route and the runner sit behind `Drawer`/`Pages` and
@@ -211,7 +211,48 @@ Returning to an earlier route therefore does not revive its cached answer.
 When the new route exhausts retries, the new record remains a failure.
 Composition and integrity checking use the same predecessor link, within this
 content and only for the same page and same pixels, to retain the earlier text.
-A terminal time-out is a decision here, so other pages of the file can publish.
+While such an earlier text serves, a terminal time-out is a decision, so other pages of the
+file can publish.
+
+### A page's time
+
+In a personal run a page's limit says what a page may cost, not how fast the computer is:
+
+- **Work, not the clock.** The limit is processor time of the reader's process (`Patience` in
+  `crates/runner-transport`), looked at once the same time has passed by the clock. A reader that
+  used none of the processor for that long is given up, and so is one after 15 minutes by the
+  clock. Drawing, and Tesseract with half as much time, are limited by the clock.
+- **More after each time-out.** 60 s, then 240 s, then 900 s (`page_work`), then the page is given
+  up, so no page is begun for ever. After two time-outs in a row in one run the following pages get
+  more at once: the computer is slow, not the page. After a stopped stage as well: a time-out says
+  nothing of whether the reader works.
+- **A run keeps its end.** A person's stop ends a page within two seconds. The end of the stage's
+  share ends one that had the usual time, except the first page of the stage: that one goes on to
+  the end of the run (`Session::turn`). None of this is a try, except for that first page. It had all
+  the time there was, and would otherwise begin anew in every run.
+- **The rest is found at once.** The text is made without a page that ran out of time. Its line in
+  `sources` is `failed not read in time`, which names no record. Once the page is read, the sources
+  differ and the text gets another key, so records stay immutable. A file whose earlier complete
+  text serves (the editions above) keeps that text instead.
+- **Last in line.** Places whose waiting pages all ran out of time come after all others, and such
+  a page inside another file waits until its place does.
+
+Programs up to 0.9.0 kept a page as `died` after three minutes by the clock, on a slow or busy
+computer without any fault of the page, and counted it as `recognition died`. This program words a
+real death differently (`recognition runner died twice`), so such a place is looked at once more. If
+its counts name three time-outs, the file gets an edition of the same reading: what was read is
+taken over under the new maker (`take_over`) and only the pages given up are read again. The same
+goes for a page they could not draw in that time, and for a reading that followed another reader or
+other languages.
+
+They take a text with a page `not read in time` for damaged when they check an index, because it names
+a page without a record of its outcome. That matters only to someone who goes back to them.
+
+**What is damage.** Only what is read from the index. A reader that will not end, a computer
+without memory, or a page drawn differently than before is trouble with that program or page. A
+reader that may still be there after 30 s makes the reader unavailable for the rest of the run, and
+its last page waits as before. A page that comes out different each time it is drawn is given up
+after three tries.
 
 In a personal run the heavy reader closes after at most four answers, earlier
 at a commit or end of file. A page reaching half the pixel ceiling is isolated
@@ -245,6 +286,29 @@ them as they are, without composing them again. A run without a reader leaves th
 one reads the file again, whole. A page that then fails for good has no text (the earlier one
 is not retained). A moved or copied file whose content such a text served waits for its
 reader like a new one.
+
+## Photographed pages
+
+Tesseract reads clean scans well and pages held before a camera badly. `second_look` reads one
+picture file again with the own reader, after Tesseract settled it. On 48 photographed pages
+the page searched for was among the first ten results for 30 with Tesseract, for 44 with this rule
+(26 December 2026).
+
+- `camera` tells a photo from a scan by its edges: a scan's are evenly white. It named all 48
+  photographs and 3 of 12 clean pages; those are read once more for nothing.
+- What the own reader finds is served only if it holds a letter or a digit and the page is not found by
+  fewer words than before: of the words in lines Tesseract read surely (0.8 and more), as many or more
+  may not be missing as the page gains (`loses`). Two of them run together count as missing. Else, and
+  when it or the drawing fails or takes too long, the place stays as it was.
+- The text's maker is the own reader's with `-photo` and a hash of the languages chosen for Tesseract behind its
+  `recognize` step. The route `cheap` serves it as its own while the languages are the same; with
+  other ones Tesseract reads the picture first, as every scan.
+- One attempt row per content, version of the rule and version of the reader says `plain` (no photo),
+  `kept` (nothing better found) or how often it failed. Tesseract's own run writes `plain` when
+  `Options.second` is set, so that no scan is drawn twice. Earlier programs ignore these rows, and read
+  such a photo with Tesseract again.
+- `scan_model::writes` lists the languages the own reader can write. Pages inside PDFs and archives
+  are not looked at again.
 
 ## The default reading
 
@@ -352,6 +416,19 @@ No commit falls between a file's last page decision and its text. Earlier versio
 there, and a kill right after it left recognized pages that the served text lacks, with nothing
 due. The engine visits such a file again (`unserved_pages`) and composes its text from the kept
 records, in the next run that has any scan to read. It alone starts no look at the scans.
+
+## Photos that look like writing
+
+`signs` counts, on a drawn picture shrunk to 1280 points, the small dark marks of like height that
+stand in lines, across or down. It reads nothing and decides only an order: the engine
+(`PhotoOrder`) reads a camera's newest 12 photos first, then looks at the others, 64 at a time, and
+reads at once those that count 200 or more. The rest follows by its count, after every eight the
+newest of those left. Every photo is read in the end, with the same result. On 221 public photographs of pages in
+14 languages nine of ten count 50 or more, on 191 photos without a page one in five. A look costs
+about a tenth of a second of a slow computer where reading a large photo costs four. The count is
+kept by content (`signs_key`), so no photo is looked at twice, and a
+commit before the first look and every ten seconds keeps what a run that is cut off then has done. iPhone photos (HEIC), whose decoding
+takes as long as the reading, and runs with helpers that read ahead keep the order of time.
 
 ## Reading ahead
 
@@ -462,18 +539,22 @@ repeated after a system update. A photo refused by an older decoder is not tried
 
 ## Videos
 
-`film` gets frames of a video from the system's `ffprobe` and `ffmpeg`, sealed off (sys README,
-"Sealed programs"). No decoder is shipped, loaded or fetched. `Drawing` of the kind `video` has
-four pages: the frames at (2n-1)/8 of the length. The video is not copied: the programs see that
+`film` gets frames of a video from the system's own programs: on Linux (`film/sealed.rs`) from
+`ffprobe` and `ffmpeg`, sealed off (sys README, "Sealed programs"), on Windows (`film/parts.rs`) from
+the closed-off helper that plays them ("Playing"). No decoder is shipped, loaded or fetched. `Drawing` of the kind `video` has
+four pages: the frames at (2n-1)/8 of the length, and up to 104 more between them (`share`, `frames`). The video is not copied: the programs see that
 one opened file read-only. It is not compared with its fingerprint either, which would take all
 of its bytes; the caller answers for its size and time.
 
-The program may open the listed containers only and no address or second file; it uses one
+On Linux the program may open the listed containers only and no address or second file; it uses one
 thread, 4 GiB of address space and the page deadline, between 10 and 30 seconds. It turns a frame upright,
 gives it square pixels and at most as many as asked for, and answers with a PPM, which only the
 guarded drawing helper reads. A still picture beside a sound track (a cover) is no video. A length
 nobody knows counts as 8 seconds; where the wanted moment gives nothing the nearest one before it
 is taken. Wide phone colours (HDR) are not converted.
+
+On Windows a frame has at most 1280 x 720 points, and a video whose sound nothing there reads still
+shows its pictures. A drive too slow for an answer is a `Timeout`, not a damaged file.
 
 Without the programs or without the part for a video's coding the answer is `NoReader`, which may
 be another one tomorrow. A damaged file, or one without a picture, is `failed` for good.
@@ -483,12 +564,19 @@ be another one tomorrow. A damaged file, or one without a picture, is `failed` f
 `playing` hands out a video or a recording as it is played: parts of half a second, each with 15
 finished pictures and the sound (48 kHz, two ears, 16 bit). `about` says its length and whether it has
 either, `still` the one picture at a second, `Playing::start` begins at a second, `next` gives the
-next part. The first `ffmpeg` reads the file as above and writes bare points of colour; a second
-one, sealed off too, gets only those through a pipe and makes small JPEG pictures of them; a third
-writes bare samples. So no byte that a file wrote reaches the window, only colours and loudness.
+next part. On Linux one `ffmpeg` reads the file as above and writes bare points of colour, and another
+bare samples. The program that plays makes small JPEG pictures of the points itself, on both systems
+(`jsr_pictures::jpeg_of`), no larger than they are seen (`seen`). So no byte that a file wrote reaches the window, only colours and loudness.
 Two parts are made ahead, then the programs stand still until one is taken; they end when `Playing`
 is dropped. At most 1280 x 720 points, two threads for reading pictures, 4 GiB of address space, 20
-seconds for a part. Linux only, as sealing is.
+seconds for a part.
+
+On Windows the closed-off helper (`jsr helper media`, `jsr_sys::spawn_player`) reads the file with the
+system's own media parts, so nothing is downloaded and what plays is what Windows can play: also
+HEVC of an iPhone where Windows has Microsoft's part for it, as Windows 11 does. It writes bare
+brightness and colours, turned and made smaller there (`playing/picture.rs`), and bare samples, always
+30 pictures a second and with silence for gaps (`playing/steady.rs`). A video of which only the pictures or only the sound
+can be read is refused, for half of it would pass for all.
 
 ## Model runner
 

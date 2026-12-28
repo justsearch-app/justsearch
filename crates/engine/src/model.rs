@@ -143,6 +143,24 @@ pub struct Place {
     pub waiting_since: u64,
 }
 impl Place {
+    /// Whether its text, not only its name, has a word to find.
+    pub(crate) fn worded(&self) -> bool {
+        self.served.as_ref().is_some_and(|s| s.lengths[1] > 0)
+    }
+    /// No run has opened the file as it is now: it is new, changed, or another one came to its name.
+    pub(crate) fn unopened(&self) -> bool {
+        self.served.is_none() && self.attempted_fingerprint.is_empty()
+            || self.outcome == "waiting"
+            || self.outcome.starts_with("unopened ")
+            || self.outcome == crate::decide::FINGERPRINT_TIMEOUT
+    }
+    /// What is served is an earlier version: the file as it is now was not read yet, or can't be.
+    pub(crate) fn serves_earlier(&self) -> Option<&Served> {
+        self.served.as_ref().filter(|s| {
+            (s.size, s.mtime) != (self.size, self.mtime)
+                && (self.unopened() || self.attempted_fingerprint != s.fingerprint)
+        })
+    }
     pub fn encode(&self) -> Vec<u8> {
         let mut e = Encoder::default();
         e.n(self.size);
@@ -289,8 +307,66 @@ pub struct Summary {
     pub held_records: u64,
     pub held_bytes: u64,
     pub meaning: BTreeMap<(String, u32), Coverage>,
+    /// Files whose own text has a word to find; kept in a row of its own ([`WORDED_KEY`]).
+    /// None where that row is missing or an earlier program has written since.
+    pub worded: Option<u64>,
 }
+/// The row beside the summary that counts the files with words in their text. It is no part of
+/// the summary's form: an earlier program passes over it, and an index without it is as sound.
+pub(crate) const WORDED_KEY: &[u8] = b"summary-worded";
 impl Summary {
+    /// The count, then the totals of the summary it belongs to: an earlier program renews
+    /// those alone, and the count is then no longer believed.
+    pub(crate) fn encode_worded(&self) -> Option<Vec<u8>> {
+        let mut e = Encoder::default();
+        for n in [
+            self.worded?,
+            self.places,
+            self.documents,
+            self.lengths[0],
+            self.lengths[1],
+        ] {
+            e.n(n);
+        }
+        Some(e.0)
+    }
+    pub(crate) fn believe_worded(&mut self, row: Option<&[u8]>) {
+        self.worded = row
+            .and_then(|b| Some((b.get(..8)?, b.get(8..)?)))
+            .and_then(|(n, _)| Some(u64::from_le_bytes(n.try_into().ok()?)))
+            .filter(|n| {
+                *n <= self.documents
+                    && (crate::plant("worded-of-an-earlier-program")
+                        || Self {
+                            worded: Some(*n),
+                            ..self.clone()
+                        }
+                        .encode_worded()
+                        .as_deref()
+                            == row)
+            });
+    }
+    /// Files that a search for words can find by what is in them. A file without any text and
+    /// one that could not be read have a record too, and are no such file. Without the counted
+    /// row, what became of each file says it nearly: a file that failed keeps earlier words.
+    pub fn findable(&self) -> u64 {
+        if crate::plant("findable-counts-records") {
+            return self.documents;
+        }
+        self.worded.unwrap_or_else(|| {
+            let wordless = |outcome: &str| {
+                outcome == "no-text"
+                    || outcome == "died"
+                    || outcome == "unknown-record"
+                    || outcome.starts_with("failed ")
+                    || outcome.starts_with("over ")
+            };
+            let without = (self.outcomes.iter())
+                .filter(|(outcome, _)| wordless(outcome))
+                .fold(0u64, |sum, (_, n)| sum.saturating_add(*n));
+            self.documents.saturating_sub(without)
+        })
+    }
     pub fn encode(&self) -> Vec<u8> {
         let mut e = Encoder::default();
         for n in [
@@ -335,6 +411,7 @@ impl Summary {
             held_bytes: d.n()?,
             meaning: BTreeMap::new(),
             outcomes: BTreeMap::new(),
+            worded: None,
         };
         let n = d.n()?;
         if n > d.0.len() as u64 / 16 {
@@ -437,6 +514,13 @@ impl Summary {
                 }
                 self.change_meaning(s, true)?;
             }
+        }
+        if let Some(n) = &mut self.worded {
+            let of = |p: Option<&Place>| u64::from(p.is_some_and(Place::worded));
+            if !crate::plant("worded-keeps-the-lost") {
+                *n = n.saturating_sub(of(old));
+            }
+            *n += of(new);
         }
         self.outcomes.retain(|_, n| *n > 0);
         self.meaning

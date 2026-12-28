@@ -57,6 +57,10 @@ pub trait Cheap {
     ) -> Reading {
         self.read(width, height, gray, dpi)
     }
+    /// The next page may take so many times the usual time.
+    fn allow(&mut self, _times: u32) {}
+    /// Asked while a page takes long: whether it is to end before its time is up.
+    fn stop_when(&mut self, _stop: crate::runner::Stop) {}
     /// The same reader for another thread, with `SHARED` times its usual time. Its calls end
     /// early once `stop` is set. None when pages must be read one at a time.
     fn another(&self, _stop: &Arc<AtomicBool>) -> Option<Box<dyn Cheap + Send>> {
@@ -84,7 +88,9 @@ pub struct Tesseract {
     program: Result<PathBuf, String>,
     maker: Result<String, String>,
     deadline: Duration,
+    times: u32,
     stop: Option<Arc<AtomicBool>>,
+    asked: Option<crate::runner::Stop>,
 }
 /// The program as an absolute path: as given, or found on PATH.
 fn resolve(program: &Path) -> Result<PathBuf, String> {
@@ -118,7 +124,9 @@ impl Tesseract {
             program,
             maker,
             deadline,
+            times: 1,
             stop: None,
+            asked: None,
         }
     }
 }
@@ -165,7 +173,9 @@ pub fn default_reader(deadline: Duration) -> Result<(Tesseract, String), String>
         program: Ok(program),
         maker: Ok(maker),
         deadline,
+        times: 1,
         stop: None,
+        asked: None,
     };
     Ok((reader, language))
 }
@@ -781,6 +791,12 @@ pub(crate) fn run_bounded(
     Ok((out, err, (!over).then_some(status)))
 }
 impl Tesseract {
+    fn ended(&self) -> bool {
+        self.asked.as_ref().is_some_and(|stop| stop())
+    }
+    fn time(&self) -> Duration {
+        self.deadline.saturating_mul(self.times)
+    }
     fn page(
         &self,
         width: u32,
@@ -904,8 +920,8 @@ impl Cheap for Tesseract {
         self.maker.clone()
     }
     fn read(&mut self, width: u32, height: u32, gray: &[u8], dpi: Option<u16>) -> Reading {
-        let stop = |_| self.stop.as_ref().is_some_and(|s| s.load(Relaxed));
-        self.page(width, height, gray, dpi, self.deadline, &stop)
+        let stop = |_| self.stop.as_ref().is_some_and(|s| s.load(Relaxed)) || self.ended();
+        self.page(width, height, gray, dpi, self.time(), &stop)
     }
     fn read_shared(
         &mut self,
@@ -915,8 +931,14 @@ impl Cheap for Tesseract {
         dpi: Option<u16>,
         stopped: &dyn Fn() -> bool,
     ) -> Reading {
-        let stop = |passed| passed >= self.deadline && stopped();
-        self.page(width, height, gray, dpi, shared_time(self.deadline), &stop)
+        let stop = |passed| passed >= self.time() && stopped() || self.ended();
+        self.page(width, height, gray, dpi, shared_time(self.time()), &stop)
+    }
+    fn allow(&mut self, times: u32) {
+        self.times = times.max(1);
+    }
+    fn stop_when(&mut self, stop: crate::runner::Stop) {
+        self.asked = Some(stop);
     }
     fn another(&self, stop: &Arc<AtomicBool>) -> Option<Box<dyn Cheap + Send>> {
         Some(Box::new(Self {
@@ -924,7 +946,9 @@ impl Cheap for Tesseract {
             program: self.program.clone(),
             maker: self.maker.clone(),
             deadline: shared_time(self.deadline),
+            times: 1,
             stop: Some(Arc::clone(stop)),
+            asked: None,
         }))
     }
 }

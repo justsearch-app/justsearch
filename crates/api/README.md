@@ -141,8 +141,8 @@ question's direction, within the request's filters, each content once. `LookSess
 model program for that direction beside the search, remembers the last answers, and closes the
 program after some quiet time. A question of numbers only, or a quoted one, asks for no picture.
 
-Videos the picture model looked at are offered with them, each as alike as the best of its four
-frames; `NamePage::moments` says which frame it is and its second (`frame` and `second` in the
+Videos the picture model looked at are offered with them, each as alike as the best of its
+frames, four or more by its length; `NamePage::moments` says which frame it is and its second (`frame` and `second` in the
 JSON). A question with a word for pictures ("fotos von ...") gets no video, one with "video" no
 picture; "film" and "clip" mean other things too and change nothing. Filters by kind hold as for
 any file (`video`).

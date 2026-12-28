@@ -138,17 +138,24 @@ impl Engine {
         let fields = [name_words(&path), text];
         let lengths = self
             .docs
-            .push(model::identity(key)?, |field, emit| {
-                body_words(field, fields[field], None, emit);
-            })
+            .push(
+                model::identity(key)?,
+                crate::run::field_words(),
+                |field, emit| {
+                    body_words(field, fields[field], None, emit);
+                },
+            )
             .map_err(word_error)?;
         if old.served.is_some() {
-            self.marks
-                .retire(self.writer.reader(), &model::identity(key)?)?;
+            self.marks.retire(&model::identity(key)?);
         }
+        place.outcome = crate::run::indexed_outcome(&place.outcome, lengths);
         decide::whole_version(&mut place, content.to_vec(), record, lengths)?;
         if self.personal_form && !plant("own-stage-without-a-turn") {
             self.set_last_check(key, slice_work::check_time())?;
+        }
+        if own.kind == looks::FILM {
+            self.meet_scenes(key, &place);
         }
         let new = bytes.map(|bytes| bytes.len() as u64);
         self.put(key, Some(old), Some(&place), new, None)

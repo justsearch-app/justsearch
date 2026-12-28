@@ -3,15 +3,19 @@
 The workspace's native bindings are here. `src/memory.rs` is one call for Linux with
 glibc, made once when the window starts: blocks of 8 MB and more go back to the system when
 they are freed. By itself glibc raises that size after the first large file and then keeps
-such blocks for each thread. The rest of this page is about `src/native.rs`. Callers give the absolute
+such blocks for each thread. `src/native.rs` starts the confined processes. Callers give the absolute
 program, reader arguments, a small environment and an already open file or pipe.
 The caller owns the deadline, framing and bounds. Dropping the process closes
 its private job, including on abrupt parent exit. Setup errors return to the
 caller before admitting input. No external program or OCR runner uses this API.
 
-With the feature `page` the same file also watches the processes of the window's own
+With the feature `page`, `src/page.rs` watches the processes of the window's own
 web view: how long the drawing one has worked, its memory, and ending it when a file
 holds it. It asks the web view which processes are its own and touches no other.
+
+With the feature `media`, `src/media.rs` reads the pictures and the sound of a video or recording through the
+system's own media parts (Media Foundation), for the helper that plays one. Only a confined process
+calls it: these parts decode what a stranger wrote.
 
 ## Admission
 
@@ -21,6 +25,12 @@ private job and queries the primary token. The helper also checks its own
 process token before parsing. An ordinary desktop invocation of the internal
 helper protocol relays to a new confined child. An ordinary AppContainer
 is refused.
+
+The helper that plays a file (`Rights::Media`) gets five capabilities of Windows by name, without which its media parts
+do not load or take seconds to begin: `registryRead`, `lpacCom`, `lpacMedia`, `lpacAppExperience`
+and `lpacIdentityServices`. None of them opens a file, a folder or the network: tried on Windows 11
+(27 December 2026) with a file and a folder of the person, a write, an address in the network and
+one on the computer, all refused. It may use 4 GB of memory. Document readers get no capability.
 
 [TokenIsAppContainer](https://learn.microsoft.com/en-us/windows/win32/api/winnt/ne-winnt-token_information_class)
 must be set. To check the LPAC opt-out, the launcher duplicates the primary
@@ -57,7 +67,12 @@ or copying it to a writable profile is outside this launcher.
 Close all JustSearch programs and stop scheduled runs before removal. In Windows
 PowerShell as that user, run the following once. Zero means success. Windows
 recreates the profile on a subsequent reading. This only removes the dedicated
-container, including any contents of its own storage.
+containers, including any contents of their own storage.
+
+What plays a video or recording runs under a second profile of the same kind,
+`JustSearch.Player.1`. Windows lets processes of one profile open each other: so
+a player that a film took over reaches no document that is being read, and no
+reader borrows a player's rights.
 
 ```powershell
 Add-Type -Name ReaderProfile -Namespace JustSearch -MemberDefinition @'
@@ -65,6 +80,7 @@ Add-Type -Name ReaderProfile -Namespace JustSearch -MemberDefinition @'
 public static extern int DeleteAppContainerProfile(string name);
 '@
 [JustSearch.ReaderProfile]::DeleteAppContainerProfile("JustSearch.DocumentReader.1")
+[JustSearch.ReaderProfile]::DeleteAppContainerProfile("JustSearch.Player.1")
 ```
 
 This boundary reduces user rights. The OS still provides system resources

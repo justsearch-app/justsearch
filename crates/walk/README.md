@@ -1,12 +1,12 @@
 # jsr-walk
 
-`Walk::new(root, marker_name, marker_prefix, bounds)` opens a directory and returns an
+`Walk::new(root, marker_name, own, bounds)` opens a directory and returns an
 iterator of `Event`s. File paths are relative component vectors of `OsString`, without
 lossy text conversion; size and the exact `SystemTime` modification time accompany each
 regular file. Entries are compared by `OsStr::as_encoded_bytes()` (raw filesystem bytes
 on Unix, the standard library's lossless encoding on Windows). Depth first traversal
 compares components independently, equivalently joining them with zero bytes. Directory
-notices precede their contents. No link is followed, including a marker that is a link.
+notices precede their contents. No link is followed.
 Special files are ignored. Hard links at different paths are separate places.
 
 Windows takes type, size, modification time and attributes from the directory
@@ -17,10 +17,11 @@ old size and time after a write through another hard link. Personal runs catch
 that change when the file's fingerprint comes due. Linux still asks for metadata
 once per entry.
 
-Only marker prefixes are opened as file contents. A regular marker matching the supplied
-prefix excludes its entire directory and emits `Excluded`, even at the root. An unreadable
-marker makes that directory incomplete rather than risking indexing an index directory.
-A short or different marker does not exclude anything. A root open failure is an error;
+No file's contents are opened. A directory of `own` is excluded entirely and emits `Excluded`,
+even at the root. It is told by what it is (on Unix device and number, elsewhere the resolved
+path), so another mount or name of it counts too. Only directories holding a regular file with
+the marker's name or `justsearch-place` are compared; the file itself says nothing, since
+anyone can make one. A root open failure is an error;
 an empty root yields no events. Subdirectory, metadata, marker and partial listing errors
 are `Incomplete` events with the affected path and original error. The caller must preserve
 previous places below an incomplete path, including an entry whose metadata vanished.
@@ -30,9 +31,7 @@ entries over the entire walk, counting links and special entries too. Zero is al
 A reached bound emits `Bound`, never a claim of completeness. A partial directory's known
 entries are still sorted and yielded; directories subsequently encountered without entry
 budget emit their own bound notice. Depth excludes subdirectories beyond the limit, not
-files at the limit. Marker reads use at most `Bounds::marker_read_bytes` bytes at once (default 4096, a
-guess; zero is invalid); tests set two bytes to exercise chunk boundaries. Storage for
-comparison is no larger than the supplied prefix. There are no time bounds or clocks in this part.
+files at the limit. There are no time bounds or clocks in this part.
 
 One directory is sorted at a time. Storage retains only entries pending at each ancestor
 and the current directory (at most depth times the widest directory), plus path components.

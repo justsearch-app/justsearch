@@ -45,6 +45,10 @@ fn real_directory(path: &Path, kind: PlaceKind) -> io::Result<bool> {
 /// A reader never creates a place. An existing empty place can also be the
 /// result of an interrupted first creation.
 pub fn check(path: &Path, kind: PlaceKind) -> io::Result<()> {
+    crate::met::noted(checked(path, kind))
+}
+
+fn checked(path: &Path, kind: PlaceKind) -> io::Result<()> {
     if !real_directory(path, kind)? || place_marker(path)? == Some(kind) {
         return Ok(());
     }
@@ -144,6 +148,10 @@ enum Access {
 }
 
 fn open_regular(path: &Path, access: Access) -> io::Result<File> {
+    crate::met::noted(open_as(path, access))
+}
+
+fn open_as(path: &Path, access: Access) -> io::Result<File> {
     let invalid = || io::Error::new(io::ErrorKind::InvalidInput, "expected a regular file");
     if !fs::symlink_metadata(path)?.is_file() {
         return Err(invalid());
@@ -188,7 +196,7 @@ pub fn read(path: &Path) -> io::Result<Vec<u8>> {
         }
     };
     let mut bytes = Vec::new();
-    file.read_to_end(&mut bytes)?;
+    crate::met::noted(file.read_to_end(&mut bytes))?;
     Ok(bytes)
 }
 
@@ -463,6 +471,119 @@ pub fn make_private_folders(path: &Path, recursive: bool) -> io::Result<()> {
 /// Publish a completed file only if no entry occupies the destination.
 pub fn publish_new_link(complete: &Path, destination: &Path) -> io::Result<()> {
     fs::hard_link(complete, destination)
+}
+
+/// A file for a folder of the person's own. It is written beside its name and has the name only
+/// once it is whole; one that is given up leaves nothing. Readable as any file they make.
+pub struct Beside {
+    file: File,
+    pending: Option<std::path::PathBuf>,
+}
+
+impl Beside {
+    pub fn begin(folder: &Path) -> io::Result<Self> {
+        let tick = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        let pending = folder.join(format!(".justsearch-{}-{tick}.part", std::process::id()));
+        let file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&pending)?;
+        Ok(Self {
+            file,
+            pending: Some(pending),
+        })
+    }
+
+    pub fn write(&mut self, bytes: &[u8]) -> io::Result<()> {
+        self.file.write_all(bytes)
+    }
+
+    /// What was written so far is on the drive, not only on its way.
+    pub fn settle(&self) -> io::Result<()> {
+        match self.file.sync_data() {
+            // Some drives in the network know no such thing.
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    io::ErrorKind::Unsupported | io::ErrorKind::InvalidInput
+                ) =>
+            {
+                Ok(())
+            }
+            result => result,
+        }
+    }
+
+    /// Its name, never one that is taken, and the time it was last changed. A drive that keeps
+    /// no such time still gets the file.
+    pub fn finish(mut self, name: &Path, changed: Option<SystemTime>) -> io::Result<()> {
+        self.settle()?;
+        if let Some(changed) = changed {
+            let _ = self.file.set_modified(changed);
+        }
+        match fs::symlink_metadata(name) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
+            Ok(_)
+                if cfg!(feature = "planted")
+                    && std::env::var("JSR_PLANT").as_deref() == Ok("beside-over-another") => {}
+            Ok(_) => return Err(io::ErrorKind::AlreadyExists.into()),
+        }
+        if let Some(pending) = &self.pending {
+            rename(pending, name)?;
+        }
+        self.pending = None;
+        Ok(())
+    }
+}
+
+impl Drop for Beside {
+    fn drop(&mut self) {
+        if let Some(pending) = self.pending.take() {
+            let _ = fs::remove_file(pending);
+        }
+    }
+}
+
+#[test]
+fn a_file_written_beside_its_name_has_it_only_when_whole_and_takes_none_from_another()
+-> io::Result<()> {
+    let folder = std::env::temp_dir().join(format!("jsr-beside-{}", std::process::id()));
+    fs::create_dir(&folder)?;
+    let there = || -> io::Result<Vec<_>> {
+        let names = fs::read_dir(&folder)?.map(|entry| Ok(entry?.file_name()));
+        names.collect()
+    };
+    let name = folder.join("Lease.pdf");
+    let day = UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
+    let mut whole = Beside::begin(&folder)?;
+    whole.write(b"all of it")?;
+    assert!(!name.exists());
+    whole.finish(&name, Some(day))?;
+    assert_eq!(fs::read(&name)?, b"all of it");
+    assert_eq!(fs::metadata(&name)?.modified()?, day);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let own = fs::metadata(&name)?.permissions().mode();
+        let any = File::create(folder.join("any"))?.metadata()?;
+        assert_eq!(own, any.permissions().mode(), "as any file they make");
+        fs::remove_file(folder.join("any"))?;
+    }
+    let mut second = Beside::begin(&folder)?;
+    second.write(b"other")?;
+    let taken = second.finish(&name, None).map_err(|e| e.kind());
+    assert_eq!(taken, Err(io::ErrorKind::AlreadyExists));
+    let mut half = Beside::begin(&folder)?;
+    half.write(b"ha")?;
+    assert_eq!(there()?.len(), 2);
+    drop(half);
+    assert_eq!(there()?, ["Lease.pdf"]);
+    assert_eq!(fs::read(&name)?, b"all of it");
+    fs::remove_dir_all(&folder)
 }
 
 #[test]

@@ -2,8 +2,8 @@
 //! its pixels to the runner, settle each final outcome, commit portions, and at the end
 //! compose and serve.
 use crate::{
-    Coverage, Error, Ledger, NOT_SUPPLIED, Opened, Options, Place, Records, Result, Route,
-    StageError, WAITING,
+    Coverage, Ledger, NOT_SUPPLIED, Opened, Options, Place, Records, Result, Route, StageError,
+    WAITING,
     ahead::{self, Ahead, Early},
     cheap::{Cheap, Reading},
     damage,
@@ -13,24 +13,45 @@ use crate::{
     },
     drawing::{self, Page, Pixels, Refused},
     photo, plant,
-    runner::{PageResult, Runner},
-    scan_model,
+    runner::{PageResult, Runner, Stop},
+    scan_model, trouble,
 };
 use jsr_record::{
-    Bounds, Composed, Drawing, Drawn, Recognition, Recognized, Record, cheap_maker, one_reader,
+    Bounds, Composed, Drawing, Drawn, PageSource, Recognition, Recognized, Record, cheap_maker,
+    one_reader,
 };
 use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::Arc,
-    time::Duration,
+    time::{Duration, Instant},
 };
+
+#[path = "photo_pages.rs"]
+pub(crate) mod photo_pages;
 
 /// A guess covering the observed 14.35 s p90 at one thread, with room for model startup.
 const PAGE_MS: u64 = 60_000;
+/// Why a stage stopped where one page after another ran out of time.
+const LATE: &str = "recogniser time bound";
+/// Why a page waits whose reading was ended before its time was up.
+const STOPPED: &str = "recognition stopped early";
 /// The usual time of one page for a reader.
 pub(crate) fn page_time(options: &Options) -> Duration {
     Duration::from_millis(PAGE_MS.min(options.bounds.ms.max(1)))
+}
+
+/// The processor time a page may take after so many time-outs (README, "A page's time"): what one
+/// computer reads in seconds takes another minutes, and only the second try knows.
+pub(crate) fn page_work(options: &Options, timeouts: u64) -> Duration {
+    const MOST: Duration = Duration::from_secs(900);
+    let first = page_time(options);
+    if !options.default || plant("page-time-never-grows") {
+        return first;
+    }
+    first
+        .saturating_mul(4_u32.saturating_pow(timeouts.min(8) as u32))
+        .min(MOST.max(first))
 }
 
 /// What the stage asks of a recognition runner (the runner's owner, `runner::Runner`).
@@ -45,8 +66,18 @@ pub trait Recognizer {
     fn previous_answer_failed(&self) -> bool;
     fn finish(&mut self) -> std::result::Result<bool, String>;
     fn close(&mut self) -> std::result::Result<(), String>;
+    /// The next page may take this much of the processor.
+    fn allow(&mut self, _work: Duration) {}
+    /// Asked while a page takes long: whether it is to end before its time is up.
+    fn stop_when(&mut self, _stop: Stop) {}
 }
 impl Recognizer for Runner {
+    fn allow(&mut self, work: Duration) {
+        Runner::allow(self, work);
+    }
+    fn stop_when(&mut self, stop: Stop) {
+        Runner::stop_when(self, stop);
+    }
     fn prepare(&mut self) -> std::result::Result<Option<PageResult>, String> {
         Runner::prepare(self)
     }
@@ -79,6 +110,8 @@ pub trait Pages {
         Err(crate::usage("attachment drawing unavailable"))
     }
     fn start(&mut self) -> Result<std::result::Result<(), Refused>>;
+    /// How long the helper may take for one page.
+    fn allow(&mut self, _time: Duration) {}
     fn page(&mut self, number: u64) -> Result<Page>;
 }
 /// The drawing helper of the options (`drawing::Drawing`).
@@ -111,19 +144,14 @@ impl Pages for drawing::Drawing {
     fn start(&mut self) -> Result<std::result::Result<(), Refused>> {
         drawing::Drawing::start(self, |_| {})
     }
+    fn allow(&mut self, time: Duration) {
+        drawing::Drawing::allow(self, u64::try_from(time.as_millis()).unwrap_or(u64::MAX));
+    }
     fn page(&mut self, number: u64) -> Result<Page> {
         drawing::Drawing::page(self, number)
     }
 }
 
-/// The owner's own allocation failure is an operation error (exit 1), not damage.
-fn runner_error(e: String) -> Error {
-    if e.starts_with("owner resource:") {
-        Error::Operation(e)
-    } else {
-        damage(e)
-    }
-}
 type Start<R> = Box<dyn FnMut() -> Result<std::result::Result<R, String>>>;
 type Probe = Box<dyn FnOnce() -> std::result::Result<(Box<dyn Cheap>, String), String>>;
 /// The default reading's cheap reader (README, "The default reading"): none for this run, not
@@ -133,6 +161,10 @@ enum Fallback {
     Ask(Probe),
     Asked(std::result::Result<String, String>),
 }
+/// What was read is saved after this time as well. Where a page takes a minute, sixteen of them
+/// would neither be found nor outlive the computer being switched off for a quarter of an hour.
+/// A save starts the reader anew, which costs about half a second of its work.
+const SAVE_AFTER: Duration = Duration::from_secs(30);
 /// One run's recognition: its runner, started on first need, what was tried and counted
 /// since the last portion commit, and the page decisions in this portion.
 pub struct Session<R> {
@@ -146,12 +178,46 @@ pub struct Session<R> {
     attempted: BTreeSet<Vec<u8>>,
     attempts: BTreeMap<Vec<u8>, Vec<u8>>,
     portion: usize,
+    /// When this portion began, after what time it ends, and whether that was found to be over.
+    since: Instant,
+    pub(crate) save_after: Duration,
+    due: bool,
     fallback: Fallback,
     slice: Option<Slice>,
     /// How many pages may be read ahead at once (none: 0), and the helpers once started.
     helpers: usize,
     ahead: Option<Ahead>,
     over: ahead::Over,
+    /// Whether pages that once ran out of time are tried now, and the tries that ran out of it in
+    /// this run. `slow` counts them in a row: from the second on, every page gets longer.
+    late: bool,
+    out_of_time: BTreeSet<Vec<u8>>,
+    slow: u64,
+    stop: Option<Stop>,
+    turn: Option<Turn>,
+}
+
+/// The time this reading has: whether its share is over, and whether the whole run is.
+struct Turn {
+    share: Stop,
+    whole: Stop,
+    /// A page was given to the reader in it.
+    began: bool,
+}
+/// What may end the page under way before its time is up.
+pub(crate) struct Cut {
+    pub(crate) stop: Stop,
+    person: Option<Stop>,
+    first: bool,
+}
+impl Cut {
+    /// Whether a page that ended before its time was up had a full try all the same: the first
+    /// one had all the time there was. Without this, one that needs more would begin for ever.
+    pub(crate) fn full_try(&self) -> bool {
+        self.first
+            && !self.person.as_ref().is_some_and(|stop| stop())
+            && !plant("a-page-begins-for-ever")
+    }
 }
 
 struct Slice {
@@ -206,7 +272,7 @@ impl Session<Runner> {
                 page_time(&options),
                 usize::try_from(options.bounds.pixels).map_err(|e| damage(e.to_string()))?,
             )
-            .map_err(runner_error)?))
+            .map_err(trouble)?))
         }));
         if default && !defer_cheap {
             session.fallback = Fallback::Ask(Box::new(move || {
@@ -241,11 +307,63 @@ impl<R: Recognizer> Session<R> {
             attempted: BTreeSet::new(),
             attempts: BTreeMap::new(),
             portion: 0,
+            since: Instant::now(),
+            save_after: SAVE_AFTER,
+            due: false,
             fallback: Fallback::Off,
             slice: None,
             helpers: 0,
             ahead: None,
             over: Arc::new(|| true),
+            late: true,
+            out_of_time: BTreeSet::new(),
+            slow: 0,
+            stop: None,
+            turn: None,
+        }
+    }
+    /// Whether the pages that once ran out of time are tried in the next file. They may take many
+    /// times as long, so they come after everything that was never tried.
+    pub fn late(&mut self, late: bool) {
+        self.late = late;
+    }
+    /// Whether the person wants the work to end, also asked while one page takes long.
+    pub fn stop_when(&mut self, stop: impl Fn() -> bool + Send + Sync + 'static) {
+        self.stop = Some(Arc::new(stop));
+    }
+    /// The time there is for these pages: whether their share of the run is over, and whether
+    /// the run is. A page under way ends with its share once it had the usual time; the first
+    /// one ends only with the run, so that a page that takes long gets through at all.
+    pub fn turn(
+        &mut self,
+        share: impl Fn() -> bool + Send + Sync + 'static,
+        whole: impl Fn() -> bool + Send + Sync + 'static,
+    ) {
+        self.turn = Some(Turn {
+            share: Arc::new(share),
+            whole: Arc::new(whole),
+            began: false,
+        });
+    }
+    /// A page goes to a reader that usually takes no longer than `usual`.
+    pub(crate) fn cut(&mut self, usual: Duration) -> Cut {
+        let person = self.stop.clone();
+        let mut first = false;
+        let over = self.turn.as_mut().map(|turn| {
+            first = !std::mem::replace(&mut turn.began, true);
+            Arc::clone(if first { &turn.whole } else { &turn.share })
+        });
+        let (asked, began) = (person.clone(), Instant::now());
+        let stop: Stop = Arc::new(move || {
+            asked.as_ref().is_some_and(|stop| stop())
+                || began.elapsed() >= usual
+                    && over.as_ref().is_some_and(|over| over())
+                    && !plant("a-long-page-outlasts-its-run")
+        });
+        Cut {
+            stop,
+            person,
+            first,
         }
     }
     pub fn limit(&mut self, interrupted: impl Fn() -> bool + 'static, probing: bool) {
@@ -392,14 +510,28 @@ impl<R: Recognizer> Session<R> {
         }
         self.runner
             .as_mut()
-            .ok_or_else(|| damage("runner absent"))?
+            .ok_or_else(|| trouble("runner absent"))?
             .prepare()
-            .map_err(runner_error)
+            .map_err(trouble)
+    }
+    fn time_to_save(&mut self) {
+        self.due |= self.since.elapsed() >= self.save_after && !plant("scans-saved-by-count-only");
+    }
+    /// A commit began the next portion.
+    fn saved(&mut self) {
+        self.portion = 0;
+        self.attempts.clear();
+        self.since = Instant::now();
+        self.due = false;
     }
     /// End the run's runner.
     pub fn close(&mut self) -> Result<()> {
         if let Some(runner) = self.runner.as_mut() {
-            runner.close().map_err(damage)?;
+            // All that was read is confirmed and kept by now, and the runner starts no other one
+            // beside a program that may still be there.
+            if let Err(reason) = runner.close() {
+                self.unavailable = Some(reason);
+            }
         }
         Ok(())
     }
@@ -438,9 +570,9 @@ impl<T> Answers<T> {
             Some(result) => result,
             None => runner
                 .as_mut()
-                .ok_or_else(|| damage("runner missing"))?
+                .ok_or_else(|| trouble("runner missing"))?
                 .recognize(pixels.width, pixels.height, &pixels.gray)
-                .map_err(runner_error)?,
+                .map_err(trouble)?,
         };
         let previous_failed = runner.as_ref().is_some_and(R::previous_answer_failed);
         let earlier = self.pending.take().map(|t| (t, !previous_failed));
@@ -461,13 +593,19 @@ impl<T> Answers<T> {
     pub(crate) fn drain<R: Recognizer>(
         &mut self,
         runner: &mut Option<R>,
-    ) -> Result<Option<(T, bool)>> {
+    ) -> Result<Option<(T, Option<bool>)>> {
         self.in_process = 0;
         let Some(tag) = self.pending.take() else {
             return Ok(None);
         };
-        let runner = runner.as_mut().ok_or_else(|| damage("runner missing"))?;
-        Ok(Some((tag, runner.finish().map_err(damage)?)))
+        let runner = runner.as_mut().ok_or_else(|| trouble("runner missing"))?;
+        // Whether the answer stands is not known where the program would not end.
+        let stands = runner.finish();
+        Ok(Some(if plant("slow-end-is-a-death") {
+            (tag, Some(stands.unwrap_or(false)))
+        } else {
+            (tag, stands.ok())
+        }))
     }
 }
 /// What settling left: the counts written, and the record kept.
@@ -668,8 +806,7 @@ where
             .map_err(StageError::Ledger)?;
         // This run may serve a text of its own next, and a commit takes one a place.
         ledger.commit().map_err(StageError::Ledger)?;
-        session.portion = 0;
-        session.attempts.clear();
+        session.saved();
         let place = Place {
             served: Some(&key),
             ..*place
@@ -725,17 +862,24 @@ where
             .and_then(|b| decide::Preferred::decode(&b, &request.drawing))
     };
     // A composition of this request that holds now.
-    let existing =
-        decide::sources(&catalog, place.reader, &pages, &request, &bounds).and_then(|sources| {
-            decide::existing(
-                &catalog,
-                &request,
-                reader_maker,
-                &sources,
-                options.bounds.chars as u64,
-                place.served,
-            )
-        });
+    let existing = decide::sources(
+        &catalog,
+        place.reader,
+        &pages,
+        &request,
+        &bounds,
+        &BTreeSet::new(),
+    )
+    .and_then(|sources| {
+        decide::existing(
+            &catalog,
+            &request,
+            reader_maker,
+            &sources,
+            options.bounds.chars as u64,
+            place.served,
+        )
+    });
     // A default reading's composition covers only the pages it read: a run given no recognition
     // option (a move, a copy, another locale) takes it as it is, reading nothing.
     // Any recognition option reuses as before the default.
@@ -746,18 +890,24 @@ where
             let found = if bare.is_empty() || rest.is_empty() {
                 None
             } else {
-                decide::sources(&catalog, place.reader, &bare, &request, &bounds).and_then(
-                    |sources| {
-                        decide::existing(
-                            &catalog,
-                            &request,
-                            reader_maker,
-                            &sources,
-                            options.bounds.chars as u64,
-                            place.served,
-                        )
-                    },
+                decide::sources(
+                    &catalog,
+                    place.reader,
+                    &bare,
+                    &request,
+                    &bounds,
+                    &BTreeSet::new(),
                 )
+                .and_then(|sources| {
+                    decide::existing(
+                        &catalog,
+                        &request,
+                        reader_maker,
+                        &sources,
+                        options.bounds.chars as u64,
+                        place.served,
+                    )
+                })
             };
             if found.is_some() {
                 split = Some((bare, rest));
@@ -825,6 +975,12 @@ where
             .or_else(|| file.served.keys().next());
         if let Some(current) = previous.filter(|m| options.route.serves(m, language)) {
             model.clone_from(current);
+            if file.given_up_by_time(current, reader_maker, place.coverage)? {
+                // Records are never replaced, so the pages read again need another maker: an
+                // edition of the same reading, which takes over what was read (`take_over`).
+                let lineage = Sha256::digest(current.as_bytes());
+                model = edition(&model, &format!("-r{lineage:x}"));
+            }
         } else if let Some(earlier) = file.served.keys().next()
             && !plant("reader-reuses-earlier-route")
         {
@@ -839,19 +995,14 @@ where
             } else {
                 earlier.as_bytes()
             };
-            let mut edition = format!("-r{:x}", Sha256::digest(lineage));
+            let mut follows = format!("-r{:x}", Sha256::digest(lineage));
             if let Some(partial) = previous.filter(|m| !file.served.contains_key(*m)) {
-                edition.push_str(&format!("-p{:x}", Sha256::digest(partial.as_bytes())));
+                follows.push_str(&format!("-p{:x}", Sha256::digest(partial.as_bytes())));
             }
-            model = model
-                .replacen(";program=", &format!("{edition};program="), 1)
-                .replacen(
-                    &format!(";recognize={};", scan_model::RECOGNIZE),
-                    &format!(";recognize={}{edition};", scan_model::RECOGNIZE),
-                    1,
-                );
+            model = edition(&model, &follows);
         }
         file.request = decide::with_drawing(file.request.drawing, reader_maker, options, model);
+        file.take_over()?;
         return file.draw_and_recognize(&reader, place.reader, drawer, place.kind);
     }
     // The place serves a composition of this content now.
@@ -909,6 +1060,23 @@ where
         return file.compose_and_serve(&reader, place.reader, &coverage);
     }
     file.draw_and_recognize(&reader, place.reader, drawer, place.kind)
+}
+
+/// The maker of this reading made after an earlier one, which `follows` names.
+pub(crate) fn edition(model: &str, follows: &str) -> String {
+    // It follows the version of the steps, also of a reading that is an edition itself.
+    model
+        .split(';')
+        .map(|field| {
+            let steps = ["tesseract ", "recognize="];
+            if steps.iter().any(|steps| field.starts_with(steps)) {
+                format!("{field}{follows}")
+            } else {
+                field.to_owned()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(";")
 }
 
 /// One file under way.
@@ -979,8 +1147,19 @@ impl<L: Ledger, R: Recognizer> File<'_, L, R> {
         let failure = match outcome {
             Outcome::Kept(_) => None,
             Outcome::Died => Some("recogniser died"),
-            Outcome::Timeout => Some("recogniser time bound"),
+            Outcome::Timeout => Some(LATE),
         };
+        if matches!(outcome, Outcome::Timeout) {
+            self.session.out_of_time.insert(attempt.to_vec());
+        }
+        if reading {
+            self.session.slow = match outcome {
+                Outcome::Timeout => self.session.slow + 1,
+                Outcome::Kept(_) if self.session.slow < 2 => 0,
+                // On a computer this slow the next page needs the longer time as well.
+                _ => self.session.slow,
+            };
+        }
         let old = match outcome {
             Outcome::Kept(_) => Attempts::default(),
             _ => self.attempts(attempt)?,
@@ -989,7 +1168,8 @@ impl<L: Ledger, R: Recognizer> File<'_, L, R> {
             && self.options.default
             && self.options.explicit()
             && matches!(outcome, Outcome::Timeout)
-            && old.timeouts == 2;
+            && old.timeouts == 2
+            && self.keeps_earlier();
         let settled = if terminal {
             // A terminal time-out must be a decision too: otherwise one
             // page with spent attempts can pin every other page forever.
@@ -1019,7 +1199,10 @@ impl<L: Ledger, R: Recognizer> File<'_, L, R> {
                     }
                     slice.last_failure = reason.to_owned();
                 }
-                if slice.probing
+                // After a stop, the first answer decides whether the reader works. That a page
+                // took too long says nothing of it: the next one gets more.
+                let late = reason == LATE && !plant("a-late-page-ends-the-retry");
+                if slice.probing && !late
                     || (result.attempts.len() == 19 && !plant("run-never-stops-broken-recognition"))
                 {
                     result.attempts.clear();
@@ -1145,7 +1328,10 @@ impl<L: Ledger, R: Recognizer> File<'_, L, R> {
         answers: &mut Answers<Pending>,
     ) -> std::result::Result<Option<String>, StageError<L::Error>> {
         match answers.drain(&mut self.session.runner)? {
-            Some((answer, stands)) => self.settle_answer(answer, stands),
+            Some((answer, Some(stands))) => self.settle_answer(answer, stands),
+            // The page waits as before, and so does all that is left: no second program starts
+            // beside one that may still be there.
+            Some((_, None)) => Ok(Some("the reader did not end".into())),
             None => Ok(None),
         }
     }
@@ -1159,6 +1345,16 @@ impl<L: Ledger, R: Recognizer> File<'_, L, R> {
         };
         let coverage = {
             let (copy, ledger) = (&self.session.attempts, &*self.ledger);
+            // A run counts a page's try only at its end, and says so of that page alone before.
+            let late = &self.session.out_of_time;
+            let mut tries = |key: &[u8]| {
+                counted(copy, ledger, key).map(|mut tries: Attempts| {
+                    if tries.timeouts == 0 && late.contains(key) {
+                        tries.timeouts = 1;
+                    }
+                    tries
+                })
+            };
             let mut coverage = decide::coverage(
                 self.served,
                 &self.fp,
@@ -1167,7 +1363,7 @@ impl<L: Ledger, R: Recognizer> File<'_, L, R> {
                 request,
                 &self.bounds,
                 unavailable,
-                &mut |key| counted(copy, ledger, key),
+                &mut tries,
             )?;
             // The default reading's other pages wait as without it, counted under its request
             // as a later run without options counts them.
@@ -1257,12 +1453,14 @@ impl<L: Ledger, R: Recognizer> File<'_, L, R> {
         reader_key: &[u8],
         coverage: &Coverage,
     ) -> std::result::Result<(), StageError<L::Error>> {
+        let late = self.late_pages()?;
         let sources = decide::sources(
             &self.catalog,
             reader_key,
             &self.pages,
             &self.request,
             &self.bounds,
+            &late,
         );
         let Some(sources) = sources else {
             return Ok(());
@@ -1286,8 +1484,136 @@ impl<L: Ledger, R: Recognizer> File<'_, L, R> {
                 },
             )?
         };
+        // A composition the store cannot hold: the reader's own text keeps serving.
+        if bytes.len() >= self.options.max_item_bytes && !plant("large-composition-ends-run") {
+            return Ok(());
+        }
         let entry = self.keep(bytes.clone())?;
         self.serve(&entry.key, &bytes, coverage)
+    }
+    /// An earlier program gave a page up here because its computer was slow: three time-outs, each
+    /// after a minute by the clock, were kept like a death of the reader.
+    fn given_up_by_time(
+        &self,
+        model: &str,
+        reader_maker: &str,
+        before: &Coverage,
+    ) -> std::result::Result<bool, StageError<L::Error>> {
+        // Once only: such an edition is what this made.
+        let made = decide::same_reader_before(model).is_some() || model.contains("-photo");
+        if made
+            || plant("given-up-pages-stay-given-up")
+            || decide::predecessor(model).is_some() && plant("given-up-in-a-second-reading")
+        {
+            return Ok(false);
+        }
+        let drawing = self.request.drawing.clone();
+        let request = decide::with_drawing(drawing, reader_maker, self.options, model.into());
+        for r in self.catalog.iter().filter_map(Entry::recognized) {
+            if r.outcome == Recognition::Died && r.maker == model {
+                let key = attempt_key(&self.fp, b"recognize", &r.pixels, model, &request.reset);
+                let tries = self.attempts(&key)?;
+                if tries.timeouts >= 3 && tries.deaths < 2 {
+                    return Ok(true);
+                }
+            }
+        }
+        // Or it could not draw one in that time, which hid the whole file.
+        let undrawn = decide::given_up_before(before.reasons.keys())
+            && !before.reasons.contains_key(decide::UNDRAWN_NOW);
+        for page in self.pages.iter().filter(|_| undrawn) {
+            let key = attempt_key(
+                &self.fp,
+                b"draw",
+                page.as_bytes(),
+                &request.drawing,
+                &request.reset,
+            );
+            if self.attempts(&key)?.timeouts >= 3 && !plant("undrawn-pages-stay-given-up") {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+    /// Under an edition of the same reader's reading, what that reading read is taken over: only
+    /// the pages it gave up are read again.
+    fn take_over(&mut self) -> std::result::Result<(), StageError<L::Error>> {
+        let Some(earlier) = decide::same_reader_before(&self.request.model) else {
+            return Ok(());
+        };
+        if plant("an-edition-reads-everything-again") {
+            return Ok(());
+        }
+        let known: Vec<_> = self
+            .catalog
+            .iter()
+            .filter(|e| {
+                e.recognized().is_some_and(|r| {
+                    r.maker == earlier
+                        && r.outcome != Recognition::Died
+                        && recognition(&self.catalog, &r.pixels, &self.request.model).is_none()
+                })
+            })
+            .map(|e| e.key.clone())
+            .collect();
+        for key in known {
+            let bytes = stored(self.ledger, &key, "scan record missing")?;
+            let r = Record::read(&bytes, bytes.len(), Some(&key))?;
+            let taken = jsr_record::encode(
+                &jsr_record::Key {
+                    fingerprint: self.fp,
+                    kind: r.kind,
+                    form: r.form,
+                    given: r.given,
+                    maker: self.request.model.as_bytes(),
+                    bounds: r.bounds,
+                },
+                &r.parts,
+            )?;
+            self.keep(taken)?;
+        }
+        Ok(())
+    }
+    /// The file has an earlier complete text by another reading: it keeps serving, also page by
+    /// page, until this reading is through (README, "Personal reading").
+    fn keeps_earlier(&self) -> bool {
+        decide::predecessor(&self.request.model).is_some()
+            && (!self.served.is_empty() || plant("hidden-file-waits-for-all-its-pages"))
+    }
+    /// The pages a personal run could not read in their time. The text is made without them, so the
+    /// other pages are found today and not only when the slowest one is through.
+    fn late_pages(&self) -> std::result::Result<BTreeSet<String>, StageError<L::Error>> {
+        let mut late = BTreeSet::new();
+        if !self.options.default
+            || !self.options.explicit()
+            || self.keeps_earlier()
+            || plant("a-late-page-hides-its-file")
+        {
+            return Ok(late);
+        }
+        let Request {
+            drawing,
+            model,
+            reset,
+        } = &self.request;
+        for page in &self.pages {
+            let drawn = decide::drawn_choice(&self.catalog, page, drawing, model, &self.bounds);
+            let draw = attempt_key(&self.fp, b"draw", page.as_bytes(), drawing, reset);
+            let mut keys = vec![draw];
+            match drawn.map(|d| drawn_pixels(&d.drawing)) {
+                None => {}
+                Some(Some(pixels)) if recognition(&self.catalog, pixels, model).is_none() => {
+                    keys.push(attempt_key(&self.fp, b"recognize", pixels, model, reset));
+                }
+                Some(_) => continue,
+            }
+            for key in keys {
+                if self.session.out_of_time.contains(&key) || self.attempts(&key)?.timeouts > 0 {
+                    late.insert(page.clone());
+                }
+            }
+        }
+        Ok(late)
     }
     /// Whether every page is decided, so the text comes next. No commit may come between: after
     /// a kill the file would count as recognized without its text, and nothing would be due.
@@ -1300,8 +1626,8 @@ impl<L: Ledger, R: Recognizer> File<'_, L, R> {
         }
         coverage.waiting <= self.rest.len() as u64
     }
-    /// A portion ends after `PORTION` page decisions or at the commit's byte budget, and never
-    /// between a file's last decision and its text.
+    /// A portion ends after `PORTION` page decisions, at the commit's byte budget or after
+    /// `SAVE_AFTER`, and never between a file's last decision and its text.
     fn flush(&mut self, coverage: &Coverage) -> std::result::Result<(), StageError<L::Error>> {
         let portion = if plant("scan-portion-of-seventeen") {
             PORTION + 1
@@ -1314,10 +1640,9 @@ impl<L: Ledger, R: Recognizer> File<'_, L, R> {
         self.end_portion(portion)
     }
     fn end_portion(&mut self, portion: usize) -> std::result::Result<(), StageError<L::Error>> {
-        if self.session.portion >= portion || self.ledger.full() {
+        if self.session.portion >= portion || self.session.due || self.ledger.full() {
             self.ledger.commit().map_err(StageError::Ledger)?;
-            self.session.portion = 0;
-            self.session.attempts.clear();
+            self.session.saved();
         }
         Ok(())
     }
@@ -1333,10 +1658,16 @@ impl<L: Ledger, R: Recognizer> File<'_, L, R> {
         reason: &mut String,
     ) -> std::result::Result<bool, StageError<L::Error>> {
         let fp = self.fp;
+        let tries = self.attempts(draw_attempt)?.timeouts;
+        let more = (tries > 0 && !plant("first-page-drawn-in-the-usual-time"))
+            .then(|| page_work(self.options, tries));
         let opened = self.ledger.open(|file| {
             let mut pages = drawer.open(file, fp, kind)?;
             if let (Some(pages), Some(hash)) = (&mut pages, self.attachments) {
                 pages.expect_attachments(hash)?;
+            }
+            if let (Some(pages), Some(time)) = (&mut pages, more) {
+                pages.allow(time);
             }
             Ok(pages)
         })?;
@@ -1393,9 +1724,6 @@ impl<L: Ledger, R: Recognizer> File<'_, L, R> {
                     .map_err(|_| damage("page number exceeds drawing interface"))?;
                 active.page(self.page)?
             }
-            Err(Refused::Changed) => {
-                return Err(damage("drawing snapshot changed").into());
-            }
             Err(failed) => {
                 let timeout = failed == Refused::Timeout;
                 self.drawing_failed(number, draw_attempt, timeout)?;
@@ -1409,12 +1737,18 @@ impl<L: Ledger, R: Recognizer> File<'_, L, R> {
                 if let Some(kept) = &draw
                     && drawn_pixels(&kept.drawing) != Some(&hash)
                 {
-                    let fitted = matches!(kept.drawing, Drawing::Full { dpi: Some(_), .. });
-                    if !fitted || kept.bounds == self.bounds {
+                    if plant("changed-pixels-are-damage") {
                         return Err(damage("drawing maker changed pixels").into());
                     }
-                    // A fitted drawing only promises the same pixels under
-                    // the same bounds. Keep this fresh decision separately.
+                    if kept.bounds == self.bounds {
+                        // The kept drawing stays as it is: records are never replaced. The page
+                        // cannot be read from these pixels, which is this page's trouble alone.
+                        self.drawing_failed(number, draw_attempt, true)?;
+                        *reason = "drawing time-out".into();
+                        return Ok(None);
+                    }
+                    // Under other bounds a page can be drawn at another resolution. Keep this
+                    // fresh decision separately.
                     draw = None;
                 }
                 if draw.is_none() {
@@ -1467,8 +1801,13 @@ impl<L: Ledger, R: Recognizer> File<'_, L, R> {
         maker: &str,
     ) -> std::result::Result<(), StageError<L::Error>> {
         let attempt = attempt_key(&self.fp, b"recognize", &hash, maker, &self.request.reset);
-        if self.attempts(&attempt)?.spent() || !self.session.attempted.insert(attempt.clone()) {
+        let tries = self.attempts(&attempt)?;
+        if tries.spent() || !self.session.attempted.insert(attempt.clone()) {
             return Ok(());
+        }
+        let work = page_work(self.options, tries.timeouts.max(self.session.slow / 2));
+        if let Some(runner) = self.session.runner.as_mut() {
+            runner.allow(work);
         }
         // A whole PDF shares a session. Bound native allocator growth
         // independently of the commit budget, isolating large pages on
@@ -1477,6 +1816,10 @@ impl<L: Ledger, R: Recognizer> File<'_, L, R> {
         let large = personal && pixels.gray.len() as u64 >= self.options.bounds.pixels / 2;
         if large && let Some(failure) = self.drain(answers)? {
             *reason = failure;
+        }
+        let cut = self.session.cut(page_time(self.options));
+        if let Some(runner) = self.session.runner.as_mut() {
+            runner.stop_when(Arc::clone(&cut.stop));
         }
         let exchange = answers.exchange(&mut self.session.runner, prepared, pixels)?;
         answers.in_process += 1;
@@ -1514,9 +1857,7 @@ impl<L: Ledger, R: Recognizer> File<'_, L, R> {
                         None
                     }
                     Ok(_) | Err(_) => {
-                        if let Some(r) = self.session.runner.as_mut() {
-                            r.close().map_err(damage)?;
-                        }
+                        self.session.close()?;
                         Some(Outcome::Died)
                     }
                 }
@@ -1525,6 +1866,11 @@ impl<L: Ledger, R: Recognizer> File<'_, L, R> {
                 self.session.unavailable(&unavailable);
                 self.session.unavailable = Some(unavailable.clone());
                 *reason = unavailable;
+                None
+            }
+            Some(PageResult::Stopped) if cut.full_try() => Some(Outcome::Timeout),
+            Some(PageResult::Stopped) => {
+                *reason = STOPPED.into();
                 None
             }
             Some(PageResult::Died) => Some(Outcome::Died),
@@ -1616,10 +1962,15 @@ impl<L: Ledger, R: Recognizer> File<'_, L, R> {
         if a.timeouts >= 3 || !self.session.attempted.insert(attempt.clone()) {
             return Ok(());
         }
+        let work = page_work(self.options, a.timeouts.max(self.session.slow / 2));
+        let times = work.as_millis() / page_time(self.options).as_millis().max(1);
+        let cut = self.session.cut(page_time(self.options));
         let Some(cheap) = self.session.cheap.as_mut() else {
             *reason = "no cheap reader".into();
             return Ok(());
         };
+        cheap.allow(u32::try_from(times).unwrap_or(u32::MAX));
+        cheap.stop_when(Arc::clone(&cut.stop));
         let fp = self.fp;
         let died = |notes: &str| {
             Recognized {
@@ -1636,7 +1987,8 @@ impl<L: Ledger, R: Recognizer> File<'_, L, R> {
             a.take(&fp, self.page, &hash, dpi, &stopped)
         });
         let (width, height, gray) = (pixels.width, pixels.height, &pixels.gray);
-        let reading = match early {
+        let ours = matches!(early, Early::Nothing);
+        let mut reading = match early {
             Early::Read(reading) => reading,
             // Not tried, so not counted: the page waits for the next run.
             Early::Stopped => return Ok(()),
@@ -1646,6 +1998,14 @@ impl<L: Ledger, R: Recognizer> File<'_, L, R> {
             // A page a helper failed on had more than the usual time already.
             _ => cheap.read(width, height, gray, dpi),
         };
+        // Also a text that a stop cut short between two looks at the page is none.
+        if ours && (cut.stop)() && !plant("a-stopped-page-is-a-try") {
+            if !cut.full_try() {
+                *reason = STOPPED.into();
+                return Ok(());
+            }
+            reading = Reading::Timeout;
+        }
         let outcome = match reading {
             Reading::Read(lines) => match recognized_bytes(fp, &hash, maker, &lines) {
                 Ok(bytes)
@@ -1665,15 +2025,13 @@ impl<L: Ledger, R: Recognizer> File<'_, L, R> {
                 return Ok(());
             }
         };
-        let timed_out = matches!(outcome, Outcome::Timeout);
         let (counts, kept) = self.settle(&attempt, outcome, || Ok(died("died twice")?))?;
-        if counts.is_none() && timed_out && self.options.default {
-            *reason = "cheap recognition time-out".into();
-        }
         if let Some(a) = counts {
             *reason = format!("cheap {}", a.reason());
-            // The third time-out is lasting: kept as the reading's death, with its cause.
-            if a.timeouts >= 3 && kept.is_none() {
+            // The third time-out is lasting: kept as the reading's death, with its cause. A
+            // personal text names such a page by itself (`late_pages`).
+            let named = self.options.default && self.options.explicit() && !self.keeps_earlier();
+            if a.timeouts >= 3 && kept.is_none() && !named {
                 self.keep(died("time-out limit: three time-outs")?)?;
             }
         }
@@ -1695,15 +2053,13 @@ impl<L: Ledger, R: Recognizer> File<'_, L, R> {
             outcome: Recognition::Died,
         }
         .encode(self.fp, "", &[])?;
-        let timed_out = matches!(failure, Outcome::Timeout);
         let (a, _) = self.settle(attempt, failure, || Ok(died))?;
-        // A slice defers durable attempt counts until the streak is
-        // known. That must not hide a timeout in this run's report.
-        if a.is_none() && timed_out && self.options.default {
-            *reason = "recognition time-out".into();
-        }
+        // A slice counts it only at its end, and until then `cover` says it of this page alone:
+        // the others were not tried, and are not to wait behind every other file for it.
         if let Some(a) = a {
             *reason = a.reason().into();
+        } else if plant("one-late-page-holds-back-its-file") {
+            *reason = "recognition time-out".into();
         }
         Ok(())
     }
@@ -1743,6 +2099,7 @@ impl<L: Ledger, R: Recognizer> File<'_, L, R> {
                     &self.request,
                     &self.bounds,
                     &self.session.attempted,
+                    self.session.late || plant("late-pages-come-first"),
                     &mut |key| counted(copy, ledger, key),
                 )?
             };
@@ -1798,6 +2155,10 @@ impl<L: Ledger, R: Recognizer> File<'_, L, R> {
             }
             let pixels = match drawing_session.as_mut() {
                 Some(active) => {
+                    let tries = self.attempts(&draw_attempt)?.timeouts;
+                    if tries > 0 {
+                        active.allow(page_work(self.options, tries));
+                    }
                     self.draw_page(active, number, draw, &draw_attempt, renders, &mut reason)?
                 }
                 None => None,
@@ -1839,6 +2200,17 @@ impl<L: Ledger, R: Recognizer> File<'_, L, R> {
             }
             // Pixels recognised in an earlier run (a page drawn again) go to no runner.
             if let Some((hash, pixels)) = pixels {
+                // Said while the pixels are here: the second look needn't draw a scan again.
+                if self.options.second
+                    && kind == "picture"
+                    && pages.len() == 1
+                    && !photo_pages::camera(&pixels)
+                {
+                    let key = photo_pages::photo_key(&self.fp);
+                    self.ledger
+                        .count(&key, photo_pages::PLAIN)
+                        .map_err(StageError::Ledger)?;
+                }
                 if plant("scan-recognised-pixels-sent-again") {
                     let model = self.request.model.clone();
                     self.exchange_page(&mut answers, prepared, hash, &pixels, &mut reason, &model)?;
@@ -1849,7 +2221,10 @@ impl<L: Ledger, R: Recognizer> File<'_, L, R> {
             }
             // No provisional answer crosses a portion commit. The next portion
             // starts a fresh runner; all exchanges within it share the loaded model.
+            // Whether it is time is asked here alone: once it is, the answers are drained too.
+            self.session.time_to_save();
             if (pages.last() == Some(number)
+                || self.session.due
                 || self.session.portion + 1 >= PORTION && !plant("scan-portion-not-drained")
                 || self.ledger.full())
                 && let Some(failure) = self.drain(&mut answers)?
@@ -1880,6 +2255,7 @@ impl<L: Ledger, R: Recognizer> File<'_, L, R> {
         } else {
             self.compose_and_serve(reader, reader_key, &coverage)?;
         }
+        self.session.time_to_save();
         self.end_portion(PORTION)
     }
 }
@@ -1940,6 +2316,10 @@ pub fn check<L: Records>(
     let catalog = catalog(records, record.fingerprint)?;
     let maker = &composition.maker;
     for (page, source) in &composition.sources.pages {
+        // It names no record: the page was not read when this text was made.
+        if matches!(source, PageSource::Failed(reason) if reason == decide::NOT_IN_TIME) {
+            continue;
+        }
         if !catalog
             .iter()
             .filter_map(Entry::drawn)

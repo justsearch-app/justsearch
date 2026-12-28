@@ -27,10 +27,13 @@ impl Batch {
         self.numbers.clear();
     }
     /// Calls `words(field, emit)` for the name (0), then body (1). Word text is copied
-    /// only on its first occurrence in the batch. Returns the two field lengths.
+    /// only on its first occurrence in the batch. A field keeps its first `field_words`
+    /// words, so no single document can exceed the bound its piece is built under.
+    /// Returns the two field lengths.
     pub fn push(
         &mut self,
         identity: Vec<u8>,
+        field_words: u32,
         mut words: impl FnMut(usize, &mut dyn FnMut(&str, u32)),
     ) -> Result<[u64; 2]> {
         let mut doc = StagedDocument {
@@ -40,6 +43,9 @@ impl Batch {
         let mut overflow = false;
         for (field, output) in doc.fields.iter_mut().enumerate() {
             words(field, &mut |text, position| {
+                if output.len() as u64 >= u64::from(field_words) {
+                    return;
+                }
                 let number = if let Some(number) = self.numbers.get(text) {
                     *number
                 } else {

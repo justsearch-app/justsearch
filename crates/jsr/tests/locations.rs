@@ -358,7 +358,7 @@ fn dropped_sheet_or_value_does_not_make_an_address_unique() {
     let mut files = Vec::new();
     for i in 0..archive.len() {
         let mut file = archive.by_index(i).unwrap();
-        let name = file.name().to_owned();
+        let name = file.name().unwrap().into_owned();
         let mut contents = std::io::read_to_string(&mut file).unwrap();
         if name == "xl/worksheets/z.xml" {
             contents=contents.replace("</sheetData>",r#"<row r="3"><c r="A3" t="inlineStr"><is><t>opalmarker</t></is></c></row></sheetData>"#);

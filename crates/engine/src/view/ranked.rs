@@ -1,8 +1,13 @@
-use super::{CitationQuery, Hit, Index, Result, damage, model, run, word_error};
+use super::{CitationQuery, Hit, Index, MailDays, Result, Within, damage, model, run, word_error};
+use super::{
+    best_mail::{BestMail, Found},
+    mail_days::Asked,
+};
 use std::{
     cmp::Ordering,
-    collections::{BTreeMap, BTreeSet, BinaryHeap, VecDeque},
+    collections::{BTreeMap, BTreeSet, BinaryHeap, HashMap, VecDeque},
     io,
+    sync::Arc,
 };
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -21,7 +26,29 @@ impl SearchOrder {
             Self::Oldest => a.cmp(&b),
         }
     }
+
+    /// The same as a key to sort by, where a moment costs more than a look.
+    pub fn key(self, time: i128) -> i128 {
+        match self {
+            Self::Relevance => 0,
+            Self::Newest => time.saturating_neg(),
+            Self::Oldest => time,
+        }
+    }
 }
+
+/// The first and the last moment a file is of by its own word, in nanoseconds since 1970. Two only
+/// where it holds many mails.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OwnTime {
+    pub first: i128,
+    pub last: i128,
+    /// Of mails: when one was sent is all that counts, for the file only says when it was fetched.
+    pub alone: bool,
+}
+
+/// Those of all files that say one, by the key of their place.
+pub type OwnTimes = HashMap<Vec<u8>, OwnTime>;
 
 /// A path identifies a recorded folder and a slash-separated prefix inside it.
 #[derive(Default)]
@@ -30,8 +57,12 @@ pub struct SearchFilter {
     pub kinds: BTreeSet<String>,
     pub without: Option<ExcludedWord>,
     pub without_folder: Option<super::excluded_dir::ExcludedFolder>,
+    /// Only these files, chosen one by one.
+    pub only: Option<Arc<super::chosen::Chosen>>,
     pub changed_from: Option<i128>,
     pub changed_to: Option<i128>,
+    /// Beside the moment a file was changed, those it is of by its own word.
+    pub own: Option<Arc<OwnTimes>>,
     /// With a date order, files holding every asked word in their text come
     /// first, each part in date order (see `WordList::leading`).
     pub all_first: Option<WordGroups>,
@@ -125,6 +156,8 @@ pub struct SearchScope {
     /// Vector-bearing places in a restricted scope. An unrestricted scope uses the index count.
     pub vectors: Option<usize>,
     pub quoted: bool,
+    /// Of a mailbox only the mails of these days are asked for.
+    pub mails: Option<MailDays>,
     /// The recorded spelling of the limit's path, where a place carries it. Windows
     /// admits another one, and a list beside the ranked ones compares stored bytes.
     pub path: Option<Vec<u8>>,
@@ -132,11 +165,59 @@ pub struct SearchScope {
 
 type Times = BTreeMap<Vec<u8>, i128>;
 
+impl SearchScope {
+    pub fn within(&self) -> Within<'_> {
+        Within {
+            allowed: self.allowed.as_ref(),
+            mails: self.mails.as_ref(),
+        }
+    }
+}
+
 impl SearchFilter {
+    /// Whether the file lies in the days asked for: by the moment it was changed or by the days it
+    /// says itself. Either is enough, so that nobody misses the file they saved yesterday because
+    /// it is a letter of last year. A mail counts only by the day it was sent.
+    pub fn in_time(&self, changed: i128, key: impl FnOnce() -> Vec<u8>) -> bool {
+        let (from, to) = (self.changed_from, self.changed_to);
+        if from.is_none() && to.is_none() {
+            return true;
+        }
+        let within = |first: i128, last: i128| {
+            from.is_none_or(|from| last >= from) && to.is_none_or(|to| first <= to)
+        };
+        let own = || {
+            let own = self.own.as_ref()?;
+            own.get(&key())
+                .filter(|_| !crate::plant("days-filter-by-change-alone"))
+        };
+        match own() {
+            Some(own) => {
+                within(own.first, own.last)
+                    || (!own.alone || crate::plant("days-filter-by-the-fetched-mail"))
+                        && within(changed, changed)
+            }
+            None => within(changed, changed),
+        }
+    }
+
+    /// The moment a file stands by in a list by days: its own day, or the one it was changed where that
+    /// is what brings it into the days asked for. A mail is there by its own day alone.
+    pub fn stands_by(&self, own: Option<&OwnTime>, changed: i128) -> i128 {
+        let asked = |own: &&OwnTime| {
+            own.alone
+                || self.changed_from.is_none_or(|from| own.last >= from)
+                    && self.changed_to.is_none_or(|to| own.last <= to)
+                || crate::plant("newest-by-a-day-not-asked-for")
+        };
+        own.filter(asked).map_or(changed, |own| own.last)
+    }
+
     pub fn is_empty(&self) -> bool {
         self.path.is_none()
             && self.without.is_none()
             && self.without_folder.is_none()
+            && self.only.is_none()
             && self.kinds.is_empty()
             && self.changed_from.is_none()
             && self.changed_to.is_none()
@@ -984,6 +1065,7 @@ impl Index {
                 passages: self.summary.meaning_coverage().passages,
                 vectors: None,
                 quoted: false,
+                mails: None,
                 path: None,
             });
         }
@@ -1003,6 +1085,7 @@ impl Index {
                 passages: 0,
                 vectors: Some(0),
                 quoted: !phrases.is_empty(),
+                mails: None,
                 path: None,
             });
         }
@@ -1011,6 +1094,7 @@ impl Index {
         } else {
             0
         };
+        let mails = filter.mails();
         let mut allowed = BTreeSet::new();
         let mut quoted = Quoted::new(&phrases);
         let mut passages = 0;
@@ -1053,6 +1137,9 @@ impl Index {
             {
                 return Ok(());
             }
+            if filter.only.as_ref().is_some_and(|only| !only.holds(key)) {
+                return Ok(());
+            }
             if let Some(without) = &filter.without
                 && (without.places.contains(key) || without.in_name(&model::path_bytes(key)?))
             {
@@ -1062,8 +1149,7 @@ impl Index {
                 return Ok(());
             };
             if (!filter.kinds.is_empty() && !filter.kinds.contains(&place.kind))
-                || filter.changed_from.is_some_and(|from| served.mtime < from)
-                || filter.changed_to.is_some_and(|to| served.mtime > to)
+                || !filter.in_time(served.mtime, || key.to_vec())
             {
                 return Ok(());
             }
@@ -1072,8 +1158,17 @@ impl Index {
                 let path = model::path_bytes(key)?;
                 let name = path.rsplit(|&b| b == b'/').next().unwrap_or(&path);
                 let text = answer.text()?;
-                let breaks = crate::messages::breaks(answer.string(crate::messages::PART)?, text);
-                if !quoted.matches(text, &breaks, &String::from_utf8_lossy(name)) {
+                let map = answer.string(crate::messages::PART)?;
+                let (breaks, heads) = crate::messages::mailbox(map, text);
+                let asked = mails.as_ref().filter(|_| !heads.is_empty());
+                let asked = asked.and_then(|mails| mails.of(key));
+                let only =
+                    asked.map(|asked| Asked::only(text, &asked.parts(text, &breaks, &heads)));
+                if !quoted.matches(
+                    only.as_deref().unwrap_or(text),
+                    &breaks,
+                    &String::from_utf8_lossy(name),
+                ) {
                     return Ok(());
                 }
             }
@@ -1092,6 +1187,7 @@ impl Index {
             passages,
             vectors: Some(vectors),
             quoted: !phrases.is_empty(),
+            mails,
             path: path_limit
                 .as_ref()
                 .map(PathLimit::recorded)
@@ -1166,13 +1262,12 @@ impl Index {
         let mut times =
             (!filter.is_empty() && keep != 0 && order != SearchOrder::Relevance).then(Times::new);
         let scope = self.collect_scope(filter, None, times.as_mut())?;
-        let words =
-            self.rank_words_with_times(query, scope.allowed.as_ref(), order, keep, times, {
-                filter
-                    .all_first
-                    .as_ref()
-                    .filter(|_| order != SearchOrder::Relevance)
-            })?;
+        let words = self.rank_words_with_times(query, scope.within(), order, keep, times, {
+            filter
+                .all_first
+                .as_ref()
+                .filter(|_| order != SearchOrder::Relevance)
+        })?;
         Ok((scope, words))
     }
 
@@ -1188,6 +1283,13 @@ impl Index {
         let scope = self.collect_scope(filter, None, None)?;
         let allowed = scope.allowed.as_ref();
         self.with_words(query, |views, query, _, totals| {
+            let mails = match &scope.mails {
+                Some(days) => {
+                    let days = Some(days.clone());
+                    BestMail::new(views, &query.words, Vec::new(), days, totals)?
+                }
+                None => None,
+            };
             let words = &query.words.words;
             let groups: Vec<u32> = asked
                 .iter()
@@ -1201,15 +1303,20 @@ impl Index {
                 .collect();
             let mut all = 0;
             jsr_wordindex::each_match_with_counts(views, &query.words, totals, |hit, counts| {
-                let body = counts.iter().enumerate().fold(0u32, |mask, (i, fields)| {
+                let mut body = counts.iter().enumerate().fold(0u32, |mask, (i, fields)| {
                     mask | (u32::from(fields[1] != 0) << i)
                 });
                 if groups.iter().all(|group| group & body != 0) {
                     let key = model::identity_key(&hit.identity).map_err(io::Error::other)?;
-                    all += usize::from(
-                        allowed.is_none_or(|keys| keys.contains(&key))
-                            && !self.reader.leaves_out(&key),
-                    );
+                    if allowed.is_none_or(|keys| keys.contains(&key))
+                        && !self.reader.leaves_out(&key)
+                    {
+                        let found = self.mails_in(mails.as_ref(), views, &hit, &key);
+                        if let Some(held) = found.map_err(io::Error::other)?.and_then(|m| m.held) {
+                            body = held;
+                        }
+                        all += usize::from(groups.iter().all(|group| group & body != 0));
+                    }
                 }
                 Ok(())
             })
@@ -1218,14 +1325,14 @@ impl Index {
         })
     }
 
-    pub fn rank_words(
+    pub fn rank_words<'w>(
         &self,
         query: &str,
-        allowed: Option<&BTreeSet<Vec<u8>>>,
+        within: impl Into<Within<'w>>,
         order: SearchOrder,
         keep: usize,
     ) -> Result<WordList<'_>> {
-        self.rank_words_with_times(query, allowed, order, keep, None, None)
+        self.rank_words_with_times(query, within.into(), order, keep, None, None)
     }
 
     /// Rare matches need just a few dates. Bound those point reads and
@@ -1267,7 +1374,7 @@ impl Index {
     fn rank_words_with_times(
         &self,
         query: &str,
-        allowed: Option<&BTreeSet<Vec<u8>>>,
+        within: Within<'_>,
         order: SearchOrder,
         keep: usize,
         times: Option<Times>,
@@ -1278,14 +1385,14 @@ impl Index {
             self.each_code(
                 jsr_meaning::MAKER,
                 jsr_meaning::cut_version(),
-                allowed,
+                within.allowed,
                 |_| Ok(()),
             )
             .map_err(crate::meaning::engine_error)?;
         }
         self.with_words(query, |views, query, cut, totals| {
             self.rank_in(
-                views, query, cut, totals, allowed, order, keep, times, all_first,
+                views, query, cut, totals, within, order, keep, times, all_first,
             )
         })
     }
@@ -1310,7 +1417,7 @@ impl Index {
                         query,
                         cut,
                         totals,
-                        scope.allowed.as_ref(),
+                        scope.within(),
                         SearchOrder::Relevance,
                         keep,
                         None,
@@ -1321,24 +1428,39 @@ impl Index {
         })
     }
 
+    /// What the mails of a mailbox have for the question; None for any other file.
+    fn mails_in(
+        &self,
+        mails: Option<&BestMail<'_>>,
+        views: &[jsr_wordindex::View<'_>],
+        hit: &jsr_wordindex::Hit,
+        key: &[u8],
+    ) -> Result<Option<Found>> {
+        let (Some(mails), Some(view)) = (mails, views.get(hit.piece)) else {
+            return Ok(None);
+        };
+        mails.look(self, key, view, hit.document)
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn rank_in(
         &self,
         views: &[jsr_wordindex::View<'_>],
-        query: CitationQuery,
+        mut query: CitationQuery,
         cut: bool,
         totals: jsr_wordindex::Totals,
-        allowed: Option<&BTreeSet<Vec<u8>>>,
+        Within { allowed, mails }: Within<'_>,
         order: SearchOrder,
         keep: usize,
         times: Option<Times>,
         all_first: Option<&WordGroups>,
     ) -> Result<WordList<'_>> {
+        query.mails = mails.cloned();
         let groups = all_first
             .filter(|_| !crate::plant("dates-ignore-all-words"))
             .map(|groups| groups.masks(&query.words.words));
         let mut leading = 0;
-        let best_mail = super::best_mail::BestMail::new(
+        let best_mail = BestMail::new(
             views,
             &query.words,
             query
@@ -1346,6 +1468,7 @@ impl Index {
                 .into_iter()
                 .zip(query.times.iter().cloned())
                 .collect(),
+            mails.cloned(),
             totals,
         )?;
         let mut count = 0;
@@ -1358,6 +1481,7 @@ impl Index {
         let row = |hit: jsr_wordindex::Hit,
                    key: Vec<u8>,
                    time,
+                   found: Option<Found>,
                    (body_bits, any_bits, evidence, lacks)|
          -> Result<Match<'_>> {
             let path = if folder_number_order {
@@ -1367,15 +1491,7 @@ impl Index {
             };
             let folder = self.folder(&key)?.path.as_slice();
             // A mailbox counts as its best mail (best_mail.rs).
-            let score = match &best_mail {
-                Some(best) => views
-                    .get(hit.piece)
-                    .map(|view| best.score(self, &key, view, hit.document))
-                    .transpose()?
-                    .flatten()
-                    .unwrap_or(hit.score),
-                None => hit.score,
-            };
+            let score = found.and_then(|mails| mails.score).unwrap_or(hit.score);
             Ok(Match {
                 key,
                 path,
@@ -1399,10 +1515,21 @@ impl Index {
                 {
                     return Ok(None);
                 }
+                let found = if keep == 0 && mails.is_none() {
+                    None
+                } else {
+                    self.mails_in(best_mail.as_ref(), views, &hit, &key)?
+                };
+                if found.is_some_and(|mails| mails.gone) {
+                    return Ok(None);
+                }
                 count += 1;
-                let body = counts.iter().enumerate().fold(0, |mask, (i, fields)| {
-                    mask | (u32::from(fields[1] != 0) << i)
-                });
+                let bits = |field: usize| {
+                    counts.iter().enumerate().fold(0, |mask, (i, fields)| {
+                        mask | (u32::from(fields[field] != 0) << i)
+                    })
+                };
+                let body = found.and_then(|mails| mails.held).unwrap_or(bits(1));
                 body_union |= if include_names { u32::MAX } else { body };
                 all_in_body += usize::from(body.count_ones() as usize == counts.len());
                 let lacks = groups
@@ -1417,16 +1544,14 @@ impl Index {
                 } else {
                     self.hit_time(&key, count, allowed, &mut times)?
                 };
-                let any = counts.iter().enumerate().fold(0, |mask, (i, fields)| {
-                    mask | (u32::from(fields[0] != 0 || fields[1] != 0) << i)
-                });
+                let any = bits(0) | body;
                 let evidence = counts
                     .iter()
                     .flatten()
                     .fold(0xcbf2_9ce4_8422_2325, |hash, &count| {
                         (hash ^ u64::from(count)).wrapping_mul(0x0100_0000_01b3)
                     });
-                row(hit, key, time, (body, any, evidence, lacks)).map(Some)
+                row(hit, key, time, found, (body, any, evidence, lacks)).map(Some)
             };
             let Some(row) = collect().map_err(io::Error::other)? else {
                 return Ok(());
@@ -1466,8 +1591,12 @@ impl Index {
                     let key = model::identity_key(&hit.identity).map_err(io::Error::other)?;
                     if allowed.is_none_or(|keys| keys.contains(&key))
                         && !self.reader.leaves_out(&key)
+                        && let found = (self.mails_in(best_mail.as_ref(), views, &hit, &key))
+                            .map_err(io::Error::other)?
+                        && !found.is_some_and(|mails| mails.gone)
                     {
-                        let hit = row(hit, key, 0, (0, 0, 0, false)).map_err(io::Error::other)?;
+                        let hit = row(hit, key, 0, found, (0, 0, 0, false));
+                        let hit = hit.map_err(io::Error::other)?;
                         let i = by_score.partition_point(|&i| rows[i].by_relevance(&hit).is_le());
                         if let Some(count) = before.get_mut(i) {
                             *count += 1;

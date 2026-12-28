@@ -392,11 +392,16 @@ impl Engine {
             .iter()
             .find(|p| p.name == crate::messages::PART)
             .and_then(|p| std::str::from_utf8(p.bytes).ok());
+        self.staged_bytes += fields[1].len();
         served.lengths = self
             .docs
-            .push(model::identity(key)?, |field, emit| {
-                crate::run::body_words(field, fields[field], map, emit);
-            })
+            .push(
+                model::identity(key)?,
+                crate::run::field_words(),
+                |field, emit| {
+                    crate::run::body_words(field, fields[field], map, emit);
+                },
+            )
             .map_err(word_error)?;
         let mut codes = Vec::new();
         if let Some(state) = &served.meaning {

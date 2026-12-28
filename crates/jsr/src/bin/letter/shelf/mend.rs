@@ -21,8 +21,15 @@ fn contents(kept: &Kept) -> Option<&str> {
 
 /// The card goes on with what `found` is, as it is now.
 fn take(card: &mut Kept, found: &Kept) {
+    let said = card.said.take();
     *card = Kept {
         id: card.id,
+        // What an assistant wrote on it hangs on the card, not on the file.
+        said: if jsr_engine::plant("shelf-mending-loses-the-note") {
+            found.said.clone()
+        } else {
+            said.or_else(|| found.said.clone())
+        },
         view: card.view,
         spot: card.spot,
         passage: card.passage.take(),
@@ -116,6 +123,7 @@ impl Board {
         if let Some(file) = self.files.get_mut(&card) {
             take(&mut file.kept, found);
             (file.item, file.now, file.last) = (from.item, from.now, None);
+            (file.stood, file.found) = (from.stood, None);
             file.state = State::Same;
             // A look at the old place that is still under way counts no more.
             file.turn = 0;
@@ -129,7 +137,7 @@ mod tests {
     use super::super::tests::{SPOT, handle, item, keep, now, open, shown};
     use super::super::{Action, Looked};
     use super::*;
-    use jsr_settings::spaces::{Passage, Spot};
+    use jsr_settings::spaces::{Passage, Said, Spot};
 
     fn look(board: &mut Board, n: u64, state: State, path: &str, print: &str, size: u64) {
         board.look(n);
@@ -285,6 +293,83 @@ mod tests {
         assert!(board.looks.iter().any(|(n, _)| *n == a), "looked at again");
         assert!(board.back(false).is_ok());
         assert_eq!(board.whole(), after);
+    }
+
+    #[test]
+    fn what_an_assistant_said_stays_on_a_card_whose_file_is_kept_again() {
+        let said = |day: &str, note: &str| Said {
+            day: Some(day.into()),
+            note: note.into(),
+        };
+        let day_of = |n: u64| Action::Day {
+            handle: handle(n),
+            day: "2025-02-03".into(),
+        };
+        let mut board = open();
+        let a = opens(&mut board, "old/a.pdf", "a1", 9);
+        assert!(keep(&mut board, a, 1).is_ok());
+        board.files.get_mut(&a).unwrap().kept.said = Some(said("2024-02", "Asks for the form"));
+        look(&mut board, a, State::Gone, "old/a.pdf", "", 0);
+        let found = opens(&mut board, "new/a.pdf", "a1", 9);
+        let actions = vec![day_of(found), keeping(found)];
+        assert!(board.change(Action::Many { actions }).is_ok());
+        assert_eq!(paths(&board), ["new/a.pdf"]);
+        let card = &board.whole().spaces[0].files[0];
+        assert_eq!(card.said, Some(said("2024-02", "Asks for the form")));
+        // One that nothing was said of shows the day of the file.
+        look(&mut board, a, State::Gone, "new/a.pdf", "", 0);
+        board.files.get_mut(&a).unwrap().kept.said = None;
+        let found = opens(&mut board, "third/a.pdf", "a1", 9);
+        let actions = vec![day_of(found), keeping(found)];
+        assert!(board.change(Action::Many { actions }).is_ok());
+        assert_eq!(paths(&board), ["third/a.pdf"]);
+        let card = &board.whole().spaces[0].files[0];
+        assert_eq!(card.said, Some(said("2025-02-03", "")));
+    }
+
+    #[test]
+    fn nothing_makes_room_for_a_card_that_is_there_already() {
+        let mut board = open();
+        let a = opens(&mut board, "old/a.pdf", "a1", 9);
+        let b = opens(&mut board, "b.pdf", "b2", 9);
+        assert!(keep(&mut board, a, 1).is_ok() && keep(&mut board, b, 1).is_ok());
+        let group = Action::Group {
+            cards: vec![handle(b)],
+            name: "Feb 2024".into(),
+        };
+        assert!(board.change(group).is_ok());
+        let group = format!("g:{}", board.groups[0].1.id);
+        // The page works the place out for a new card, and moves the others for it.
+        let month = |n: u64| {
+            let (group, cards) = (group.clone(), vec![handle(n)]);
+            let (handle, spot) = (handle(b), Spot { y: 900, ..SPOT });
+            let actions = vec![Action::Join { group, cards }, Action::Spot { handle, spot }];
+            let actions = vec![keeping(n), Action::Fit { actions }];
+            Action::Many { actions }
+        };
+        look(&mut board, a, State::Gone, "old/a.pdf", "", 0);
+        let before = board.whole();
+        let found = opens(&mut board, "new/a.pdf", "a1", 9);
+        assert!(board.change(month(found)).is_ok());
+        let after = board.whole();
+        assert_eq!(paths(&board), ["new/a.pdf", "b.pdf"]);
+        assert_eq!(after.spaces[0].groups, before.spaces[0].groups);
+        assert_eq!(after.spaces[0].files[1], before.spaces[0].files[1]);
+        // A card of its own takes the place.
+        let new = opens(&mut board, "c.pdf", "c3", 9);
+        assert!(board.change(month(new)).is_ok());
+        let after = &board.whole().spaces[0];
+        assert_eq!(after.groups[0].cards.len(), 2);
+        assert_eq!(after.files[1].spot.y, 900);
+        // Nothing else passes as making room, and never alone.
+        let alone = || Action::Fit { actions: vec![] };
+        assert!(board.change(alone()).is_err());
+        let actions = vec![Action::Fit {
+            actions: vec![Action::TakeOut {
+                handle: handle(new),
+            }],
+        }];
+        assert!(board.change(Action::Many { actions }).is_err());
     }
 
     #[test]

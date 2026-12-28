@@ -159,8 +159,8 @@ replace the program under test.
   decides. A shared port, folder or variable needs a name of its own in each process, as a lock
   holds only within one. No test gets `DISPLAY` or `WAYLAND_DISPLAY`. The window's native faults
   run the same way in `plants.sh`, by `tools/checks.py built <part> <options of cargo test>`.
-  These builds leave out debug information and incremental files unless the environment says
-  otherwise (`CARGO_PROFILE_DEV_DEBUG`, `CARGO_INCREMENTAL`): most of what they wrote to the disk.
+  Like every test build they leave out debug information and incremental files (`[profile.dev]` in
+  `Cargo.toml`): most of what they wrote to the disk.
   It prints each fault and its failing test, time per part and the total
   for ordinary faults. The separate structural, standalone and telemetry
   checks follow even when no workspace parts were selected.
@@ -171,6 +171,14 @@ replace the program under test.
   failure. It prints their output, time per part and total, and fails if any part fails.
   The `--full` run belongs to a planned release. The checks make their own files in the
   temporary folder. Costs are printed as figures only, never capped.
+- **A slow computer**: `python3 -I -B tools/slow_computer.py <folder with jsr and jsr-run>`
+  (Linux, strace, about five minutes on a release build) counts what everyday work costs with
+  40,000 files: files looked at, files opened and processor time, for the state and for a check
+  where nothing changed and for taking most files out of the collection. Counts are the same on a
+  fast computer as on a slow one. Run it when a change touches the store, the walk, a run's
+  bookkeeping or the state. It fails above the limits written in it. On 27 December 2026 version
+  0.9.0 took 111 s of a core and 4.5 million opened files to take the files out; the version that
+  brought this check takes 11 s and 1,435.
 
 ### Measures of the slow check
 

@@ -117,6 +117,23 @@ fn recording(path: &Path, minutes: &[i16]) {
     fs::write(path, out).unwrap();
 }
 
+/// The same as an AIFF file, which the decoders of `packed` read.
+fn other_recording(path: &Path, minutes: &[i16]) {
+    recording(path, minutes);
+    let wav = fs::read(path).unwrap();
+    let sound: Vec<u8> = wav[44..].chunks(2).flat_map(|v| [v[1], v[0]]).collect();
+    let mut out = b"FORM".to_vec();
+    out.extend((46 + sound.len() as u32).to_be_bytes());
+    out.extend(b"AIFFCOMM\0\0\0\x12\0\x01");
+    out.extend((sound.len() as u32 / 2).to_be_bytes());
+    // Sixteen bits, and 16,000 as a number of eighty bits.
+    out.extend(b"\0\x10\x40\x0c\xfa\0\0\0\0\0\0\0SSND");
+    out.extend((8 + sound.len() as u32).to_be_bytes());
+    out.extend([0; 8]);
+    out.extend(sound);
+    fs::write(path, out).unwrap();
+}
+
 #[test]
 fn a_recording_is_found_by_its_words_and_names_the_minute() {
     let kit = Kit::new();
@@ -168,6 +185,39 @@ fn a_recording_is_found_by_its_words_and_names_the_minute() {
     kit.jsr(&["check", "mine"]);
 }
 
+#[test]
+fn a_recording_that_is_no_wav_file_is_heard_by_the_program_itself() {
+    let kit = Kit::new();
+    let folder = kit.home.folder("things");
+    other_recording(&folder.join("take-8.aiff"), &[0, 1, 2]);
+    // One that is damaged does not stand in its way.
+    fs::write(folder.join("broken.mp3"), "no recording at all").unwrap();
+    kit.jsr(&["folders", "add", name(&folder)]);
+    kit.take_the_model();
+    kit.jsr(&["run"]);
+    assert_eq!((kit.asked().as_str(), kit.waiting()), ("021", None));
+    let hits = kit.hits("mirabellen");
+    assert_eq!(hits.len(), 1, "{hits:?}");
+    assert!(hits[0].to_string().contains(r#""minute":2"#), "{hits:?}");
+}
+
+/// Speech written without spaces comes as one word, longer than a record's words.
+#[test]
+fn a_very_long_word_is_kept_in_pieces_and_the_run_goes_on() {
+    let kit = Kit::new();
+    let folder = kit.home.folder("things");
+    let said = format!("{} drei Quitten reif\n", "庭の温室".repeat(40));
+    fs::write(kit.programs.join("said"), said).unwrap();
+    recording(&folder.join("take-7.wav"), &[0]);
+    kit.jsr(&["folders", "add", name(&folder)]);
+    kit.take_the_model();
+    kit.jsr(&["run"]);
+    assert_eq!((kit.asked().as_str(), kit.waiting()), ("0", None));
+    assert_eq!(kit.hits("Quitten").len(), 1);
+    assert_eq!(kit.hits("温室").len(), 1);
+    kit.jsr(&["check", "mine"]);
+}
+
 /// The helper that reads the file says what it is; nothing else reads it.
 #[test]
 fn the_helper_gives_one_minute_of_a_recording() {
@@ -191,6 +241,26 @@ fn the_helper_gives_one_minute_of_a_recording() {
         [&b"S"[..], &1001i16.to_le_bytes(), &(-1000i16).to_le_bytes()].concat()
     );
     assert_eq!(ask("minute=2"), b"S");
+    other_recording(&path, &[0, 1]);
+    assert_eq!((ask("minute=1"), ask("minute=2")), (second, b"S".to_vec()));
+    for (file, kind) in [
+        (&include_bytes!("../../listen/src/sounds/mp3.mp3")[..], b'S'),
+        (include_bytes!("../../listen/src/sounds/opus.opus"), b'S'),
+        (include_bytes!("../../listen/src/sounds/vorbis.ogg"), b'S'),
+        (include_bytes!("../../listen/src/sounds/flac.flac"), b'S'),
+        (include_bytes!("../../listen/src/sounds/aac.m4a"), b'P'),
+        (include_bytes!("../../listen/src/sounds/old.wma"), b'O'),
+        (b"this is no recording", b'D'),
+    ] {
+        fs::write(&path, file).unwrap();
+        let said = ask("minute=1");
+        assert_eq!(said[0], kind);
+        assert!(
+            !b"SP".contains(&kind) || said.len() > 60_000,
+            "{}",
+            said.len()
+        );
+    }
     fs::write(&path, b"RIFFxxxxWAVE").unwrap();
     assert_eq!(ask("minute=0")[0], b'B');
     for args in [&["helper", "sound"][..], &["helper", "sound", "minute=x"]] {

@@ -16,9 +16,10 @@ wrong is changed by proposing the change, not by departing from it in a task. Id
    makes an addition one visible line. It shows what was chosen, not what comes with it: on
    2026-11-13 the 7 declared libraries brought 28 into the program (rule 7).
 2. Only `crates/confine` may use `unsafe` in the workspace. Its `src/native.rs` owns the Windows
-   calls for launching confined document readers, for ending a page of the window that no
-   longer answers and for bringing the open window forward when JustSearch is started again and asking whether it
-   is in front. Beside it `crates/confine/src/memory.rs` holds one call for Linux
+   calls for launching confined processes, `src/media.rs` those for reading a video or recording
+   inside of one with the media parts of Windows, and `src/page.rs` those for ending a page of the
+   window that no longer answers, for bringing the open window forward when JustSearch is started
+   again and asking whether it is in front. Beside them `src/memory.rs` holds one call for Linux
    (`mallopt`): the window gives the memory of a large file back once it is closed.
    The standalone `jsr-ocr` and `jsr-embed`
    use the shared runtime, where only `programs/model-runtime/src/native.rs` may use
@@ -86,7 +87,8 @@ wrong is changed by proposing the change, not by departing from it in a task. Id
 9. The `store` owns writes inside each index folder. The `settings` part owns the settings
    place. A personal `run` owns its run place, the data place's marker, and `indexes.json`.
    The models part will own the models place. `jsr programs` owns the folder of installed programs.
-   `sys` supplies file primitives to these owners.
+   The window's `shelf/folder` owns a Space saved as a folder: only new files, in a new folder at the place
+   the person chose. `sys` supplies file primitives to these owners.
    Outside tests, every creation, rename or removal of a file goes through its owner.
    *Evidence:* in the earlier JustSearch, of 34 recorded cases where a larger redesign was skipped or cut,
    the largest group (13) was in taking files in, where text came from and recovery, and about six of

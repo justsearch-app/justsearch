@@ -1,4 +1,4 @@
-//! The bounded helper for one minute of a WAV recording.
+//! The bounded helper for one minute of a recording.
 use super::{ALLOCATOR, reader_rights, text, usage};
 use jsr_engine::{Bounds, Result};
 use std::{ffi::OsString, io::Write, time::Duration};

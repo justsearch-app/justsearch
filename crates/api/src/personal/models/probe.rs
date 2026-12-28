@@ -212,7 +212,7 @@ fn recognition(mine: &Mine, folder: &Path) -> Result<(), String> {
         }
         PageResult::Lines(_) if !clean => Err("jsr-ocr: the probe answer was not confirmed".into()),
         PageResult::Lines(_) => Err("jsr-ocr: the probe did not read Archive".into()),
-        PageResult::Timeout => Err("jsr-ocr: probe timed out".into()),
+        PageResult::Timeout | PageResult::Stopped => Err("jsr-ocr: probe timed out".into()),
         PageResult::Died => Err("jsr-ocr: runner died during the probe".into()),
         PageResult::Unavailable(why) => Err(format!("jsr-ocr: {why}")),
     }

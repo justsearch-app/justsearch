@@ -51,6 +51,9 @@ pub struct Request {
     /// An explicit local search refinement, never read from JSON or saved settings.
     #[serde(skip)]
     pub without_folder: Option<PathBuf>,
+    /// Only these files, chosen one by one: the window's search in one Space.
+    #[serde(skip)]
+    pub only: Option<std::sync::Arc<Vec<jsr_engine::ChosenFile>>>,
     pub order: Option<String>,
     #[serde(default = "default_n")]
     pub n: usize,
@@ -72,6 +75,10 @@ pub struct Request {
     /// many. Without it every file found is listed.
     #[serde(skip)]
     pub related: bool,
+    /// For the window: those files stand after all others instead of being left out, each marked
+    /// (`FileGroup::less`), and the words no file holds are told (`DiscoveryPage::nowhere`).
+    #[serde(skip)]
+    pub apart: bool,
     /// The time "yesterday" or "im märz" in the question is counted from,
     /// in nanoseconds since 1970; the system clock when unset.
     #[serde(skip)]
@@ -80,6 +87,10 @@ pub struct Request {
     /// phrases; the system's time zone when unset, else UTC.
     #[serde(skip)]
     pub utc_offset: Option<i32>,
+    /// The days files are of by their own word (`gather::days`), for the window's order and its
+    /// days: a file changed on one of them counts as before.
+    #[serde(skip)]
+    pub own: Option<std::sync::Arc<jsr_engine::OwnTimes>>,
 }
 
 fn default_n() -> usize {
@@ -100,6 +111,7 @@ impl Request {
             window_calendar: None,
             without_word: None,
             without_folder: None,
+            only: None,
             order: None,
             n: DEFAULT_N,
             from: 0,
@@ -107,8 +119,10 @@ impl Request {
             spellings: false,
             all_words_first: false,
             related: false,
+            apart: false,
             clock: None,
             utc_offset: None,
+            own: None,
         }
     }
 
@@ -210,6 +224,9 @@ impl Request {
                     Ok::<_, SearchError>(index.index.excluded_folder(root, &path)?)
                 })
                 .transpose()?,
+            only: (self.only.as_ref())
+                .map(|files| index.index.chosen(files).map(std::sync::Arc::new))
+                .transpose()?,
             without: self
                 .without_word
                 .as_ref()
@@ -217,6 +234,7 @@ impl Request {
                 .transpose()?,
             changed_from,
             changed_to,
+            own: self.own.clone(),
             all_first: None,
         })
     }

@@ -95,6 +95,13 @@ impl Bounds {
             .ok_or_else(|| usage("helper output bound overflow"))
     }
 }
+/// Where the program's own reader is, when Tesseract is the reader of the run.
+#[derive(Clone, Debug)]
+pub struct SecondReader {
+    pub models: PathBuf,
+    pub runtime: PathBuf,
+    pub runner: PathBuf,
+}
 #[derive(Clone, Debug)]
 pub struct Options {
     pub models: Option<PathBuf>,
@@ -103,6 +110,8 @@ pub struct Options {
     pub recognize_threads: usize,
     /// How many helpers read scanned pages ahead of the run; 0 for none.
     pub scan_helpers: usize,
+    /// The own reader beside Tesseract, for photographed pages; none without both.
+    pub second: Option<SecondReader>,
     pub meaning: crate::MeaningOptions,
     /// The picture model, where the person has it.
     pub look: Option<crate::LookOptions>,
@@ -117,6 +126,8 @@ pub struct Options {
     pub fingerprint_all: bool,
     pub bounds: Bounds,
     pub helper: Vec<OsString>,
+    /// The folders of JustSearch itself: the index being written and the program's places.
+    pub own: Vec<PathBuf>,
     pub reader_makers: BTreeMap<String, String>,
     pub maker: Option<String>,
     pub maker_for: BTreeMap<String, String>,
@@ -143,6 +154,7 @@ impl Default for Options {
             runner: None,
             recognize_threads: 1,
             scan_helpers: 0,
+            second: None,
             meaning: crate::MeaningOptions::default(),
             look: None,
             listen: None,
@@ -154,6 +166,7 @@ impl Default for Options {
             fingerprint_all: false,
             bounds: Bounds::default(),
             helper: Vec::new(),
+            own: Vec::new(),
             reader_makers: BTreeMap::new(),
             maker: None,
             maker_for: BTreeMap::new(),
@@ -232,7 +245,26 @@ impl Options {
                 _ => None,
             },
             default: self.default_reading,
+            second: self.second.is_some()
+                && self.route == jsr_scans::Route::Cheap
+                && self
+                    .language
+                    .as_deref()
+                    .is_some_and(jsr_scans::scan_model::writes),
         }
+    }
+    /// The own reader for photographed pages, with the bounds of every other scan.
+    pub(crate) fn second_reader(&self) -> jsr_scans::Options {
+        let mut options = self.scans();
+        options.route = jsr_scans::Route::Heavy;
+        options.cheap = None;
+        options.second = false;
+        if let Some(second) = &self.second {
+            options.models = Some(second.models.clone());
+            options.runtime = Some(second.runtime.clone());
+            options.runner = Some(second.runner.clone());
+        }
+        options
     }
     /// What one merged word piece may hold. A merge is planned within it, so none fails on
     /// it; the small driver's ceilings are low enough for a check to reach them.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""trial.py <scenario> <setup.exe> <out folder> [--older SETUP] [--docs DIR] [--models DIR] [--seconds N]
+"""trial.py <scenario> <setup.exe> <out folder> [--older SETUP] [--docs DIR] [--models DIR] [--renew DIR] [--seconds N]
 
 Installs the built setup on a fresh copy of the clean Windows 11 machine (tools/windows.py) as an ordinary user
 without network, and uses it as a person would. trial.ps1 holds the steps. Scenarios:
@@ -9,6 +9,9 @@ without network, and uses it as a person would. trial.ps1 holds the steps. Scena
   leave    uninstalls held up by a terminal, an open file, a kill or a full disk
   erase    "Delete all JustSearch data": window button, working run, held file, junctions, uninstall with data
   beside   that deletion beside a person's own files, a window opened again, held settings, missing programs
+  update   the installed version updates itself through its window to the one in --renew: beside an assistant, at closing,
+           with a killed setup, with Windows restarted before it and in the middle of it
+--renew is the folder of a release (setup, version.json, version.json.sig); both setups are trial packages of build.py.
 --models holds the two model folders under the names `jsr models` gives them. Pictures and result.json go to <out>."""
 import argparse
 import base64
@@ -33,12 +36,13 @@ def lines(serial):
 
 def main():
     ask = argparse.ArgumentParser(usage=__doc__)
-    ask.add_argument("scenario", choices=["models", "window", "life", "leave", "erase", "beside"])
+    ask.add_argument("scenario", choices=["models", "window", "life", "leave", "erase", "beside", "update"])
     ask.add_argument("setup", type=Path)
     ask.add_argument("out", type=Path)
     ask.add_argument("--older", type=Path)
     ask.add_argument("--docs", type=Path)
     ask.add_argument("--models", type=Path)
+    ask.add_argument("--renew", type=Path)
     ask.add_argument("--seconds", type=int, default=420)
     a = ask.parse_args()
     out = a.out.resolve()
@@ -58,13 +62,15 @@ def main():
             shutil.copy(path, bundle / "docs")
         if a.models and a.scenario == "models":
             shutil.copytree(a.models, bundle / "models")
+        if a.scenario == "update":
+            shutil.copytree(a.renew, bundle / "release")
         iso, disk, serial = run / "bundle.iso", run / "overlay.qcow2", run / "serial.log"
         W.subprocess.run(["genisoimage", "-quiet", "-udf", "-allow-limited-size", "-iso-level", "3", "-D", "-J", "-joliet-long", "-r",
                           "-V", "JSRBUNDLE", "-o", iso, bundle], check=True)
         subprocess.run(["qemu-img", "create", "-q", "-f", "qcow2", "-b", place / "base.qcow2", "-F", "qcow2", disk], check=True)
         began, shown = time.monotonic(), set()
         with (out / "qemu.log").open("wb") as log:
-            machine = W.Machine(W.qemu_command(run, disk, [iso], serial, reboot=a.scenario == "window"), run, lock, log)
+            machine = W.Machine(W.qemu_command(run, disk, [iso], serial, reboot=a.scenario in ("window", "update")), run, lock, log)
         status = None
         while time.monotonic() < began + a.seconds and status is None:
             status = machine.wait(time.monotonic() + 0.4)

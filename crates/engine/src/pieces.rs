@@ -4,7 +4,7 @@ use jsr_store::{Reader, Writer};
 use jsr_wordindex::{Limits, Marks, Piece, ReadAt, Sink, View};
 use std::{
     cell::{Cell, RefCell},
-    collections::{BTreeMap, VecDeque},
+    collections::{BTreeMap, BTreeSet, VecDeque},
     io::{self, Read},
     rc::Rc,
     sync::mpsc,
@@ -192,6 +192,15 @@ pub fn marked(reader: &Reader, name: &str) -> Result<u64> {
         None => Ok(0),
     }
 }
+/// Whether a piece still holds words of a document that was replaced or removed.
+pub fn any_marked(reader: &Reader) -> Result<bool> {
+    for (name, _) in reader.pieces()? {
+        if marked(reader, &name)? > 0 {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
 /// All marks of one piece, as its rows hold them.
 #[derive(Default)]
 pub struct PieceMarks {
@@ -316,6 +325,10 @@ impl Marks for Marked<'_> {
 /// Marks set since the last commit: rows are read once, changed here and written at the commit.
 #[derive(Default)]
 pub struct StagedMarks {
+    /// Whose documents are to be marked. They are looked for together at the commit: looking for
+    /// each when it goes opened every piece again for every file, and a large folder taken out
+    /// kept a slow computer busy for many minutes. Bounded as the rows of a commit are.
+    retired: BTreeSet<Vec<u8>>,
     rows: BTreeMap<(String, u32), Vec<u8>>,
     counts: BTreeMap<String, u64>,
 }
@@ -343,18 +356,36 @@ impl StagedMarks {
         }
         Ok(())
     }
-    /// Marks the document of this identity in every piece that holds it.
-    pub fn retire(&mut self, reader: &Reader, identity: &[u8]) -> Result<()> {
+    /// The document of this identity is marked at the commit, in every piece that holds it.
+    pub fn retire(&mut self, identity: &[u8]) {
+        self.retired.insert(identity.to_vec());
+    }
+    /// Each piece is opened once and asked in the order of its own documents.
+    fn find(&mut self, reader: &Reader) -> Result<()> {
+        let retired = std::mem::take(&mut self.retired);
+        if retired.is_empty() {
+            return Ok(());
+        }
         for (name, length) in reader.pieces()? {
             let source = StoredPiece::new(reader, name.clone(), length);
             let piece = Piece::open(&source, Limits::default()).map_err(word_error)?;
-            if let Some(id) = piece.find_document(identity).map_err(word_error)? {
-                self.mark(reader, &name, id)?;
+            for identity in &retired {
+                let found = if plant("removed-files-open-every-piece") {
+                    let source = StoredPiece::new(reader, name.clone(), length);
+                    let piece = Piece::open(&source, Limits::default()).map_err(word_error)?;
+                    piece.find_document(identity)
+                } else {
+                    piece.find_document(identity)
+                };
+                if let Some(id) = found.map_err(word_error)? {
+                    self.mark(reader, &name, id)?;
+                }
             }
         }
         Ok(())
     }
     pub fn write(&mut self, writer: &mut Writer) -> Result<()> {
+        self.find(writer.reader())?;
         for ((name, block), row) in std::mem::take(&mut self.rows) {
             writer.put(&mark_key(&name, block), &row)?;
         }
@@ -769,6 +800,43 @@ mod tests {
         for (mode, bound) in [(Mode::Tiers, u64::MAX), (Mode::Any, 1), (Mode::Pair, 0)] {
             assert_eq!(plan(&held, mode, bound, &limits), [4], "{mode:?}");
         }
+        Ok(())
+    }
+    /// Files taken out are looked for together: a folder of 40,000 opened every word piece for
+    /// every one of them, and a slow computer was busy with it for many minutes.
+    #[test]
+    fn many_removed_files_read_each_piece_a_bounded_number_of_times() -> Result<()> {
+        use jsr_store::disk::Disk;
+        let disk = Arc::new(MemoryDisk::new());
+        let mut w = Writer::open(disk.clone(), jsr_store::Options::default())?;
+        let identity = |n: u32| format!("identity-{n:06}").into_bytes();
+        for piece in 0..3u32 {
+            let documents: Vec<_> = (0..2_000)
+                .map(|n| jsr_wordindex::Document {
+                    identity: identity(piece * 1_500 + n),
+                    name: Vec::new(),
+                    body: Vec::new(),
+                })
+                .collect();
+            let mut bytes = Vec::new();
+            jsr_wordindex::build(&documents, &mut bytes, Limits::default()).map_err(word_error)?;
+            w.add_piece(&format!("words-{piece}"), &bytes)?;
+        }
+        w.commit()?;
+        let mut staged = StagedMarks::default();
+        for n in (0..5_000).rev() {
+            staged.retire(&identity(n));
+        }
+        staged.retire(b"in no piece");
+        let before = disk.stats()?.read_calls;
+        staged.write(&mut w)?;
+        let read = disk.stats()?.read_calls - before;
+        w.commit()?;
+        // A file in two pieces is marked in both.
+        for (piece, count) in [(0, 2_000), (1, 2_000), (2, 2_000)] {
+            assert_eq!(marked(w.reader(), &format!("words-{piece}"))?, count);
+        }
+        assert!(read < 2_000, "{read} reads for 5,000 removed files");
         Ok(())
     }
     #[test]

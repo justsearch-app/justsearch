@@ -2,6 +2,7 @@
 //! model's direction kept beside the reading of the same content (README, "Looks").
 use super::own_stage::Own;
 use super::*;
+use crate::ahead::Class;
 use crate::{LookOptions, model::place_prefix};
 use jsr_look::{Failure, Passage, Runner};
 use jsr_record::Look;
@@ -15,10 +16,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-type Content = [u8; 32];
+pub(super) type Content = [u8; 32];
 /// The kind of a place whose video was looked at. Until then it is `unread-kind`: a name.
 pub const FILM: &str = film::KIND;
-/// So many frames of a video are looked at, each kept as a page of its content.
+/// So many frames of every video are looked at first, each kept as a page of its content.
 pub use jsr_scans::film::FRAMES;
 const OWN: Own = Own {
     kind: FILM,
@@ -38,9 +39,16 @@ pub(super) struct Met {
     films: Vec<(i128, Vec<u8>)>,
 }
 
+impl Met {
+    /// Whether the person has pictures or videos at all.
+    pub(super) fn any(&self) -> bool {
+        !self.pictures.is_empty() || !self.films.is_empty()
+    }
+}
+
 /// With less than this left, another picture is not begun: 1.3 to 2.6 s each on one core, and
 /// the model takes two to load.
-const LEAST: Duration = Duration::from_secs(8);
+pub(super) const LEAST: Duration = Duration::from_secs(8);
 /// And another video: four pictures, and the whole file is read once.
 const LEAST_FILM: Duration = Duration::from_secs(20);
 /// Reading a video for its identity may take its size at this many bytes a millisecond.
@@ -48,11 +56,13 @@ const SLOW_DISK: u64 = 20_000;
 /// After so many videos that no program here decodes, some 0.1 s each, the others are taken from
 /// another place in every run, and after as many again none is tried: a folder full of them
 /// neither takes the time of every run nor keeps the videos behind them out for ever.
-const UNDECODED: usize = 200;
+pub(super) const UNDECODED: usize = 200;
+/// One that is not opened in time costs as much as so many of them, 10 to 20 s.
+const SLOW: usize = 70;
 /// Pictures made are published at least this often. A killed run repeats no more than this.
 const PUBLISH: Duration = Duration::from_secs(15);
 /// The model program failed on this many pictures in a row: it is the program, not they.
-const FAILURES: usize = 3;
+pub(super) const FAILURES: usize = 3;
 /// Each picture takes a core of its own and some 200 MB while the model looks at it.
 const AT_ONCE: usize = 4;
 /// A picture narrower than this is an icon or a line.
@@ -67,7 +77,7 @@ enum What {
 type Waiting = (std::cmp::Reverse<i128>, What, Vec<u8>);
 
 /// One picture, or one frame of a video, for the model.
-struct Pixels {
+pub(super) struct Pixels {
     content: Content,
     /// The frame of a video, from 1; none for a picture.
     frame: Option<u32>,
@@ -98,20 +108,33 @@ enum Took {
 }
 
 #[derive(Default)]
-struct Work {
+pub(super) struct Work {
     /// Drawn, for the next request.
-    ready: Vec<Pixels>,
+    pub(super) ready: Vec<Pixels>,
     films: Vec<Filming>,
     settled: usize,
+    /// Looks kept of them.
+    pub(super) kept: usize,
     /// Videos that wait for another run, and why.
-    waits: usize,
-    waits_why: Option<String>,
+    pub(super) waits: usize,
+    pub(super) waits_why: Option<String>,
+    /// What they cost, against `UNDECODED`.
+    pub(super) lost: usize,
     /// The program failed on these. Each is asked for once more after another picture went
     /// well, and only then is it to blame: the program may have been ended by something else.
-    failed: Vec<Pixels>,
-    why: Option<String>,
+    pub(super) failed: Vec<Pixels>,
+    pub(super) why: Option<String>,
     /// When what is finished was last saved.
-    published: Option<Instant>,
+    pub(super) published: Option<Instant>,
+}
+
+impl Work {
+    pub(super) fn waits(&mut self, why: String) {
+        let slow = why == film::SLOW && !plant("films-slow-cost-nothing");
+        self.waits += 1;
+        self.lost += if slow { SLOW } else { 1 };
+        self.waits_why.get_or_insert(why);
+    }
 }
 
 /// What the drawing helper says of a picture.
@@ -198,7 +221,7 @@ impl Eyes for Programs {
         };
         let mut drawing = drawing.with_display_color();
         let started = drawing.start(|_| {}).map_err(crate::scan_error)?;
-        if let Err(Refused::NoReader(why)) = started {
+        if let Some(why) = started.as_ref().err().and_then(must_wait) {
             return Ok(Err(why));
         }
         // One that cannot be opened has four frames without a picture.
@@ -227,6 +250,15 @@ impl Eyes for Programs {
         let rows = runner.ask(pictures, end)?;
         self.runner = Some(runner);
         Ok(rows)
+    }
+}
+
+/// Why a video that was refused may well be opened by another run.
+fn must_wait(refused: &Refused) -> Option<String> {
+    match refused {
+        Refused::NoReader(why) => Some(why.clone()),
+        Refused::Timeout if !plant("films-slow-is-damaged") => Some(film::SLOW.into()),
+        _ => None,
     }
 }
 
@@ -294,6 +326,9 @@ impl Engine {
         {
             self.pictures.films.push((place.mtime, key.to_vec()));
         }
+        if settled {
+            self.meet_scenes(key, place);
+        }
         Ok(())
     }
 
@@ -307,7 +342,16 @@ impl Engine {
         Ok(!self.pictures.films.is_empty())
     }
 
-    fn has_look(&self, content: Content, page: u32) -> Result<bool> {
+    /// How many pictures and videos this run met still wait.
+    pub(super) fn pictures_left(&self) -> Result<(u64, u64)> {
+        let mut left = 0;
+        for &content in self.pictures.pictures.keys() {
+            left += u64::from(!self.has_look(content, 1)?);
+        }
+        Ok((left, self.pictures.films.len() as u64))
+    }
+
+    pub(super) fn has_look(&self, content: Content, page: u32) -> Result<bool> {
         let key = Look::key(content, page, jsr_look::MAKER).map_err(|e| damage(e.0))?;
         Ok(self.refs.contains_key(&key)
             || self
@@ -356,6 +400,7 @@ impl Engine {
             self.staged_bytes += bytes.len();
             self.dirty = true;
         }
+        work.kept += 1;
         match frame {
             None => work.settled += 1,
             Some(n) => {
@@ -393,6 +438,14 @@ impl Engine {
         }
         let mut left = waiting.len();
         let mut done = left == 0;
+        let films = waiting.iter().filter(|one| matches!(one.1, What::Film));
+        let films = films.count();
+        let count = |pictures: usize, films: usize| {
+            let mut meter = slice.meter.borrow_mut();
+            meter.set(Class::Pictures, pictures as u64);
+            meter.set(Class::Films, films as u64);
+        };
+        count(left - films, films);
         if let Some(eyes) = eyes
             && !done
             && !slice.light
@@ -406,10 +459,11 @@ impl Engine {
                 left -= work.waits;
             }
             done = left == 0 || work.why.is_some();
-            match work.why.or(work.waits_why) {
-                Some(why) => slice.stopped_stage(WorkStage::Looks, why),
-                None => slice.retried_stage(WorkStage::Looks),
+            if left == 0 {
+                count(0, 0);
             }
+            let why = work.why.or(work.waits_why);
+            slice.tried_stage(WorkStage::Looks, work.settled, why);
             if !done {
                 slice.part_over();
             }
@@ -434,7 +488,12 @@ impl Engine {
         };
         let mut waiting = waiting.into_iter().peekable();
         let mut turned = false;
+        let mut told = 0;
         while let Some((_, what, key)) = waiting.next() {
+            let class = match what {
+                What::Picture(_) => Class::Pictures,
+                What::Film => Class::Films,
+            };
             let least = match what {
                 What::Picture(_) => LEAST,
                 What::Film => LEAST_FILM,
@@ -457,7 +516,7 @@ impl Engine {
                     work.ready.len() < eyes.at_once() && waiting.peek().is_some()
                         || self.ask_model(slice, eyes, &mut work)?
                 }
-                (What::Film, _) if work.waits >= 2 * UNDECODED => {
+                (What::Film, _) if work.lost >= 2 * UNDECODED => {
                     work.waits += 1;
                     waiting.peek().is_some() || self.ask_model(slice, eyes, &mut work)?
                 }
@@ -465,10 +524,7 @@ impl Engine {
                     match self.look_at_film(slice, eyes, &mut work, &key, file, out)? {
                         Took::Settled => work.settled += 1,
                         Took::UnderWay => {}
-                        Took::Waits(why) => {
-                            work.waits += 1;
-                            work.waits_why.get_or_insert(why);
-                        }
+                        Took::Waits(why) => work.waits(why),
                         Took::Over => break,
                     }
                     waiting.peek().is_some() || self.ask_model(slice, eyes, &mut work)?
@@ -480,11 +536,13 @@ impl Engine {
                 }
             };
             self.settle_films(&mut work)?;
+            slice.did(class, work.settled - told);
+            told = work.settled;
             if !more {
                 break;
             }
             self.publish(&mut work, out)?;
-            if work.waits == UNDECODED && !turned {
+            if work.lost >= UNDECODED && !turned {
                 turned = true;
                 let (mut rest, mut films): (Vec<_>, Vec<_>) =
                     waiting.partition(|(_, what, _)| matches!(what, What::Picture(_)));
@@ -506,7 +564,7 @@ impl Engine {
     }
 
     /// Save what is finished, now and then.
-    fn publish(&mut self, work: &mut Work, out: &mut dyn Write) -> Result<()> {
+    pub(super) fn publish(&mut self, work: &mut Work, out: &mut dyn Write) -> Result<()> {
         let due = work.published.is_none_or(|last| last.elapsed() >= PUBLISH);
         if due || self.staged_bytes >= self.options.commit_bytes {
             self.commit(out)?;
@@ -516,7 +574,7 @@ impl Engine {
     }
 
     /// What was drawn goes to the model, or is settled without it.
-    fn take_picture(
+    pub(super) fn take_picture(
         &mut self,
         work: &mut Work,
         content: Content,
@@ -674,7 +732,12 @@ impl Engine {
 
     /// Ask for the pictures at hand, one by one once the program failed on them together.
     /// False when the stage is over.
-    fn ask_model(&mut self, slice: &Slice, eyes: &mut dyn Eyes, work: &mut Work) -> Result<bool> {
+    pub(super) fn ask_model(
+        &mut self,
+        slice: &Slice,
+        eyes: &mut dyn Eyes,
+        work: &mut Work,
+    ) -> Result<bool> {
         // Each with whether the program failed on it before.
         let mut parts: VecDeque<(Vec<Pixels>, bool)> = VecDeque::new();
         let ready = std::mem::take(&mut work.ready);
@@ -698,6 +761,7 @@ impl Engine {
                     let failed = std::mem::take(&mut work.failed).into_iter();
                     parts.extend(failed.map(|picture| (vec![picture], true)));
                     work.why = None;
+                    slice.went_well();
                 }
                 Err(_) if slice.interrupted() => return Ok(false),
                 Err(failure) if part.len() > 1 && !matches!(failure, Failure::NotStarted(_)) => {

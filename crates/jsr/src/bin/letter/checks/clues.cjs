@@ -8,10 +8,15 @@ const {words:SAID}=require('./shipped.cjs');
 // Fault injection here mutates the test copy in memory, never the shipped asset.
 const plants={
  'clue-yesterday-is-today':['d.setDate(d.getDate()-1)','d.setDate(d.getDate())'],
+ 'typed-day-waits':["day.addEventListener('input'","day.addEventListener('never'"],
+ 'typed-half-a-year':["if(!day.value||day.value>='1000')",""],
  'filter-stays-on':['const kept=order.value;reset(false,kept);onChange()','onChange()'],
  'clue-tags-hidden':['summary.replaceChildren(...tags.map','summary.replaceChildren(...[].map'],
  'empty-dates-blamed':['day=c.start||c.end','day=c.when'],
  'filter-day-unexplained':["day?t('The filter goes","false?t('The filter goes"],
+ 'clue-space-of-before':[" function follow(){if(inSpace())paint(true,true)}"," function follow(){}"],
+ 'clue-space-unsaid':["if(field===folder&&inSpace()){","if(false){"],
+ 'clue-space-opens-the-results':["onChange(quiet)","onChange()"],
  'clue-clear-ignored':['()=>{reset();close(true)}','()=>{close(true)}'],
 };
 if(process.env.JSR_CLUE_PLANT){
@@ -55,7 +60,7 @@ test('what hides files is named with its way out, which keeps the order and sear
  assert.equal(named(),null);change('clueOrder','newest');assert.equal(named(),null,'an order hides nothing');
  change('clueKind','slides');assert.deepEqual(named(),{title:'Nothing found in Presentations',out:'Search all types'});
  change('clueWithout','draft');assert.equal(named().out,'Search without the filters');change('clueKind','');assert.deepEqual(named(),{title:'Nothing found with this filter',out:'Search without the filter',why:''});
- change('clueWithout','');change('clueWhen','custom');assert.equal(named(),null,'dates not chosen yet leave nothing out');change('clueWithout','draft');change('clueFrom','2021-01-01');assert.match(named().why,/last changed, not by a date in it/);change('clueWithout','');assert.match(named().why,/last changed/);change('clueWhen','');change('clueWithout','draft');
+ change('clueWithout','');change('clueWhen','custom');assert.equal(named(),null,'dates not chosen yet leave nothing out');change('clueWithout','draft');change('clueFrom','2021-01-01');assert.match(named().why,/day of a document, mail or photo, or the day the file was last changed/);change('clueWithout','');assert.match(named().why,/last changed/);change('clueWhen','');change('clueWithout','draft');
  const before=asked;run('deskClues').widen();assert.deepEqual([asked-before,named(),applied().without,applied().newest],[1,null,null,true]);
  els.clueFolder.options=[{value:'',textContent:'All folders'},{value:'0',textContent:'/East/Books'}];change('clueFolder','0');assert.deepEqual(named(),{title:'Nothing found in Books',out:'Search all folders'});
 });
@@ -81,6 +86,19 @@ test('range carries actual local midnights including the spring and autumn clock
   assert.ok(els.clueTags.children.some(e=>e.textContent.includes(a)));
  }
  assert.ok(!html.includes('From (UTC)')&&!html.includes('Through (UTC)'));
+});
+test('a typed day takes effect by itself once its year stands there',()=>{
+ const {els,applied,run}=scene(),clocks=[];
+ run('globalThis').setTimeout=f=>clocks.push(f);run('globalThis').clearTimeout=n=>{if(n)clocks[n-1]=null};
+ els.clueWhen.value='custom';els.clueDrawer.emit('change',els.clueWhen);
+ let asked=0;run('deskClues').bind(()=>asked++);
+ const type=(id,value)=>{els[id].value=value;els[id].emit('input')},later=()=>clocks.splice(0).forEach(f=>f?.());
+ for(const half of ['0002-03-01','0020-03-01','0202-03-01'])type('clueFrom',half);later();
+ assert.equal(asked,0);assert.equal(applied().start,null,'half a year is no year');
+ type('clueFrom','2024-03-01');assert.equal(asked,0);later();assert.equal(asked,1);assert.equal(applied().start,'2024-03-01');
+ // Leaving the field afterwards asks no second time.
+ els.clueDrawer.emit('change',els.clueFrom);assert.equal(asked,1);
+ type('clueFrom','');later();assert.equal(asked,2);assert.equal(applied().start,null);
 });
 test('since yesterday begins at the midnight before the last one',()=>{
  const {els,applied,change}=scene();change('clueWhen','yesterday');const d=new Date();d.setHours(0,0,0,0);d.setDate(d.getDate()-1);
@@ -208,4 +226,18 @@ test('omitting a folder is explicit, qualified, and removable without clearing a
  els.clueOmit.checked=true;els.clueDrawer.emit('change',els.clueOmit);
  change('clueFolder','0');assert.ok(!applied().omitFolder);assert.equal(applied().kind,'pdf');
  assert.equal(applied().folder,0);assert.equal(applied().subfolder,null);
+});
+test('only the Space in front is searched, whichever that is, and the filter says its name',()=>{
+ const {els,applied,change,run}=scene();run("globalThis.Shelf={S:{current:3},nameOf:id=>id===3?'Harbour':'Clinic'}");
+ const asked=[];run('deskClues').bind(quiet=>asked.push(!!quiet));const tags=()=>els.clueTags.children.map(e=>e.textContent);
+ assert.ok(els.clueFolder.options.some(o=>o.value==='space'));change('clueFolder','space');
+ assert.deepEqual([applied().space,applied().folder,applied().subfolder],[3,null,null]);assert.deepEqual(tags(),['In “Harbour”']);assert.equal(els.clueSubBox.hidden,true);assert.deepEqual(asked,[false]);
+ assert.deepEqual(JSON.parse(run('JSON.stringify(deskClues.narrowed())')),{title:'Nothing found in “Harbour”',out:'Search all folders'});
+ // Another one is in front: asked anew, but results that are closed stay closed. The same one again asks nothing.
+ run('Shelf.S.current=5;deskClues.follow()');assert.equal(applied().space,5);assert.deepEqual(tags(),['In “Clinic”']);assert.deepEqual(asked,[false,true]);
+ run('deskClues.follow()');assert.equal(asked.length,2);
+ // Taken back and forth with the rest of a search.
+ const kept=applied();change('clueFolder','');assert.equal(applied().space,undefined);run('deskClues.restore('+JSON.stringify(kept)+')');assert.equal(applied().space,5);
+ // Without folders of one's own, as in the guide, there is no such choice.
+ run("deskClues.folders([{folder:0,name:'/a'}])");assert.deepEqual(els.clueFolder.options.map(o=>o.value),['','space','0']);run('deskClues.folders([])');assert.deepEqual(els.clueFolder.options.map(o=>o.value),['']);
 });

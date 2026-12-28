@@ -34,7 +34,7 @@ impl Ears for Told {
         self.now = (text.as_bytes()[0], text[1..3].parse().unwrap());
         self.opened += 1;
         match self.now.0 {
-            NO_DECODER => Err(Piece::Wait("no decoder".into())),
+            NO_DECODER => Err(Piece::Unknown("no decoder".into())),
             _ => Ok(()),
         }
     }
@@ -553,15 +553,19 @@ fn listening_takes_a_third_of_a_slice() -> Result<()> {
 }
 
 #[test]
-fn a_recording_nothing_decodes_waits_with_the_reason() -> Result<()> {
+fn a_recording_nothing_decodes_is_no_waiting_work_and_the_reason_is_told() -> Result<()> {
     let mut shelf = Shelf::new("waits")?;
-    shelf.put("a.wma", "n01", 9)?;
+    shelf.put("a.m4a", "n01", 9)?;
     shelf.put("b.wav", "t01", 1)?;
     let facts = shelf.run(&mut Told::default())?;
-    assert_eq!(facts.waiting_sounds, 1);
+    assert_eq!(facts.waiting_sounds, 0);
     assert_eq!(facts.stopped[&WorkStage::Listening], "no decoder");
-    assert_eq!(shelf.place("a.wma")?.kind, "unread-kind");
+    assert_eq!(shelf.place("a.m4a")?.kind, "unread-kind");
     assert_eq!(shelf.place("b.wav")?.outcome, "full");
+    // A decoder may have come since: every run asks again.
+    let mut ears = Told::default();
+    shelf.run(&mut ears)?;
+    assert_eq!(ears.opened, 1);
     Ok(())
 }
 
@@ -596,6 +600,48 @@ fn a_model_that_fails_on_one_recording_hears_the_others_and_one_that_only_fails_
     let facts = shelf.run(&mut ears)?;
     assert_eq!((facts.waiting_sounds, ears.asked.len()), (5, 2 * FAILURES));
     assert!(facts.stopped[&WorkStage::Listening].contains("ended"));
+    Ok(())
+}
+
+/// A run that is over before it heard anything knows no more than the one before.
+#[test]
+fn a_stop_is_remembered_until_a_recording_is_tried_again() -> Result<()> {
+    let mut shelf = Shelf::new("untried")?;
+    shelf.put("a.mp3", "a01", 1)?;
+    // Then a long one, of which a run hears a part.
+    let tries = [
+        (1, None, 0, 1),
+        (900_000, None, 1, 0),
+        (900_000, Some(3), 3, 0),
+    ];
+    for (ms, most, asked, stopped) in tries {
+        if most.is_some() {
+            shelf.put("long.mp3", "t31", 2)?;
+        }
+        shelf.walk(false, 900_000)?;
+        let bounds = crate::RunBounds {
+            slice_ms: ms,
+            ..Default::default()
+        };
+        let begun = Instant::now();
+        let none = BTreeMap::new();
+        let slice = Slice::new(bounds, false, 1, begun, none, || false, |_| Ok(()))?;
+        slice.stopped_stage(WorkStage::Listening, "ended".into());
+        let mut ears = Told {
+            most,
+            ..Told::default()
+        };
+        let folders = [shelf.folder.clone()];
+        let out = &mut std::io::sink();
+        let ear = Some(&mut ears as &mut dyn Ears);
+        shelf
+            .engine
+            .listen_to_recordings(&slice, &folders, &FolderSource, ear, out)?;
+        assert_eq!(
+            (ears.asked.len(), slice.facts().stopped.len()),
+            (asked, stopped)
+        );
+    }
     Ok(())
 }
 

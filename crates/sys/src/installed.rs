@@ -70,7 +70,7 @@ pub fn enter_unchecked() -> io::Result<()> {
         .map_err(|_| io::Error::other("Installed profile already selected"))
 }
 
-fn beside(old: &Places) -> Places {
+pub(crate) fn beside(old: &Places) -> Places {
     let name = if cfg!(windows) {
         "JustSearch Desktop"
     } else {

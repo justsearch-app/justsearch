@@ -28,7 +28,7 @@
   },
   {
     "name": "ppocr6-small",
-    "for": "Read scanned pages and document pictures on the CPU, where the system has no Tesseract.",
+    "for": "Read scanned pages and document pictures on the CPU, where the system has no Tesseract; beside it, photos of pages once more.",
     "licence": "Apache-2.0",
     "licence_source": [
       "https://huggingface.co/PaddlePaddle/PP-OCRv6_small_det_onnx/blob/28fe5895c24fd108c19eb3e8479f4ab385fbfc62/README.md",
@@ -141,7 +141,7 @@
   },
   {
     "name": "granite-speech-5",
-    "for": "Find talks, voice notes and other recordings from words said in them: WAV files, and on Linux also MP3, M4A, Ogg and others where FFmpeg is installed. Runs on this computer.",
+    "for": "Find talks, voice notes and other recordings from words said in them: MP3, M4A, Ogg, WAV and others. Runs on this computer.",
     "licence": "Apache-2.0",
     "licence_source": [
       "https://huggingface.co/ibm-granite/granite-speech-5.0-470m-turboctc",

@@ -375,7 +375,8 @@ window.Draw=(()=>{
  let off=null;
  function turn(to){
   if(to===on||to&&(!Surface.stands()||$('work').classList.contains('start')))return;
-  if(to){Layout.fold();Surface.unpick();on=true;told=null;since=performance.now();hidden=false;if(tool==='move')tool='pen';off=Escape.add(escape)}
+  // What plays on a card has no Pause while the hand draws.
+ if(to){Layout.fold();Surface.unpick();FileView.hush?.();on=true;told=null;since=performance.now();hidden=false;if(tool==='move')tool='pen';off=Escape.add(escape)}
   else{since=performance.now();call();done();const held=document.activeElement!==input;on=false;chosen=null;off?.();off=null;if(held)back()}
   stand();paint();if(to)focus();else Layout.slim?.();announce(to?t('Drawing. Escape ends it.'):t('Drawing ended.'));
  }

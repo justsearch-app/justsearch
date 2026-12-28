@@ -2,6 +2,7 @@
 //! enqueues requests. A shell message can refer to an existing choice or to an
 //! uncommitted selection from the native dialog; it cannot prescribe a path.
 use crate::{
+    kept::{COUNTING, Kept},
     model_tools::{LOOK, MEANING, READER, usable},
     support::{Trouble, trouble},
 };
@@ -39,6 +40,19 @@ enum Request {
     Search {
         job: crate::search::Query,
     },
+    Gather {
+        id: u32,
+        at: String,
+        #[serde(default)]
+        revision: u32,
+        #[serde(default)]
+        names: Vec<String>,
+    },
+    Collect {
+        choice: crate::collect::Choice,
+    },
+    #[serde(skip)]
+    Collected(Box<crate::collect::Order>),
     Hold {
         ticket: Option<String>,
     },
@@ -48,6 +62,10 @@ enum Request {
     CancelOpen,
     Space {
         action: crate::shelf::Action,
+    },
+    /// The Space as a folder of copies, for somebody else.
+    Folder {
+        ask: crate::shelf::Ask,
     },
     Preview {
         id: u32,
@@ -103,6 +121,10 @@ enum Request {
     Pick {
         id: u32,
     },
+    /// How many files programs keep in a folder that was picked.
+    Kept {
+        choice: u32,
+    },
     Apply {
         id: u32,
         seen: String,
@@ -124,6 +146,8 @@ enum Request {
     Leave,
     WholeScreen,
     KeptData,
+    /// What was read from files that are gone goes now.
+    Forget,
     DeleteData,
     /// Only after the person pressed Send.
     Feedback {
@@ -143,6 +167,27 @@ enum Request {
     Unread {
         id: u32,
     },
+    /// Which files a search reaches were read only in part.
+    Partly {
+        ask: crate::partly::Ask,
+    },
+    /// This file is to be read before all others.
+    ReadNext {
+        ticket: String,
+    },
+    /// Reading goes on although no power is connected, until it was once again.
+    Battery,
+    StopModel,
+    /// An earlier search that found nothing, asked once more beside the one in use.
+    Again {
+        id: u32,
+        job: crate::search::Query,
+    },
+    /// News of later versions: the person's answer, or a press on a button for it.
+    Updates {
+        id: u32,
+        act: crate::updates::Act,
+    },
 }
 
 #[derive(Deserialize)]
@@ -158,6 +203,9 @@ enum Change {
     Add {
         choice: u32,
         replace: Option<usize>,
+        /// Without what programs keep in it.
+        #[serde(default)]
+        without: bool,
     },
     Remove {
         folder: usize,
@@ -218,6 +266,16 @@ fn choosable(folder: &Path, profile: &Path, installed: bool) -> bool {
     !jsr_sys::path_within(folder, profile) && (installed || !jsr_sys::path_within(profile, folder))
 }
 
+/// Where a person may save a folder: anywhere but among what JustSearch keeps for itself.
+fn place_for_a_folder(path: &Path, profile: &Path) -> Option<PathBuf> {
+    let place = jsr_sys::canonical_form(path.canonicalize().ok()?);
+    let own = jsr_sys::installed::private_folders();
+    let own = own.iter().map(PathBuf::as_path).chain([profile]);
+    let free = !own.into_iter().any(|own| jsr_sys::path_within(&place, own))
+        || jsr_engine::plant("desktop-folder-into-the-profile");
+    (place.is_dir() && free).then_some(place)
+}
+
 fn allowed_directory(path: &Path, profile: &Path) -> Option<PathBuf> {
     if !path.is_absolute() {
         return None;
@@ -230,6 +288,13 @@ fn allowed_directory(path: &Path, profile: &Path) -> Option<PathBuf> {
             .any(|private| jsr_sys::path_within(&canonical, private))
         && jsr_sys::installed::previous_folder_pointing_to(&canonical).is_none())
     .then_some(canonical)
+}
+
+fn chosen_folders(programs: &Path) -> Vec<PathBuf> {
+    Mine::new(programs)
+        .and_then(|mine| mine.settings())
+        .map(|s| s.settings.folders.into_iter().map(|f| f.path).collect())
+        .unwrap_or_default()
 }
 
 pub(super) fn revision(settings: &Settings) -> String {
@@ -276,10 +341,27 @@ impl Shown {
     }
 }
 
+/// How often the desk looks at how things stand, while something works and otherwise.
+const WORKING: Duration = Duration::from_millis(330);
+const QUIET: Duration = Duration::from_secs(1);
+/// A look that takes longer than this is followed by a rest of four times as long, but no longer
+/// than eight seconds: on a slow disk or a profile in the network it would never end otherwise.
+const SLOW: Duration = Duration::from_millis(200);
+const MOST_REST: Duration = Duration::from_secs(8);
+
+/// From the beginning of one look to the next.
+fn pause(interval: Duration, took: Duration) -> Duration {
+    if took <= SLOW || jsr_engine::plant("desktop-looks-without-rest") {
+        return interval;
+    }
+    interval.max(took + (took * 4).min(MOST_REST))
+}
+
 /// What the window's thread leaves to the desk.
 enum Told {
     Asked(Box<Request>),
     Folders(u32, Vec<PathBuf>),
+    Placed(u32, Option<PathBuf>),
     Dropped(Vec<PathBuf>),
     Closing,
 }
@@ -291,9 +373,11 @@ fn to_save(waiting: impl Iterator<Item = Told>) -> impl Iterator<Item = Request>
             Request::Apply { .. } | Request::FeedbackDraft { .. } => {
                 !jsr_engine::plant("desktop-last-change-lost")
             }
+            Request::Collected(_) => true,
             Request::Space { action } => {
                 action.changes() && !jsr_engine::plant("desktop-last-stroke-lost")
             }
+            Request::Updates { act, .. } => act.answers(),
             _ => false,
         }),
         _ => None,
@@ -307,6 +391,12 @@ const UNSAVED: &str =
 pub fn start(port: Port, programs: PathBuf, profile: PathBuf) -> Result<impl Fn(Input), Failure> {
     let (send, recv) = mpsc::sync_channel::<Told>(64);
     let closing = Arc::new(AtomicBool::new(false));
+    // Whether an update may follow: a person closed the window, and nothing was lost by it.
+    let (person, lost) = (
+        Arc::new(AtomicBool::new(false)),
+        Arc::new(AtomicBool::new(false)),
+    );
+    let (by_person, was_lost) = (person.clone(), lost.clone());
     let stop = closing.clone();
     let out = port.clone();
     let rack = crate::search::Rack::default();
@@ -314,6 +404,8 @@ pub fn start(port: Port, programs: PathBuf, profile: PathBuf) -> Result<impl Fn(
     let preview = crate::preview::Preview::start(out.clone(), programs.clone())?;
     let views = crate::views::Views::start(out.clone(), programs.clone());
     let shown = views.clone();
+    let saver = crate::shelf::Saver::default();
+    let saved = saver.clone();
     let players = crate::play::Players::new(out.clone(), programs.clone());
     let played = players.clone();
     let door = crate::original::Door::start(out.clone(), programs.clone())?;
@@ -323,6 +415,7 @@ pub fn start(port: Port, programs: PathBuf, profile: PathBuf) -> Result<impl Fn(
     let models = search.clone();
     let told = out.clone();
     let shelf_out: crate::shelf::Out = Arc::new(move |data| post(&told, data));
+    let collector = crate::collect::Collector::start(programs.clone(), shelf_out.clone())?;
     let window = out.clone();
     let clip: crate::shelf::Clip =
         Box::new(
@@ -332,6 +425,7 @@ pub fn start(port: Port, programs: PathBuf, profile: PathBuf) -> Result<impl Fn(
             },
         );
     rack.1.start(programs.clone(), clip, shelf_out.clone())?;
+    let shelf = rack.1.clone();
     thread::Builder::new()
         .name("letter-work".into())
         .spawn(move || {
@@ -340,12 +434,17 @@ pub fn start(port: Port, programs: PathBuf, profile: PathBuf) -> Result<impl Fn(
                 search: models,
                 rack,
                 shelf_out,
+                saver,
                 shelf_index: (Value::Null, Value::Null),
                 reader,
                 preview,
                 views,
                 players,
                 scope: String::new(),
+                standing: jsr_api::personal::Standing::default(),
+                told: Value::Null,
+                looked: Duration::ZERO,
+                rests: false,
                 programs,
                 profile,
                 choices: HashMap::new(),
@@ -353,6 +452,8 @@ pub fn start(port: Port, programs: PathBuf, profile: PathBuf) -> Result<impl Fn(
                 sequence: 0,
                 picking: None,
                 run: None,
+                forgetting: None,
+                forgot: None,
                 queued: false,
                 observing: false,
                 first: false,
@@ -364,6 +465,9 @@ pub fn start(port: Port, programs: PathBuf, profile: PathBuf) -> Result<impl Fn(
                 chain_ready: false,
                 quiet_since: Instant::now(),
                 mains: Lately::default(),
+                battery: false,
+                next: crate::waiting::Next::default(),
+                again: crate::errand::Errand::default(),
                 search_models: [false; 2],
                 text_reader: Lately::default(),
                 reader_nudged: false,
@@ -371,18 +475,18 @@ pub fn start(port: Port, programs: PathBuf, profile: PathBuf) -> Result<impl Fn(
                 assistants: crate::assistants::Panel::default(),
                 shortcut: crate::assistants::Panel::default(),
                 letterbox: crate::feedback::Letterbox::open(),
+                updates: crate::updates::Watch::new(),
                 leaving: false,
             };
             let mut tick = Instant::now();
             let mut deleting = false;
             while !stop.load(Ordering::Acquire) {
                 let active = desk.run.is_some() || desk.observing || desk.transfers.busy();
-                let interval = if active {
-                    Duration::from_millis(330)
-                } else {
-                    Duration::from_secs(8)
-                };
-                let remaining = interval.saturating_sub(tick.elapsed());
+                let interval = pause(if active { WORKING } else { QUIET }, desk.looked);
+                let mut remaining = interval.saturating_sub(tick.elapsed());
+                if desk.run.is_some() {
+                    remaining = remaining.min(WORKING);
+                }
                 match recv.recv_timeout(remaining) {
                     Ok(Told::Asked(request)) => match *request {
                         Request::DeleteData => match crate::delete_data::start(&desk.programs) {
@@ -395,11 +499,12 @@ pub fn start(port: Port, programs: PathBuf, profile: PathBuf) -> Result<impl Fn(
                         request => desk.request(request),
                     },
                     Ok(Told::Folders(id, folders)) => desk.picked(id, folders),
+                    Ok(Told::Placed(space, into)) => desk.placed(space, into),
                     Ok(Told::Dropped(paths)) => desk.dropped(paths),
                     Ok(Told::Closing) | Err(RecvTimeoutError::Disconnected) => break,
                     Err(RecvTimeoutError::Timeout) => {}
                 }
-                if desk.first && tick.elapsed() >= interval {
+                if desk.first && (tick.elapsed() >= interval || desk.run_is_over()) {
                     tick = Instant::now();
                     desk.tick();
                 } else if !desk.first {
@@ -409,14 +514,17 @@ pub fn start(port: Port, programs: PathBuf, profile: PathBuf) -> Result<impl Fn(
             if !deleting {
                 desk.save_last(recv.try_iter());
             }
-            desk.finish();
+            let whole = desk.finish() && !was_lost.load(Ordering::Acquire);
+            if by_person.load(Ordering::Acquire) && !deleting && whole {
+                desk.updates.leave(&desk.programs);
+            }
             desk.port.close();
         })?;
     let replay = std::cell::RefCell::new(crate::resume::Session::default());
     Ok(move |event| {
         let work = match event {
             Input::Message(text) => {
-                let Ok(request) = serde_json::from_str::<Request>(&text) else {
+                let Ok(mut request) = serde_json::from_str::<Request>(&text) else {
                     return problem(&port, "That action wasn't recognised. Try again.");
                 };
                 let serial = match &request {
@@ -432,6 +540,12 @@ pub fn start(port: Port, programs: PathBuf, profile: PathBuf) -> Result<impl Fn(
                     _ => 0,
                 };
                 replay.borrow_mut().observe(serial);
+                // What lies in a Space is known here, for a search and for one asked once more.
+                if let Request::Search { job } | Request::Again { job, .. } = &mut request
+                    && let Some(space) = job.clues.space()
+                {
+                    job.clues.among(shelf.lying(space));
+                }
                 match request {
                     Request::Remember { view } => return replay.borrow_mut().remember(view),
                     Request::Settings { open } => return replay.borrow_mut().settings(open),
@@ -445,10 +559,17 @@ pub fn start(port: Port, programs: PathBuf, profile: PathBuf) -> Result<impl Fn(
                     }
                     Request::Search { job } => {
                         if job.from == 0 {
+                            collector.replace(Some(job.clone()));
                             door.cancel()
                         }
                         return search.ask(job);
                     }
+                    Request::Gather {
+                        id,
+                        at,
+                        revision,
+                        names,
+                    } => return collector.ask(id, at, revision, names),
                     Request::Examples { scope } => return examples.ask(scope),
                     Request::CancelOpen => return door.cancel(),
                     Request::Open { job } => {
@@ -466,26 +587,42 @@ pub fn start(port: Port, programs: PathBuf, profile: PathBuf) -> Result<impl Fn(
                     Request::Apply { .. } | Request::Pick { .. } => door.cancel(),
                     _ => {}
                 }
+                let request = match request {
+                    Request::Collect { choice } => match collector.order(choice) {
+                        Ok(order) => Request::Collected(order),
+                        Err(why) => return problem(&port, &why),
+                    },
+                    other => other,
+                };
                 Told::Asked(request.into())
             }
             Input::Folders(id, folders) => Told::Folders(id, folders),
+            Input::Placed(space, into) => Told::Placed(space, into),
             Input::Dropped(paths) => Told::Dropped(paths),
             Input::ViewLost { ended } => {
                 crate::events::record(crate::events::Event::Lost);
                 replay.borrow_mut().lost(shown.lost(ended));
                 played.clear();
                 door.cancel();
+                collector.replace(None);
                 search.cancel();
                 return targets.forget();
             }
-            Input::Closing => {
+            Input::Closing { person: closed } => {
+                person.store(closed, Ordering::Release);
+                collector.replace(None);
                 search.stop();
                 door.cancel();
                 shown.clear();
                 played.clear();
+                saved.leave();
                 closing.store(true, Ordering::Release);
                 let last = port.clone();
-                targets.1.leave(move || last.last_word(UNSAVED));
+                let lost = lost.clone();
+                targets.1.leave(move || {
+                    lost.store(true, Ordering::Release);
+                    last.last_word(UNSAVED);
+                });
                 Told::Closing
             }
         };
@@ -600,7 +737,7 @@ impl Lately {
 /// How things stand: the choices, and what is kept about the files.
 struct Stand {
     mine: Mine,
-    settings: Settings,
+    settings: Arc<Settings>,
     view: jsr_api::personal::StateView,
     /// The languages scans wait for, and whether they wait for one and for a reader.
     missing: Vec<String>,
@@ -608,20 +745,45 @@ struct Stand {
 }
 
 impl Stand {
+    /// Everything read from the disk: for whatever is decided or begun by it.
     fn now(programs: &Path) -> Result<Self, String> {
         let mine = Mine::new(programs).map_err(|e| e.to_string())?;
         let settings = mine.settings().map_err(|e| e.to_string())?.settings;
         let view = mine.state();
+        Ok(Self::of(mine, Arc::new(settings), view))
+    }
+
+    fn of(mine: Mine, settings: Arc<Settings>, view: jsr_api::personal::StateView) -> Self {
         let wait = view.waiting_for_languages.as_ref();
         let missing = missing_languages(wait, &view.json, &settings);
-        Ok(Self {
+        Self {
             waits: (!missing.is_empty(), view.waiting_for_reader.is_some()),
             mine,
             settings,
             view,
             missing,
-        })
+        }
     }
+}
+
+/// Reading comes to rest only by a look that reads everything, never by what was only kept.
+/// `look` is told whether to read anew and gives what it found and whether reading rests by it.
+fn settled<T>(rested: bool, mut look: impl FnMut(bool) -> (T, bool)) -> T {
+    let (found, rests) = look(false);
+    if rests && !rested && !jsr_engine::plant("desktop-rests-by-what-is-kept") {
+        return look(true).0;
+    }
+    found
+}
+
+/// Whether the page is told `frame`. What it knows already is said again only where it asked:
+/// it draws anew with every status.
+fn news(told: &mut Value, frame: &Value, asked: bool) -> bool {
+    if *told == *frame && !jsr_engine::plant("desktop-says-the-same-again") {
+        return asked && !jsr_engine::plant("desktop-leaves-a-question-open");
+    }
+    told.clone_from(frame);
+    true
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -630,7 +792,38 @@ enum Pass {
     Full,
     /// A full one the chain began: it finishes its slice when the window closes.
     Chained,
+    /// Only the files the person asked for, on battery. It too finishes.
+    Asked,
     Rebuild(u64),
+}
+
+/// A folder the person may choose, and what programs keep in it.
+struct Staged {
+    path: PathBuf,
+    kept: Arc<Kept>,
+}
+
+/// Stands among the names left out in a folder for all that programs store in it. No name of a
+/// file or folder can be written like this.
+const PROGRAMS: &str = "/programs";
+
+fn omitted(folder: &jsr_settings::ChosenFolder) -> Vec<&str> {
+    let programs = !folder.homes_without_programs().is_empty();
+    let names = folder.left_out.iter().map(String::as_str);
+    programs
+        .then_some(PROGRAMS)
+        .into_iter()
+        .chain(names)
+        .collect()
+}
+
+/// A folder newly chosen, without what programs store in it where the person left that out.
+fn adding(path: &Path, without: bool) -> Edit {
+    if without && !jsr_engine::plant("program-files-taken-in-unasked") {
+        Edit::AddWithoutPrograms(path.to_owned())
+    } else {
+        Edit::Add(path.to_owned())
+    }
 }
 
 struct Desk {
@@ -638,6 +831,7 @@ struct Desk {
     search: crate::search::Search,
     rack: crate::search::Rack,
     shelf_out: crate::shelf::Out,
+    saver: crate::shelf::Saver,
     /// The index the files on the right side were last looked at in.
     shelf_index: (Value, Value),
     reader: crate::reading::Reader,
@@ -645,14 +839,25 @@ struct Desk {
     views: crate::views::Views,
     players: crate::play::Players,
     scope: String,
+    /// What is known of how things stand from one look to the next, for what is shown only.
+    standing: jsr_api::personal::Standing,
+    /// The status the page was told last.
+    told: Value,
+    /// How long the last look took.
+    looked: Duration,
+    /// Reading has nothing to go on with, by the last look.
+    rests: bool,
     programs: PathBuf,
     profile: PathBuf,
-    choices: HashMap<u32, PathBuf>,
+    choices: HashMap<u32, Staged>,
     /// What the page was told of the settings, the newest last.
     shown: VecDeque<Shown>,
     sequence: u32,
     picking: Option<u32>,
     run: Option<(Child, Pass)>,
+    /// "Forget now": its program while it works, then how it ended.
+    forgetting: Option<Child>,
+    forgot: Option<&'static str>,
     queued: bool,
     observing: bool,
     first: bool,
@@ -669,6 +874,10 @@ struct Desk {
     quiet_since: Instant,
     /// Whether the computer is on mains power.
     mains: Lately,
+    /// "Go on with the battery", until the computer is on mains again.
+    battery: bool,
+    next: crate::waiting::Next,
+    again: crate::errand::Errand,
     /// Whether the meaning model and the picture model were usable at the last report: the
     /// removal of either stops the search's kept models at once.
     search_models: [bool; 2],
@@ -680,6 +889,7 @@ struct Desk {
     assistants: crate::assistants::Panel,
     shortcut: crate::assistants::Panel,
     letterbox: crate::feedback::Letterbox,
+    updates: crate::updates::Watch,
     /// The window is closing: nothing new begins.
     leaving: bool,
 }
@@ -692,10 +902,16 @@ impl Desk {
             | Request::Settings { .. }
             | Request::Anew
             | Request::Search { .. }
+            | Request::Collect { .. }
+            | Request::Gather { .. }
             | Request::Examples { .. }
             | Request::Open { .. }
             | Request::CancelOpen
             | Request::DeleteData => {}
+            Request::Collected(order) => match order.action(&self.programs) {
+                Ok(action) => self.request(Request::Space { action }),
+                Err(why) => self.problem(&why),
+            },
             Request::View { ask } => self.views.ask(ask, &self.rack),
             Request::Play { ask } => self.players.ask(ask, &self.rack),
             Request::Preview { id, jobs } => self.preview.request(id, jobs, &self.rack),
@@ -704,6 +920,12 @@ impl Desk {
                 rack.1
                     .action(action, |ticket| rack.find(ticket), &self.shelf_out);
             }
+            Request::Folder { ask } => match ask {
+                crate::shelf::Ask::Save { space } if !self.saver.busy() => self.port.place(space),
+                crate::shelf::Ask::Save { .. } => {}
+                crate::shelf::Ask::Stop => self.saver.stop(),
+                crate::shelf::Ask::Show => self.saver.show(&self.shelf_out),
+            },
             Request::Read { job } => self.reader.send(job, &self.rack, &self.port),
             Request::Hold { ticket } => {
                 let result = self.rack.hold(ticket.as_deref());
@@ -720,6 +942,7 @@ impl Desk {
                     post(&self.port, unsent);
                 }
                 if matches!(request, Request::Start) {
+                    self.updates.tell(&self.port);
                     crate::guide::start(&self.port, &self.programs, &self.rack.1);
                 }
                 let looks = looks(&request);
@@ -734,13 +957,17 @@ impl Desk {
                         stale(&now.view.json["runs"], placed, time)
                     })
                 } else {
-                    looks.folders && self.run.is_none() && self.back_due()
+                    // A file that moved a minute ago is found again now, not at the next turn.
+                    looks.folders
+                        && self.run.is_none()
+                        && (self.back_due() || self.rack.1.missed() && self.due(|_, _| true))
                 };
                 if due && !self.observing && self.start_run(Pass::Light).is_ok() {
                     self.report();
                 }
             }
             Request::Places => self.places(),
+            Request::Kept { choice } => self.count_kept(choice),
             Request::Pick { id } if self.picking.is_none() => {
                 self.picking = Some(id);
                 self.port.pick(id);
@@ -793,14 +1020,52 @@ impl Desk {
             }
             Request::Leave => self.port.leave(),
             Request::WholeScreen => self.port.whole_screen(),
+            Request::Forget => {
+                if self.forgetting.is_none() {
+                    self.forget();
+                }
+                self.report()
+            }
             Request::KeptData => post(&self.port, crate::delete_data::kept()),
             Request::Feedback { id, text, email } => {
                 self.letterbox.send(&self.port, id, &text, &email)
             }
             Request::FeedbackDraft { draft } => self.letterbox.keep(draft),
             Request::FeedbackSeen { ids } => self.letterbox.seen(&ids),
+            Request::Updates { id, act } => self.updates.act(&self.port, id, act),
             Request::Unread { id } => {
                 crate::unread::ask(id, &self.port, &self.programs, &self.rack)
+            }
+            Request::ReadNext { ticket } => {
+                let asked = self.rack.find(&ticket);
+                match asked.and_then(|item| self.next.ask(&self.programs, item)) {
+                    Ok(()) => self.start_next(),
+                    Err(why) => self.problem(&why),
+                }
+                self.report()
+            }
+            Request::Battery => {
+                self.battery = true;
+                // Pressed just now: no quiet minute before it.
+                let ago = Instant::now().checked_sub(crate::chain::QUIET);
+                self.quiet_since = ago.unwrap_or(self.quiet_since);
+                self.report()
+            }
+            Request::StopModel => {
+                self.transfers.stop();
+                self.models()
+            }
+            Request::Again { id, job } => {
+                let (search, programs) = (self.search.clone(), self.programs.clone());
+                self.again.run(&self.port, ("again", id), "busy", move || {
+                    search.once(&programs, job)
+                });
+            }
+            Request::Partly { mut ask } => {
+                if let Some(space) = ask.clues.space() {
+                    ask.clues.among(self.rack.1.lying(space));
+                }
+                crate::partly::ask(ask, &self.port, &self.programs)
             }
             Request::FetchModel { name, digest } => {
                 let result = Mine::new(&self.programs)
@@ -853,6 +1118,43 @@ impl Desk {
     // Only native dialog, native DnD and native known-folder results reach this
     // pool. Javascript can neither choose a path string nor commit a drop by itself.
     fn stage(&mut self, paths: Vec<PathBuf>) -> Vec<Value> {
+        let mut folders = self.put_up(paths);
+        let mut chosen = None;
+        for folder in &mut folders {
+            let id = folder["choice"]
+                .as_u64()
+                .and_then(|id| u32::try_from(id).ok());
+            let kept = id.and_then(|id| Some(self.choices.get(&id)?.kept.clone()));
+            let Some(kept) = kept.filter(|kept| !kept.mail.is_empty()) else {
+                continue;
+            };
+            let chosen = chosen.get_or_insert_with(|| chosen_folders(&self.programs));
+            let mail = kept.mail.iter().filter(|at| !chosen.contains(at)).cloned();
+            folder["mail"] = json!(self.put_up(mail.collect()));
+        }
+        folders
+    }
+
+    /// Said when the person sees that these files stay out: how many that is.
+    fn count_kept(&self, choice: u32) {
+        let Some(kept) = self.choices.get(&choice).map(|s| s.kept.clone()) else {
+            return;
+        };
+        let port = self.port.clone();
+        let count = move || {
+            let (files, all) = kept.count(COUNTING);
+            post(
+                &port,
+                json!({"kind":"kept","choice":choice,"files":files,"all":all}),
+            );
+        };
+        // Without a thread the screen says the names alone.
+        let _ = thread::Builder::new()
+            .name("letter-kept".into())
+            .spawn(count);
+    }
+
+    fn put_up(&mut self, paths: Vec<PathBuf>) -> Vec<Value> {
         if paths.len() > 512 {
             self.problem("Choose fewer folders at once.");
             return vec![];
@@ -866,7 +1168,7 @@ impl Desk {
             if !seen.insert(path.clone()) {
                 continue;
             }
-            let choice = if let Some((&id, _)) = self.choices.iter().find(|(_, p)| **p == path) {
+            let choice = if let Some((&id, _)) = self.choices.iter().find(|(_, s)| s.path == path) {
                 id
             } else {
                 if self.choices.len() >= 4096 {
@@ -877,10 +1179,13 @@ impl Desk {
                     break;
                 };
                 self.sequence = id;
-                self.choices.insert(id, path.clone());
+                let kept = Arc::new(Kept::look(&path));
+                let path = path.clone();
+                self.choices.insert(id, Staged { path, kept });
                 id
             };
-            selected.push(json!({"choice":choice,"name":display(&path)}));
+            let names = self.choices.get(&choice).map(|s| &s.kept.names);
+            selected.push(json!({"choice":choice,"name":display(&path),"kept":names}));
         }
         selected
     }
@@ -899,12 +1204,13 @@ impl Desk {
         }
         // Thunderbird folders no chosen folder holds; added only by a press. Its saved
         // passwords and keys are left out by default like a browser's.
-        let chosen: Vec<PathBuf> = Mine::new(&self.programs)
-            .and_then(|mine| mine.settings())
-            .map(|s| s.settings.folders.into_iter().map(|f| f.path).collect())
-            .unwrap_or_default();
+        let settings = Mine::new(&self.programs).and_then(|mine| mine.settings());
+        let chosen = settings.as_ref().ok().map(|s| &s.settings);
         let mut mail = Vec::new();
-        for root in jsr_sys::window::thunderbird_folders(&chosen) {
+        for root in jsr_sys::window::thunderbird_folders(&[]) {
+            if chosen.is_some_and(|s| !offered(s, &root)) {
+                continue;
+            }
             let staged = self.stage(vec![root.clone()]);
             if !staged.is_empty() {
                 mail.push(json!({"name":display(&root),"folders":staged}));
@@ -947,6 +1253,19 @@ impl Desk {
         );
     }
 
+    /// The person said where the folder of this Space goes, or thought better of it.
+    fn placed(&mut self, space: u32, into: Option<PathBuf>) {
+        let Some(into) = into else { return };
+        match place_for_a_folder(&into, &self.profile) {
+            Some(into) => {
+                let (shelf, out) = (&self.rack.1, &self.shelf_out);
+                self.saver
+                    .save(shelf, self.programs.clone(), space, into, out)
+            }
+            None => self.problem("Nothing can be saved there. Choose another place."),
+        }
+    }
+
     /// The window closes with these still waiting: what the person changed a moment before
     /// is saved, and no check begins for it any more.
     fn save_last(&mut self, waiting: impl Iterator<Item = Told>) {
@@ -962,8 +1281,9 @@ impl Desk {
                     let _ = self.apply(seen, changes, display, &mut 0, &mut false);
                 }
                 Request::FeedbackDraft { draft } => self.letterbox.keep(draft),
+                Request::Updates { act, .. } => drop(self.updates.save(&act)),
                 // The shelf saves until it hears that nothing more comes.
-                space @ Request::Space { .. } => self.request(space),
+                space @ (Request::Space { .. } | Request::Collected(_)) => self.request(space),
                 _ => {}
             }
         }
@@ -1008,9 +1328,13 @@ impl Desk {
         for action in changes {
             let mut more = None;
             let edit = match action {
-                Change::Add { choice, replace } => {
+                Change::Add {
+                    choice,
+                    replace,
+                    without,
+                } => {
                     used.push(choice);
-                    let path = self
+                    let Staged { path, .. } = self
                         .choices
                         .get(&choice)
                         .ok_or("Choose the folder again.")?;
@@ -1022,7 +1346,7 @@ impl Desk {
                             from: folder(i)?,
                             to: path.clone(),
                         },
-                        None => Edit::Add(path.clone()),
+                        None => adding(path, without),
                     }
                 }
                 Change::Remove { folder: id } => match folder(id) {
@@ -1038,6 +1362,7 @@ impl Desk {
                 } => {
                     let folder = id.map(folder).transpose()?;
                     let mut entry = entry;
+                    let programs = folder.as_ref().filter(|_| entry == PROGRAMS);
                     if omit && typed {
                         let (mut forms, none) =
                             crate::leave_out::forms(&mine, &initial, folder.as_deref(), &entry)?;
@@ -1051,10 +1376,16 @@ impl Desk {
                         }
                         entry = forms.pop().unwrap_or(entry);
                     }
-                    Edit::Exclusion {
-                        folder,
-                        entry,
-                        leave_out: omit,
+                    match programs {
+                        Some(folder) => Edit::Programs {
+                            folder: folder.clone(),
+                            leave_out: omit,
+                        },
+                        None => Edit::Exclusion {
+                            folder,
+                            entry,
+                            leave_out: omit,
+                        },
                     }
                 }
                 Change::Work { state } => Edit::Work(state),
@@ -1131,6 +1462,16 @@ impl Desk {
         }
     }
 
+    /// A program of its own: it also works while reading is paused, and stops a run that reads.
+    fn forget(&mut self) {
+        let child = Mine::new(&self.programs)
+            .ok()
+            .and_then(|mine| crate::support::program(mine.programs()))
+            .and_then(|exe| forget_command(&exe, &self.programs).spawn().ok());
+        self.forgot = child.is_none().then_some("failed");
+        self.forgetting = child;
+    }
+
     fn start_run(&mut self, pass: Pass) -> Result<(), Trouble> {
         self.start_run_in_scope(pass, None)
     }
@@ -1142,7 +1483,7 @@ impl Desk {
     ) -> Result<(), Trouble> {
         let rebuild = match pass {
             Pass::Rebuild(revision) => Some(revision),
-            Pass::Light | Pass::Full | Pass::Chained => None,
+            Pass::Light | Pass::Full | Pass::Chained | Pass::Asked => None,
         };
         let now = Stand::now(&self.programs)?;
         let (mine, settings, state) = (&now.mine, &now.settings, &now.view.json);
@@ -1185,19 +1526,52 @@ impl Desk {
         if pass == Pass::Light {
             command.arg("--light");
         }
+        if pass == Pass::Asked {
+            command.arg("--asked-files");
+        }
         let child = command
             .spawn()
             .map_err(|e| trouble("no-start", format!("Can't start the folder check: {e}")))?;
         if matches!(pass, Pass::Full | Pass::Chained) {
             let index = state["index"]["found"] == "ok";
             self.chain
-                .started(index.then(|| crate::chain::stages(state, now.waits.0, now.waits.1)));
+                .started(index.then(|| crate::chain::stages(state, now.waits)));
         }
         self.run = Some((child, pass));
         Ok(())
     }
 
+    /// The window's own run has ended; what that changes is not left for the next look.
+    fn run_is_over(&mut self) -> bool {
+        let run = self.run.as_mut();
+        run.is_some_and(|(child, _)| matches!(child.try_wait(), Ok(Some(_))))
+    }
+
+    /// The file somebody asked for is read as soon as no other run is in the way: one that reads
+    /// ends by itself for it. On battery that file alone.
+    fn start_next(&mut self) {
+        let busy = self.run.is_some() || self.observing || self.forgetting.is_some();
+        if !self.next.due() || busy || self.leaving || self.model_check_due {
+            return;
+        }
+        let Ok(mine) = Mine::new(&self.programs) else {
+            return;
+        };
+        // While reading is paused the request waits; resuming begins a run, which takes it.
+        let paused = |s: &Settings| s.work == Work::Paused;
+        if mine.settings().map_or(true, |s| paused(&s.settings)) {
+            return;
+        }
+        let asked = jsr_api::personal::next::files(mine.places()).len();
+        if self.next.begins(asked) {
+            let powered = self.battery || self.mains.or_ask(jsr_sys::power::on_mains);
+            let pass = if powered { Pass::Chained } else { Pass::Asked };
+            let _ = self.start_run(pass);
+        }
+    }
+
     fn tick(&mut self) {
+        self.updates.tick(&self.port);
         if let Some(ok) = self.transfers.finished() {
             self.model_check_due |= ok;
             self.models();
@@ -1218,9 +1592,29 @@ impl Desk {
                 }
             }
         }
-        self.report();
+        match self.forgetting.as_mut().map(Child::try_wait) {
+            Some(Ok(Some(status))) => {
+                self.forgetting = None;
+                self.forgot = Some(forgot(status.code()));
+                self.rack.1.forgot();
+            }
+            Some(_) => self.search.let_go(),
+            None => {}
+        }
+        self.tell(false);
+        if self.next.due() && self.run.is_none() {
+            self.start_next();
+            if self.run.is_some() {
+                self.report();
+            }
+        }
         // While the window is open, reading goes on: see chain.rs.
-        if self.chain_ready && self.run.is_none() && !self.observing && !self.model_check_due {
+        if self.chain_ready
+            && self.forgetting.is_none()
+            && self.run.is_none()
+            && !self.observing
+            && !self.model_check_due
+        {
             self.chain_ready = false;
             if self.start_run(Pass::Chained).is_ok() {
                 self.report();
@@ -1246,10 +1640,13 @@ impl Desk {
         self.quiet_since = Instant::now();
         if matches!(pass, Pass::Full | Pass::Chained)
             && code != Some(3)
-            && let Some((stages, signature)) = self.chain_view()
+            && let Some((look, stages, signature)) = self.chain_view()
         {
-            self.chain.ended(stages, code == Some(0), signature);
+            // Asked for while it ran: it ended to make room for that file.
+            let asked = self.next.due();
+            (self.chain).learn(asked, &look, stages, code == Some(0), signature);
         }
+        self.next.ended(code);
         if let (Pass::Rebuild(revision), Some(4)) = (pass, code) {
             // Only the child knows whether durable coverage actually grew.
             // Validate the same choices again before another bounded pass.
@@ -1268,25 +1665,44 @@ impl Desk {
         }
     }
 
+    /// The answer to something the person or the page did.
     fn report(&mut self) {
-        let frame = self
-            .snapshot()
-            .unwrap_or_else(|message| json!({"kind":"blocked","message":message}));
-        post(&self.port, frame);
+        self.tell(true);
     }
 
-    /// Work a run can do now and what a stuck chain waits to see change.
-    fn chain_view(&self) -> Option<([u64; 4], String)> {
+    fn tell(&mut self, asked: bool) {
+        let found = settled(self.rests, |anew| {
+            if anew {
+                self.standing.forget();
+            }
+            let found = self.snapshot();
+            (found, self.rests)
+        });
+        let frame = found.unwrap_or_else(|message| json!({"kind":"blocked","message":message}));
+        if news(&mut self.told, &frame, asked) {
+            post(&self.port, frame);
+        }
+    }
+
+    /// How the last full runs went, work a run can do now and what a stuck chain waits to see
+    /// change.
+    fn chain_view(&self) -> Option<(jsr_api::personal::FullLook, [u64; 5], String)> {
         let now = Stand::now(&self.programs).ok()?;
         let (state, waits) = (&now.view.json, now.waits);
         Some((
-            crate::chain::stages(state, waits.0, waits.1),
+            now.view.full_look.clone(),
+            crate::chain::stages(state, waits),
             crate::chain::signature(state, now.settings.change, waits),
         ))
     }
 
     fn snapshot(&mut self) -> Result<Value, String> {
-        let now = Stand::now(&self.programs)?;
+        let began = Instant::now();
+        let found = self.standing.look(&self.programs);
+        self.looked = began.elapsed();
+        let found = found.map_err(|e| e.to_string())?;
+        let (rebuild, asked_for, kept) = (found.rebuild, found.next, found.window);
+        let now = Stand::of(found.mine, found.settings, found.view);
         readable(&now.view.json)?;
         let Stand {
             mine,
@@ -1306,14 +1722,14 @@ impl Desk {
             .enumerate()
             .map(|(i, f)| {
                 let note = &state["folders"][i];
-                json!({"folder":i,"name":display(&f.path),"omitted":f.left_out,
+                json!({"folder":i,"name":display(&f.path),"omitted":omitted(f),
                 "look":note["look"],"noLongerHere":snapshot.no_longer_here.contains(&f.path),"inside":!note["inside"].is_null(),
                 "last":note["last_complete"],"excluded":note["left_out_as_a_whole_by"]})
             })
             .collect();
-        let (display_revision, look, display_error) = match window::read(mine.places()) {
-            Ok((rev, look)) => (Some(rev), look, None),
-            Err(e) => (None, Look::default(), Some(e.to_string())),
+        let (display_revision, look, display_error) = match &kept.look {
+            Ok((rev, look)) => (Some(rev.clone()), *look, None),
+            Err(e) => (None, Look::default(), Some(e.clone())),
         };
         let speaks = look.speaks(jsr_sys::shown_languages);
         crate::view::speak(speaks);
@@ -1350,14 +1766,21 @@ impl Desk {
             self.search.forget_model();
         }
         let mains = self.mains.or_ask(jsr_sys::power::on_mains);
+        self.battery = crate::waiting::on_battery(self.battery, mains);
+        let download = crate::waiting::download(
+            &mine,
+            &state,
+            self.transfers.busy(),
+            &mut self.transfers.speed,
+        );
         let chain = self.chain.decide(&crate::chain::Facts {
             work_on: settings.work == Work::On,
             index_ok: state["index"]["found"] == "ok",
             folders: settings.has_own("folders") && !settings.folders.is_empty(),
-            mains,
+            mains: mains || self.battery,
             working: working || self.queued || snapshot.rebuild.in_progress,
             quiet_for: self.quiet_since.elapsed(),
-            doable: crate::chain::doable(&state, waits.0, waits.1),
+            doable: crate::chain::doable(&state, waits),
             overdue: {
                 let now = std::time::SystemTime::now();
                 let placed = crate::chain::placed(&mine.program("jsr"), now);
@@ -1365,14 +1788,14 @@ impl Desk {
             },
             signature: crate::chain::signature(&state, settings.change, waits),
         });
+        self.rests = chain == crate::chain::Chain::Idle;
         self.chain_ready = matches!(
             chain,
             crate::chain::Chain::Reading { ready: true } | crate::chain::Chain::Due { ready: true }
         );
-        let rebuild = jsr_api::personal::rebuild::status(mine.places());
         let interrupted = rebuild.as_ref().is_ok_and(|r| r.can_continue);
         let already_published = rebuild.as_ref().is_ok_and(|r| r.already_published);
-        let rebuild_problem = rebuild.err().map(|e| e.message);
+        let rebuild_problem = rebuild.err();
         let mut index = state["index"].clone();
         index["number"] = json!(snapshot.rebuild.number);
         let mut last = crate::support::last_run(&state["runs"]);
@@ -1390,20 +1813,18 @@ impl Desk {
             self.shelf_index = (Value::Null, Value::Null);
             self.scope = scope;
         }
-        let held = (index["number"].clone(), index["commit"].clone());
-        if self.shelf_index != held {
-            self.shelf_index = held;
-            self.rack.1.recheck();
-        }
+        let going = own.is_some() || self.queued;
+        hear(&self.rack.1, &mut self.shelf_index, &index, &state, going);
         Shown::of(&settings).keep(&mut self.shown);
-        Ok(json!({
+        let mut told = json!({
             "kind":"state","feedback":self.letterbox.state(),"installed":jsr_sys::installed::active(),"scope":self.scope,"revision":revision(&settings),"folders":folders,"chosen":settings.has_own("folders"),
             "look":look,"speaks":speaks,"displayRevision":display_revision,"displayError":display_error,
-            "place":window::place(mine.places()).unwrap_or_default(),
-            "notNow":window::not_now(mine.places()).unwrap_or_default(),
+            "place":kept.place,
+            "notNow":kept.not_now,
             "global":settings.left_out_everywhere,"leftOutByDefault":jsr_settings::left_out_by_default(),"work":settings.work,"pace":settings.pace,"pictures":settings.pictures,"recordings":settings.recordings,
             "languages":settings.ocr_languages,"busy":working,"run":state["run"],
             "rebuilding":matches!(own,Some(Pass::Rebuild(_))) || snapshot.rebuild.in_progress,
+            "forgetting":if self.forgetting.is_some() { Some("going") } else { self.forgot },
             "canContinueRebuild":interrupted,"rebuildProblem":rebuild_problem,
             "files":crate::support::display_files(&state["files"]),"index":index,"last":last,
             "pending":state["settings"]["last_run_change"]!=state["settings"]["change"],
@@ -1411,21 +1832,53 @@ impl Desk {
             "chain":chain.label(),"closing":closing(own,self.observing),"schedule":state["schedule"]["on"],"languageWait":language_wait,"readerWait":reader_wait,
             // Known from the moment the download is ready, not only once a check has ended with it.
             "meaningReady":usable(&state, MEANING),
-        }))
+        });
+        if working {
+            told["run"]["kind"] = crate::support::going_kind(&state["runs"]);
+        }
+        told["ahead"] = crate::chain::ahead(&state, waits);
+        told["next"] = crate::waiting::asked(&mine, &asked_for).into();
+        told["download"] = download;
+        Ok(told)
     }
 
-    fn finish(&mut self) {
+    /// Whether everything that was begun is on the disk.
+    fn finish(&mut self) -> bool {
+        self.updates.end();
         // Closing has begun this already, with its own word for what is lost.
         self.rack.1.leave(|| ());
         // A chained run finishes its slice, as a scheduled one would.
         if let Some((mut child, pass)) = self.run.take()
-            && pass != Pass::Chained
+            && !matches!(pass, Pass::Chained | Pass::Asked)
         {
             let _ = child.kill();
             let _ = child.wait();
         }
         self.rack.1.left();
+        let cut = self.saver.left();
+        if let Some(cut) = cut {
+            self.port.last_word(cut);
+        }
+        cut.is_none()
     }
+}
+
+/// The Spaces hear which index there is now, `seen` being the one before, and whether a check goes
+/// on: one of this window, or of anybody else.
+pub fn hear(
+    shelf: &crate::shelf::Shelf,
+    seen: &mut (Value, Value),
+    index: &Value,
+    state: &Value,
+    own: bool,
+) {
+    let held = (index["number"].clone(), index["commit"].clone());
+    if *seen != held {
+        *seen = held;
+        shelf.recheck();
+    }
+    let going = own || state["run"]["lock_held"] == true;
+    shelf.checking(going != jsr_engine::plant("shelf-found-check-the-wrong-way-round"));
 }
 
 /// What closing the window does to the run going now (see `finish`): the window's own run
@@ -1433,7 +1886,7 @@ impl Desk {
 /// schedule or of another program goes on. Nothing when no run is going.
 fn closing(own: Option<Pass>, observing: bool) -> Option<&'static str> {
     match own {
-        Some(Pass::Chained) => Some("finishes"),
+        Some(Pass::Chained | Pass::Asked) => Some("finishes"),
         Some(_) => Some("stops"),
         None => observing.then_some("goes on"),
     }
@@ -1449,7 +1902,7 @@ fn went_wrong(
 ) -> Option<Trouble> {
     Some(match (pass, code) {
         (_, Some(0)) => return None,
-        (Pass::Light | Pass::Chained, Some(3))
+        (Pass::Light | Pass::Chained | Pass::Asked, Some(3))
             if !jsr_engine::plant("desktop-schedule-first-told") =>
         {
             return None;
@@ -1505,6 +1958,29 @@ fn folder_command(exe: &Path, programs: &Path, rebuild: Option<u64>) -> Command 
         .stdout(Stdio::null())
         .stderr(Stdio::null());
     cmd
+}
+
+/// The person waits for it, so it gives way to nobody.
+fn forget_command(exe: &Path, programs: &Path) -> Command {
+    let mut cmd = gentle_command(exe, false);
+    jsr_sys::no_window(&mut cmd);
+    cmd.args(jsr_sys::installed::arguments())
+        .args(["forget", "mine"])
+        .current_dir(programs)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    cmd
+}
+
+/// How "Forget now" ended. What was asked for outlives it: a later check does the rest.
+fn forgot(code: Option<i32>) -> &'static str {
+    match code {
+        Some(0) => "done",
+        Some(3 | 4) => "later",
+        Some(6) => "room",
+        _ => "failed",
+    }
 }
 
 /// Chosen scan languages the last full check had to wait for and that are still not here.
@@ -1633,8 +2109,104 @@ mod gentle_tests {
     }
 }
 
+/// Mail is offered where no chosen folder has it read already.
+fn offered(settings: &jsr_settings::Settings, mail: &Path) -> bool {
+    !jsr_settings::reads(settings, mail) || jsr_engine::plant("mail-offered-where-it-is-read")
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn mail_is_offered_only_where_it_is_not_read_yet() {
+        use super::{Edit, offered};
+        let root = std::env::temp_dir().join(format!("jsr-offer-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let home = root.join("home/mara");
+        let mail = home.join("AppData/Roaming/Thunderbird/Profiles");
+        std::fs::create_dir_all(&mail).unwrap();
+        let places = jsr_sys::Places {
+            settings: root.join("settings"),
+            data: root.join("data"),
+            models: root.join("data/models"),
+            run: root.join("run"),
+        };
+        let mut settings = jsr_settings::Settings::default();
+        let mut step = |change, still_offered| {
+            settings = jsr_settings::edit(&places, settings.change, change)
+                .unwrap()
+                .settings;
+            assert_eq!(offered(&settings, &mail), still_offered);
+        };
+        step(Edit::AddWithoutPrograms(home.clone()), true);
+        step(
+            Edit::Programs {
+                folder: home.clone(),
+                leave_out: false,
+            },
+            false,
+        );
+        step(
+            Edit::Programs {
+                folder: home,
+                leave_out: true,
+            },
+            true,
+        );
+        step(Edit::Add(mail.clone()), false);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn what_programs_store_is_left_out_unless_the_person_wants_it() {
+        use super::{Edit, Path, adding};
+        let folder = Path::new("/home/ada");
+        assert!(matches!(adding(folder, true), Edit::AddWithoutPrograms(path) if path == folder));
+        assert!(matches!(adding(folder, false), Edit::Add(path) if path == folder));
+    }
+
+    #[test]
+    fn a_status_the_page_knows_is_told_again_only_where_it_asked() {
+        use super::{Value, json, news};
+        let (mut told, one, other) = (Value::Null, json!({"files": 1}), json!({"files": 2}));
+        assert!(news(&mut told, &one, false));
+        assert!(!news(&mut told, &one, false));
+        assert!(news(&mut told, &one, true), "a question is answered");
+        assert!(!news(&mut told, &one, false));
+        assert!(news(&mut told, &other, false));
+        assert!(news(&mut told, &one, false), "back to what was told before");
+    }
+
+    #[test]
+    fn reading_rests_only_after_a_look_that_reads_everything() {
+        use super::settled;
+        let looks = |rested: bool, rests: bool| {
+            let mut all = Vec::new();
+            let found = settled(rested, |anew| {
+                all.push(anew);
+                // What is kept is wrong: by a fresh look there is work.
+                (if anew { "work" } else { "kept" }, rests && !anew)
+            });
+            (found, all)
+        };
+        assert_eq!(looks(false, true), ("work", vec![false, true]));
+        assert_eq!(looks(true, true), ("kept", vec![false]));
+        assert_eq!(looks(false, false), ("kept", vec![false]));
+    }
+
+    #[test]
+    fn a_slow_look_is_followed_by_a_rest() {
+        use super::{Duration, QUIET, WORKING, pause};
+        let ms = Duration::from_millis;
+        // On an ordinary computer nothing changes.
+        assert_eq!(pause(WORKING, ms(12)), WORKING);
+        assert_eq!(pause(QUIET, ms(200)), QUIET);
+        // Slower than that, looking takes a fifth of the time.
+        assert_eq!(pause(WORKING, ms(201)), ms(1_005));
+        assert_eq!(pause(QUIET, ms(1_500)), ms(7_500));
+        // What is shown gets no older than the look itself and eight seconds.
+        assert_eq!(pause(QUIET, ms(30_000)), ms(38_000));
+    }
+
     #[test]
     fn what_was_changed_a_moment_before_the_window_closes_is_still_saved() {
         use super::{Request, Told, to_save};
@@ -1652,6 +2224,35 @@ mod tests {
         assert!(matches!(
             &saved[..],
             [Request::Apply { .. }, Request::FeedbackDraft { .. }]
+        ));
+    }
+
+    #[test]
+    fn an_answer_about_new_versions_is_saved_when_the_window_closes_at_once() {
+        use super::{Request, Told, to_save};
+        use crate::updates::Act;
+        let waiting = [
+            r#"{"do":"no"}"#,
+            r#"{"do":"look"}"#,
+            r#"{"do":"hide","version":"0.9.2"}"#,
+            r#"{"do":"page"}"#,
+            r#"{"do":"yes"}"#,
+        ]
+        .map(|act| {
+            let asked = format!(r#"{{"kind":"updates","id":7,"act":{act}}}"#);
+            Told::Asked(Box::new(serde_json::from_str(&asked).unwrap()))
+        });
+        let saved: Vec<_> = to_save(waiting.into_iter()).collect();
+        assert!(matches!(
+            &saved[..],
+            [
+                Request::Updates { act: Act::No, .. },
+                Request::Updates {
+                    act: Act::Hide { .. },
+                    ..
+                },
+                Request::Updates { act: Act::Yes, .. }
+            ]
         ));
     }
 
@@ -1820,6 +2421,48 @@ mod tests {
         assert_eq!(asked(r#"{"kind":"status","still":true}"#), (false, true));
         assert_eq!(asked(r#"{"kind":"status"}"#), (false, false));
         assert_eq!(asked(r#"{"kind":"start"}"#), (false, false));
+    }
+
+    #[test]
+    fn a_folder_is_saved_anywhere_but_among_what_justsearch_keeps_for_itself()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let (root, places) = crate::tests::profile("place", &["to", "profile/data"])?;
+        let profile = root.join("profile");
+        let free = |path: &std::path::Path| super::place_for_a_folder(path, &profile);
+        let to = root.join("to");
+        assert_eq!(free(&to), Some(jsr_sys::canonical_form(to.clone())));
+        std::fs::write(root.join("a file"), "")?;
+        for wrong in [
+            &profile,
+            &profile.join("data"),
+            &root.join("a file"),
+            &places.data,
+        ] {
+            assert_eq!(free(wrong), None, "{wrong:?}");
+        }
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&profile, root.join("link"))?;
+            assert_eq!(free(&root.join("link/data")), None);
+        }
+        for ask in [
+            r#"{"op":"save","space":1}"#,
+            r#"{"op":"stop"}"#,
+            r#"{"op":"show"}"#,
+        ] {
+            let asked = format!(r#"{{"kind":"folder","ask":{ask}}}"#);
+            assert!(
+                serde_json::from_str::<super::Request>(&asked).is_ok(),
+                "{ask}"
+            );
+        }
+        let place = r#"{"kind":"folder","ask":{"op":"save","space":1,"into":"/home"}}"#;
+        assert!(
+            serde_json::from_str::<super::Request>(place).is_err(),
+            "the page names no place"
+        );
+        std::fs::remove_dir_all(root)?;
+        Ok(())
     }
 
     #[test]

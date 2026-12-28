@@ -5,7 +5,7 @@ mod look;
 mod scans;
 mod vectors;
 pub use evidence::{EVIDENCE, Evidence, Hidden, MAX_EVIDENCE_BYTES};
-pub use heard::Heard;
+pub use heard::{Heard, MAX_WORD_BYTES};
 pub use look::Look;
 pub use scans::{
     Bounds, COMPOSE, Composed, Composition, Drawing, Drawn, PageSource, Recognition, Recognized,

@@ -36,6 +36,8 @@ pub enum Error {
     Oversize,
     Extra,
     Wrong,
+    /// Ended before its time was up (`Patience`): this says nothing about the request.
+    Stopped,
     Resource(String),
 }
 
@@ -48,6 +50,7 @@ impl fmt::Display for Error {
             Self::Oversize => f.write_str("runner frame exceeds its bound"),
             Self::Extra => f.write_str("runner sent unsolicited output"),
             Self::Wrong => f.write_str("invalid runner frame or request number"),
+            Self::Stopped => f.write_str("runner ended before its time was up"),
             Self::Resource(reason) => write!(f, "owner resource: {reason}"),
         }
     }
@@ -123,6 +126,33 @@ pub struct Faults {
     pub share_test_owner: bool,
 }
 
+/// Time by what the runner works, not by the clock: on a slow or busy computer the same work
+/// takes many times as long. Asked for once the caller's deadline has passed.
+#[derive(Clone)]
+pub struct Patience {
+    /// The processor time one exchange may take.
+    pub work: Duration,
+    /// Longest by the clock, however little of the processor the runner got.
+    pub most: Duration,
+    /// A runner that does nothing at all for so long is given up.
+    pub idle: Duration,
+    /// The processor time of a process so far, by its number.
+    pub worked: fn(u32) -> Option<Duration>,
+    /// Whether the person wants the work to end.
+    pub stopped: Arc<dyn Fn() -> bool + Send + Sync>,
+}
+/// How often a waiting owner looks whether the runner still works.
+const LOOK: Duration = Duration::from_secs(2);
+
+/// One exchange's use of its `Patience`.
+struct Waited {
+    began: Instant,
+    /// The runner's processor time at the beginning, and when last seen, with when it moved.
+    first: Duration,
+    last: Duration,
+    moved: Instant,
+}
+
 struct State {
     pending: Mutex<Option<u64>>,
     violation: AtomicBool,
@@ -144,6 +174,9 @@ pub struct Process<T: Send + 'static> {
     running: Option<Running<T>>,
     number: u64,
     close_time: Duration,
+    /// How long a killed runner is waited for: see `reap_for`.
+    reap: Duration,
+    patience: Option<Patience>,
     faults: Faults,
 }
 
@@ -318,7 +351,7 @@ impl<T: Send + 'static> Process<T> {
             Ok::<_, String>(())
         })();
         if let Err(reason) = started {
-            let closing = close(running, close_time, true);
+            let closing = close(running, close_time, close_time, true);
             return Err(StartError {
                 reason,
                 closing: Some(closing),
@@ -328,13 +361,78 @@ impl<T: Send + 'static> Process<T> {
             running: Some(running),
             number: 0,
             close_time,
+            reap: close_time,
+            patience: None,
             faults,
         })
     }
 
-    pub fn ready(&self, end: Instant) -> Result<Vec<u8>, Error> {
+    /// From here on a deadline that passes ends an exchange only as `patience` says.
+    pub fn patient(&mut self, patience: Patience) {
+        self.patience = Some(patience);
+    }
+
+    /// A killed process ends once it gets the processor again, which on a busy computer can take
+    /// longer than the closing time meant for a runner that ends by itself.
+    pub fn reap_for(&mut self, reap: Duration) {
+        self.reap = reap;
+    }
+
+    fn waited(&self) -> Option<Waited> {
+        let worked = (self.patience.as_ref()?.worked)(self.running.as_ref()?.pid)?;
+        let now = Instant::now();
+        Some(Waited {
+            began: now,
+            first: worked,
+            last: worked,
+            moved: now,
+        })
+    }
+
+    /// The deadline has passed: how much longer to wait before looking again.
+    fn longer(&self, waited: &mut Option<Waited>) -> Result<Instant, Error> {
+        let (Some(patience), Some(waited), Some(running)) = (&self.patience, waited, &self.running)
+        else {
+            return Err(Error::Timeout);
+        };
+        let now = Instant::now();
+        let worked = (patience.worked)(running.pid).ok_or(Error::Timeout)?;
+        if worked > waited.last {
+            (waited.last, waited.moved) = (worked, now);
+        }
+        let left = patience
+            .work
+            .saturating_sub(worked.saturating_sub(waited.first));
+        if (patience.stopped)() {
+            return Err(Error::Stopped);
+        }
+        if left.is_zero()
+            || now.duration_since(waited.moved) >= patience.idle
+            || now.duration_since(waited.began) >= patience.most
+        {
+            return Err(Error::Timeout);
+        }
+        Ok(now + left.clamp(Duration::from_millis(10), LOOK))
+    }
+
+    fn receive(&self, end: &mut Instant, waited: &mut Option<Waited>) -> Result<Reply<T>, Error> {
         let running = self.running.as_ref().ok_or(Error::Died)?;
-        match receive(&running.replies, end)? {
+        loop {
+            let look = match &self.patience {
+                Some(patience) if (patience.stopped)() => return Err(Error::Stopped),
+                Some(_) => (*end).min(Instant::now() + LOOK),
+                None => *end,
+            };
+            match receive(&running.replies, look) {
+                Err(Error::Timeout) if look < *end => {}
+                Err(Error::Timeout) => *end = self.longer(waited)?,
+                other => return other,
+            }
+        }
+    }
+
+    pub fn ready(&self, mut end: Instant) -> Result<Vec<u8>, Error> {
+        match self.receive(&mut end, &mut self.waited())? {
             Reply::Ready(ready) => Ok(ready),
             Reply::Answer(Err(error)) => Err(error),
             _ => Err(Error::Wrong),
@@ -348,7 +446,7 @@ impl<T: Send + 'static> Process<T> {
     pub fn exchange(
         &mut self,
         bytes: Vec<u8>,
-        end: Instant,
+        mut end: Instant,
         on_timeout: impl FnOnce(bool, &Sender<Message>, &Receiver<Reply<T>>) -> Error,
     ) -> Result<T, Error> {
         let number = self.next_number()?;
@@ -360,6 +458,7 @@ impl<T: Send + 'static> Process<T> {
             return Err(Error::Extra);
         }
         self.number = number;
+        let mut waited = self.waited();
         running
             .requests
             .send(Message::Request(bytes))
@@ -367,7 +466,7 @@ impl<T: Send + 'static> Process<T> {
         let mut written = false;
         let mut answer = None;
         loop {
-            match receive(&running.replies, end) {
+            match self.receive(&mut end, &mut waited) {
                 Ok(Reply::Written) => written = true,
                 Ok(Reply::Answer(result)) => answer = Some(result?),
                 Ok(_) => return Err(Error::Wrong),
@@ -393,7 +492,7 @@ impl<T: Send + 'static> Process<T> {
     pub fn close(&mut self, abort: bool) -> Option<Closed> {
         self.running
             .take()
-            .map(|running| close(running, self.close_time, abort))
+            .map(|running| close(running, self.close_time, self.reap, abort))
     }
 }
 
@@ -533,7 +632,9 @@ fn read_answers<T>(
     }
 }
 
-fn close<T>(running: Running<T>, duration: Duration, abort: bool) -> Closed {
+/// `duration` is what the runner has to end by itself and be joined, `reap` how long it is waited
+/// for once it is killed.
+fn close<T>(running: Running<T>, duration: Duration, reap: Duration, abort: bool) -> Closed {
     let Running {
         child,
         pid,
@@ -552,7 +653,9 @@ fn close<T>(running: Running<T>, duration: Duration, abort: bool) -> Closed {
     } else {
         duration - (duration / 4).min(Duration::from_millis(50))
     };
-    let (status, killed, problem) = wait_exit(&child, start, duration, grace);
+    let (status, killed, problem) = wait_exit(&child, start, duration.max(reap), grace);
+    // Whatever the wait for the process took, its workers get their time to see its end.
+    let duration = duration.max(start.elapsed() + (duration / 4).min(Duration::from_millis(50)));
     while !io.iter().all(JoinHandle::is_finished) && pause_until(start, duration) {}
     let mut error = None;
     for worker in io.drain(..) {
@@ -624,6 +727,50 @@ fn pause_until(start: Instant, duration: Duration) -> bool {
 mod tests {
     use super::*;
     use std::io::Cursor;
+
+    /// A killed process ends when it gets the processor again: the closing time says how long a
+    /// runner may take by itself, not how long that is waited for.
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn a_killed_runner_is_waited_for_longer_than_the_closing_time()
+    -> std::result::Result<(), String> {
+        let limit = FrameLimit {
+            total: 16,
+            kind: None,
+        };
+        for (reap, gone) in [(Duration::ZERO, false), (Duration::from_secs(60), true)] {
+            let protocol = Protocol::<Vec<u8>> {
+                startup: limit,
+                answer: limit,
+                decode: Ok,
+                eager_reap: false,
+            };
+            let argv = ["/bin/sleep".into(), "600".into()];
+            let short = Duration::from_millis(200);
+            let mut process = Process::spawn(&argv, protocol, short, Faults::default())
+                .map_err(|_| "not started")?;
+            process.reap_for(reap);
+            // Nobody can ask for its end before a second has passed.
+            let child = process
+                .running
+                .as_ref()
+                .map(|r| Arc::clone(&r.child))
+                .ok_or("does not run")?;
+            let (held, holds) = mpsc::channel();
+            let busy = thread::spawn(move || {
+                let child = child.lock();
+                let _ = held.send(());
+                thread::sleep(Duration::from_secs(1));
+                child.is_ok_and(|mut child| child.kill().is_ok())
+            });
+            holds.recv().map_err(|e| e.to_string())?;
+            let closed = process.close(true).ok_or("not closed")?;
+            assert_eq!(closed.status.is_some(), gone, "{:?}", closed.error);
+            assert_eq!(closed.error.is_none(), gone, "{:?}", closed.error);
+            assert!(busy.join().is_ok_and(|killed| killed));
+        }
+        Ok(())
+    }
 
     #[test]
     fn kind_bound_is_checked_before_reading_body() {

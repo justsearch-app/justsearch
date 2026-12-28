@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""build.py <out folder> [--release X.Y.Z] [--dirty] [--cache DIR]
+"""build.py <out folder> [--release X.Y.Z [--trial-key TEXT]] [--dirty] [--cache DIR]
 
 Builds the one Ubuntu package (amd64, 24.04 and newer) of the committed checkout it stands in and prints the
 SHA-256 of every file inside. The programs are compiled against Ubuntu 24.04's own libraries, whatever this
@@ -26,11 +26,14 @@ NAME = "justsearch-desktop"
 GLIBC = (2, 39)
 # Public on purpose; it holds the name of the maker's account, which may be a home folder's as well.
 FEEDBACK = b"https://feedback.eliasjustus.workers.dev/"
+# Works as root and stands outside the programs' folder, whose processes end when the package changes.
+RENEW = "justsearch-renew"
 PROGRAMS = ["letter", "jsr", "jsr-run", "jsr-ocr", "jsr-embed"]
 BASE = ("base-files bash coreutils dash gcc libc6-dev libgtk-3-dev libwebkit2gtk-4.1-dev").split()
-# What the programs start as a tool: curl fetches models, xdg-utils opens a found file.
-TOOLS = ["curl", "xdg-utils"]
-# What opens iPhone photos, videos and compressed recordings, each shut in by the first.
+# What the programs start as a tool: curl fetches models and newer versions, pkexec asks the password to install one,
+# xdg-utils opens a found file.
+TOOLS = ["curl", "pkexec", "xdg-utils"]
+# What opens iPhone photos, videos, WMA and AMR recordings and plays sound, each shut in by the first.
 MEDIA = ["bubblewrap", "ffmpeg", "heif-thumbnailer", "libheif-plugin-libde265"]
 SOURCES = "".join(f"deb [arch=amd64 signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] "
                   f"http://archive.ubuntu.com/ubuntu {part} main universe\n" for part in ("noble", "noble-updates"))
@@ -111,7 +114,7 @@ Debug::NoLocking "true"; Acquire::Languages "none"; Acquire::http::User-Agent "D
     return done
 
 
-def programs(root, target, version):
+def programs(root, target, version, trial):
     """Release programs without this computer's paths, symbols or debug information in them."""
     cargo = Path(os.environ.get("CARGO_HOME") or Path.home() / ".cargo")
     rustup = Path(os.environ.get("RUSTUP_HOME") or Path.home() / ".rustup")
@@ -123,12 +126,16 @@ def programs(root, target, version):
     box = ["bwrap", "--unshare-all", "--die-with-parent", "--ro-bind", root, "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp",
            "--tmpfs", "/run", "--tmpfs", "/home", "--ro-bind", cargo, "/home/b/.cargo", "--ro-bind", rustup, "/home/b/.rustup",
            "--ro-bind", REPO, "/home/justsearch", "--bind", target, "/home/out", "--chdir", "/home/justsearch", "--clearenv"]
+    if trial:
+        env["JUSTSEARCH_TRIAL_KEY"] = trial
+    more = ["--features", "trial"] if trial else []
     for key, value in env.items():
         box += ["--setenv", key, value]
     common = ["cargo", "build", "--offline", "--locked", "--release"]
     # Apart, so that nothing of the window gets into the programs that read files.
-    run(*box, *common, "-p", "jsr", "--bin", "jsr", "--bin", "jsr-run")
-    run(*box, *common, "-p", "jsr", "--features", "letter", "--bin", "letter")
+    run(*box, *common, "-p", "jsr", "--bin", "jsr", "--bin", "jsr-run", *more)
+    run(*box, *common, "-p", "jsr", "--features", "letter", "--bin", "letter", *more)
+    run(*box, *common, "-p", "jsr-update", "--bin", RENEW, *more)
     for name in ["jsr-ocr", "jsr-embed"]:
         run(*box, *common, "--target-dir", "/home/out/programs", "--manifest-path", f"programs/{name}/Cargo.toml")
     return [target / "release" / n for n in PROGRAMS[:3]] + [target / "programs/release" / n for n in PROGRAMS[3:]]
@@ -165,16 +172,35 @@ def icons(ico, share):
             out.write_bytes(data[at:at + size])
 
 
+def knows(files, key, trial, released):
+    """Asks the finished programs which key they believe, and whether they can be led to another server."""
+    for path in files:
+        data = path.read_bytes()
+        if released and key.encode() not in data:
+            sys.exit(f"{path.name} doesn't hold the key")
+        if path.name != RENEW and (b"JUSTSEARCH_UPDATES_ADDRESS" in data) != trial:
+            sys.exit(f"{path.name} is {'no ' if trial else ''}trial program")
+
+
 def main():
     ask = argparse.ArgumentParser(usage=__doc__)
     ask.add_argument("out", type=Path)
     ask.add_argument("--release", type=release)
+    ask.add_argument("--trial-key", help="for trying updates out: this key is believed instead, and the version says trial")
     ask.add_argument("--dirty", action="store_true")
     ask.add_argument("--target-dir", type=Path, default=REPO / "target/package-linux")
     ask.add_argument("--cache", type=Path, default=Path.home() / ".cache/justsearch-packaging")
     a = ask.parse_args()
     if a.release and a.dirty:
         sys.exit("a release is built from committed files")
+    # What JustSearch reads at whoever wants to be told of new versions; it lies beside the packages of a release.
+    if a.release and not a.trial_key and json.loads((REPO / "packaging/news.json").read_text(encoding="utf-8"))["version"] != a.release:
+        sys.exit(f"packaging/news.json is not about {a.release}")
+    key = a.trial_key or (REPO / "crates/update/release-key.txt").read_text().strip()
+    if a.trial_key and not a.release:
+        sys.exit("a trial needs a number: --release")
+    if a.release and not key:
+        sys.exit("crates/update/release-key.txt is empty: this release could never update itself")
     changed = said("git", "-C", REPO, "status", "--porcelain").strip()
     if changed and not a.dirty:
         sys.exit("uncommitted files; commit them or say --dirty:\n" + changed)
@@ -184,14 +210,16 @@ def main():
         commit += "-dirty"
     version, number = f"test {day[0]} {commit}", f"0~test{day[1]}+{commit.replace('-', '.')}"
     if a.release:  # apt counts it as newer than every 0~test
-        version, number = f"{a.release} {commit}", a.release
+        version, number = f"{a.release} {'trial ' if a.trial_key else ''}{commit}", a.release
     os.environ["SOURCE_DATE_EPOCH"] = stamp
     os.umask(0o022)
     a.cache.mkdir(parents=True, exist_ok=True)
     cache = a.cache.resolve()
     inputs(cache)
     ubuntu = base(cache)
-    built = programs(ubuntu / "root", a.target_dir.resolve(), version)
+    built = programs(ubuntu / "root", a.target_dir.resolve(), version, a.trial_key)
+    renew = a.target_dir.resolve() / "release" / RENEW
+    knows(built[:2] + [renew], key, bool(a.trial_key), bool(a.release))
     out = a.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="justsearch-package-") as work:
@@ -214,13 +242,17 @@ def main():
             f"Signs of the assistants (LobeHub Icons): MIT={fonts / 'Logos-LICENSE'}",
             f"PaddleX text recognition steps: Apache-2.0={REPO / 'crates/recognize/LICENSE-PADDLEX'}",
             f"Rust standard library: MIT={docs / 'licenses/MIT.txt'}", f"Rust standard library: Apache-2.0={docs / 'licenses/Apache-2.0.txt'}")
+        for path, to in [(renew, tree / "usr/libexec"), (HERE / "app.justsearch.renew.policy", share / "polkit-1/actions")]:
+            to.mkdir(parents=True)
+            shutil.copyfile(path, to / path.name)
+        (tree / "usr/libexec" / RENEW).chmod(0o755)
         files = sorted(app.iterdir())
         for path in files:
             data = path.read_bytes().replace(FEEDBACK, b" ")
             for private in {str(Path.home()), Path.home().name, str(REPO)}:
                 if path.name in PROGRAMS and private.encode() in data:
                     sys.exit(f"{path.name} holds a path of this computer")
-        needs = depends(files, ubuntu)
+        needs = depends([*files, renew], ubuntu)
         (app / "programs.txt").write_text("".join(f"{sha(p)}  {p.name}\n" for p in files))
         shutil.copyfile(HERE / f"{NAME}.desktop", share / f"applications/{NAME}.desktop")
         icons(REPO / "packaging/justsearch.ico", share)

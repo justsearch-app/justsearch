@@ -13,13 +13,14 @@ publish = false
 [workspace.dependencies]
 unicode-normalization = "0.1"
 quick-xml = "0.42"
-zip = { version = "2", default-features = false, features = ["deflate"] }
+zip = { version = "=9.9.0", default-features = false, features = ["deflate-flate2"] }
 miniz_oxide = "0.8"
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 crc32fast = "1"
 aes = "0.8"
 md-5 = "0.10"
 sha2 = "0.10"
+ed25519-dalek = { version = "=2.2.0", default-features = false, features = ["std"] }
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = { version = "=1.0.157", features = ["raw_value"] }
 base64 = "=0.22.1"
@@ -29,13 +30,14 @@ dirs = "=6.0.0"
 gtk = "=0.18.2"
 webkit2gtk = { version = "=2.0.2", features = ["v2_38"] }
 webview2-com = "=0.38.2"
+windows-core = "=0.61.2"
 windows = { version = "=0.61.3", features = ["System", "System_Power", "System_UserProfile", "Foundation_Collections", "Storage_Search", "Storage_Streams", "ApplicationModel_DataTransfer", "Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
 rfd = { version = "=0.16.0", default-features = false }
 cap = { version = "0.1.2", features = ["stats"] }
 fs2 = "=0.4.3"
 libc = "=0.2.191"
 seccompiler = { version = "=0.5.0", default-features = false }
-nix = { version = "=0.31.4", default-features = false, features = ["fs", "user", "process"] }
+nix = { version = "=0.31.4", default-features = false, features = ["fs", "user", "process", "signal"] }
 toml_edit = "=0.25.19"
 getrandom = "=0.2.17"
 hayro = "0.9.0"
@@ -45,6 +47,8 @@ image-webp = "=0.2.4"
 zune-jpeg = "0.5.15"
 zune-core = "0.5.1"
 tiff = "0.11.3"
+symphonia = { version = "=0.6.1", default-features = false, features = ["mp1", "mp2", "mp3", "aac", "isomp4", "alac", "ogg", "vorbis", "flac", "aiff", "wav", "pcm", "adpcm"] }
+symphonia-opus = "=0.1.3"
 jsr-api = { path = "crates/api" }
 jsr-engine = { path = "crates/engine" }
 jsr-tokenize = { path = "crates/tokenize" }
@@ -64,6 +68,7 @@ windows-sys = { version = "=0.61.2", features = [
 ] }
 jsr-confine = { path = "crates/confine" }
 jsr-sys = { path = "crates/sys" }
+jsr-update = { path = "crates/update" }
 jsr-settings = { path = "crates/settings" }
 jsr-recognize = { path = "crates/recognize" }
 jsr-render = { path = "crates/render" }
@@ -87,6 +92,12 @@ unreachable = "deny"
 [profile.release]
 panic = "unwind"
 debug = 1
+
+# What only a debugger needs was four fifths of what a test build wrote to the disk; a panic still
+# names its file and line. For a debugger: CARGO_PROFILE_DEV_DEBUG=2.
+[profile.dev]
+debug = 0
+incremental = false
 
 # The checksum library is compiled with optimisation also in test builds: the store's fault sweeps
 # hash every block of every trial, and without it they take most of a minute instead of seconds.

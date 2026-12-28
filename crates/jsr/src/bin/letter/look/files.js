@@ -71,9 +71,11 @@ const Files=(()=>{
   });
  }
  function lostNote(f,card){
-  const [words,more]=Item.STATES[f.state]||Item.STATES.failed,when=(is,name,run)=>is&&{name,run};
+  const [state,more]=Item.STATES[f.state]||Item.STATES.failed,when=(is,name,run)=>is&&{name,run},found=f.state==='gone'&&f.elsewhere;
+  const words=state+(found?.earlier?'. '+Item.foundSaid([f],true).words:'');
   // That it will be gone is said where it stands, not only on pointing.
   return unshown(node('div','spaceLost'),words+(f.state==='left-out'&&f.space!=null?'. '+(f.marked?t('It leaves the Space when JustSearch closes, with its drawings.'):t('It leaves the Space when JustSearch closes.')):''),more,
+   found&&{name:found.earlier?t('Use the earlier version'):t('Use it there'),run:()=>Space.follow([f]),tip:found.full},
    when(f.state==='waiting',t('Check now'),()=>S.host.send({kind:'refresh'})),
    when(f.state==='gone'&&f.name&&(!f.mail||f.mail.subject||f.mail.from),t('Search for it'),()=>{Layout.restore(Item.sought(f)).then(()=>Steps.note());S.host.field?.()}),
    when(f.state==='away'||!Item.STATES[f.state],t('Try again'),()=>{f.triedAt=0;f.again=true;say({op:'check',handle:f.handle})}),
@@ -138,6 +140,7 @@ const Files=(()=>{
  function can(f,at){
   const there=open(f),way=there&&firstOf(f),place=Item.place(f.full||'',pageOf(f)),info={ticket:f.handle,kind:f.type,file:{full:f.full}};
   return {
+   ...(f.state==='gone'&&f.elsewhere&&f.space!=null?{there:()=>Space.follow([f])}:{}),
    ...(there?{open:()=>Space.openCard(f.handle)}:{}),...(way?.id==='original'?{folder:()=>original(f,true)}:{}),...(way?{[way.id]:way.run}:{}),
    ...(f.full?{path:()=>copyText(f.full,t('Path copied'),t('Could not copy the path'))}:{}),...(place?{place:()=>copyText(place,t('Copied: {path}',{path:place}),t('Could not copy the path'))}:{}),
    ...(there&&!f.excerpt&&Properties.has(info)?{properties:()=>Properties.open(info,()=>files.has(f.handle))}:{}),
@@ -156,7 +159,7 @@ const Files=(()=>{
  // What its head has no button for.
  function moreFor(f,at){
   const {open,original,...rest}=acts(f,at);
-  return Item.actions({...(Passages.any()?{words:()=>Passages.keep()}:{}),...rest},{keys:['folder','find','compare']});
+  return Item.actions({...(Passages.any()?{words:()=>Passages.keep()}:{}),...rest},{elsewhere:f.elsewhere,keys:['folder','find','compare']});
  }
  function original(f,show){
   if(!show)FileView.quiet?.();
@@ -329,7 +332,7 @@ const Files=(()=>{
   const own=cardOf(f),back=closeFile(f,ground);
   if(back||!own||S.shown.length||!Surface.focus(own.handle))S.host.field?.();
  }
- return {cardOf,can,acts,compare,both,quieten,dressHead,pass,present,original,openPassage,openFile,overview,release,settle,closeView,dress,again,steps,leave,leaveOne,front,mark,show,closePassing,keepPassage,lostNote};
+ return {cardOf,can,acts,compare,both,quieten,dressHead,pass,present,original,openPassage,openFile,overview,release,settle,closeView,dress,again,steps,leave,leaveOne,front,mark,show,closePassing,keepPassage,lostNote,firstOf};
 })();
 
 // ---- a result is opened, or compared with the file that waits for one

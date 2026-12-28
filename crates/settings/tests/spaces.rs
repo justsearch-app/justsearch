@@ -3,7 +3,7 @@
 use jsr_settings::spaces::{
     Bytes, DRAWN, Drawn, FILES, Face, Form, Found, Group, Kept, Kind, Link, Made, Mail, NAME,
     NoRoom, Passage, Refused, Said, Space, Spaces, Spot, View, add, change, fits, heard, is_day,
-    join, meet, merge, news, own_name, read, save,
+    join, meet, merge, news, own_name, read, save, step,
 };
 use jsr_sys::Places;
 use std::{
@@ -15,12 +15,18 @@ use std::{
     },
 };
 
+#[path = "spaces/games.rs"]
+mod games;
+
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
 struct Home(PathBuf, Places);
 impl Home {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
+        Self::within(&std::env::temp_dir())
+    }
+    fn within(folder: &std::path::Path) -> Self {
+        let root = folder.join(format!(
             "jsr-spaces-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
@@ -1167,6 +1173,58 @@ fn a_removed_space_stays_removed_when_its_files_were_only_looked_at_elsewhere() 
             assert_eq!(merged.spaces.len(), 2);
             savable(&merged);
         }
+    }
+}
+
+#[test]
+fn that_a_file_changed_is_nothing_anybody_did_to_its_card() {
+    let base = all(vec![with(1, "", &["a", "b"]), with(2, "", &["c"])]);
+    let mut gone = base.clone();
+    gone.spaces.remove(0);
+    gone.current = 2;
+    let mut noticed = base.clone();
+    noticed.spaces[0].files[0].mtime += 5;
+    for (mine, theirs) in [(&gone, &noticed), (&noticed, &gone)] {
+        assert_eq!(merge(&base, mine, theirs).spaces, gone);
+    }
+    // Kept as it is while nobody did anything else to the card.
+    assert_eq!(merge(&base, &noticed, &base).spaces, noticed);
+    assert_eq!(merge(&base, &base, &noticed).spaces, noticed);
+}
+
+#[test]
+fn a_change_the_person_saw_in_one_window_is_not_new_again_through_the_other() {
+    let base = all(vec![with(1, "", &["a"])]);
+    let (mut noticed, mut seen) = (base.clone(), base.clone());
+    noticed.spaces[0].files[0].mtime += 5;
+    let card = &mut seen.spaces[0].files[0];
+    (card.size, card.mtime) = (9, card.mtime + 5);
+    card.fingerprint = Some("c3".repeat(32));
+    for (mine, theirs) in [(&noticed, &seen), (&seen, &noticed)] {
+        assert_eq!(merge(&base, mine, theirs).spaces, seen);
+    }
+}
+
+#[test]
+fn a_new_place_given_to_a_card_stays_though_its_file_changed_since() {
+    let base = all(vec![with(1, "", &["a"])]);
+    let (mut given, mut noticed) = (base.clone(), base.clone());
+    // A copy made without keeping its time.
+    let card = &mut given.spaces[0].files[0];
+    (card.path, card.mtime) = (Bytes(b"new/a".to_vec()), card.mtime + 3);
+    noticed.spaces[0].files[0].mtime += 5;
+    for (mine, theirs) in [(&given, &noticed), (&noticed, &given)] {
+        let merged = merge(&base, mine, theirs).spaces;
+        assert_eq!(merged.spaces[0].files[0].path.0, b"new/a");
+    }
+    // Taken back after the file was edited at its new place.
+    let mut edited = given.clone();
+    let card = &mut edited.spaces[0].files[0];
+    (card.size, card.mtime) = (9, card.mtime + 4);
+    card.fingerprint = Some("c3".repeat(32));
+    for now in [&given, &edited] {
+        let back = step(&given, &base, now, |_| false);
+        assert_eq!(back.spaces[0].files[0].path.0, b"a");
     }
 }
 

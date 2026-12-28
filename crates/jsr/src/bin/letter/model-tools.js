@@ -104,6 +104,8 @@ function paintLanguageOffer(){
 // start screen says in one sentence what is missing and what can be done on this system.
 // Windows is never pointed to a Tesseract: JustSearch does not look for one there.
 function readerWaitWords(data,n){return data.readerWait?many(n,'{n} scan or photo can’t be read yet','{n} scans and photos can’t be read yet'):''}
+// How much of a download is here, with the unit once.
+const modelShare=(bytes,size)=>t('{done} of {all}',{done:num(Math.round(bytes/1000000)),all:modelSize(size)});
 const downloadCost=size=>size?t('It needs a download of {size}.',{size:modelSize(size)}):t('It needs a download.');
 function paintReaderOffer(){
  const wait=status?.readerWait,pack=download('ppocr6-small');
@@ -197,16 +199,15 @@ function getKind(v,m){
  else{v.asking=m.name;paintKind(v);v.below.querySelector('.askFirst')?.stay.focus({preventScroll:true})}
  v.card.scrollIntoView?.({block:'nearest'});
 }
-// Videos and most recordings are opened by programs of the system. In one line what goes without
-// them, for the settings and the reading progress; '' where the reason is another one.
-function programLack(kind,why){
+// Videos are opened by programs of the system. In one line what goes without them, for the settings
+// and the reading progress; '' where the reason is another one.
+function programLack(why){
  const names=[[/\/ff(mpeg|probe)/,'ffmpeg'],[/bwrap/,'bubblewrap']].filter(([part])=>/\bno \//.test(why)&&part.test(why)).map(([,name])=>name);
  // The program that seals the others off is there, and the system does not let it work.
- if(/\bbwrap: /.test(why))return {pictures:t('Only photos are looked at: this system doesn’t let videos be opened safely.'),recordings:t('Only WAV files are heard: this system doesn’t let other recordings be opened safely.')}[kind];
+ if(/\bbwrap: /.test(why))return t('Only photos are looked at: this system doesn’t let videos be opened safely.');
  const values={names:listed(names)};
- if(names.length)return names.length===1?{pictures:t('Only photos are looked at until {names} is installed.',values),recordings:t('Only WAV files are heard until {names} is installed.',values)}[kind]:
-  {pictures:t('Only photos are looked at until {names} are installed.',values),recordings:t('Only WAV files are heard until {names} are installed.',values)}[kind];
- return /on this platform/.test(why)?{pictures:t('Only photos are looked at on this system.'),recordings:t('Only WAV files are heard on this system.')}[kind]:'';
+ if(names.length)return names.length===1?t('Only photos are looked at until {names} is installed.',values):t('Only photos are looked at until {names} are installed.',values);
+ return /on this platform/.test(why)?t('Only photos are looked at on this system.'):'';
 }
 // Why a download isn't here although it was asked for.
 function downloadTrouble(why){
@@ -225,7 +226,7 @@ function consent(v,m){
    paintKind(v);v.card.focus({preventScroll:true});send({kind:'fetchModel',name:m.name,digest:m.digest});
   }],{primary:true,more:[technical(t('{name}, licence {licence}, SHA-256 {digest}',m))]});
 }
-const getButton=(v,m)=>{const b=button(m.state==='failed'?t('Try again…'):m.size?t('Download, {size}',{size:modelSize(m.size)}):t('Download'),()=>getKind(v,m),'act offered');b.disabled=!!v.active||!!v.pending;return b};
+const getButton=(v,m)=>{const b=button(m.state==='failed'&&m.why!=='stopped'?t('Try again…'):m.size?t('Download, {size}',{size:modelSize(m.size)}):t('Download'),()=>getKind(v,m),'act offered');b.disabled=!!v.active||!!v.pending;return b};
 const kindState=words=>{const n=make('span','kindState',words);n.setAttribute('role','status');return n};
 // Everything a way of searching says beside its name, drawn anew only when something of it changed.
 function paintKind(v){
@@ -235,7 +236,7 @@ function paintKind(v){
   v.signature=signature;v.band=null;
   const act=[],below=[],main=v.items.find(m=>m.name===(v.kind==='scans'?'ppocr6-small':Object.keys(MODEL_FOR).find(n=>MODEL_FOR[n]===v.kind)));
   const running=v.items.find(m=>arriving(v,m)),asked=v.items.find(m=>m.name===v.asking);
-  const failed=v.items.filter(m=>m.why&&m!==running&&(m===main||editing.languages.includes(m.name)));
+  const failed=v.items.filter(m=>m.why&&m.why!=='stopped'&&m!==running&&(m===main||editing.languages.includes(m.name)));
   const ready=v.kind==='scans'&&v.system||main?.state==='usable';
   v.stands=!ready?'missing':off?'off':'on';
   if(ready)act.push(...kindOn(v,main,off));
@@ -245,10 +246,10 @@ function paintKind(v){
    act.push(getButton(v,main));
   }
   if(ready&&off)below.push(make('p','',{pictures:t('New ones are not looked at.'),recordings:t('New ones are not heard. Those already heard are still found.')}[v.kind]));
-  if(running){v.band=band(t('Download progress'));v.how=kindState('');below.push(v.band,v.how)}
+  if(running)act.push(v.band=Waiting.load(running.name));
   if(asked)below.push(consent(v,asked));
   for(const m of failed)below.push(...downloadTrouble(m.why));
-  if(main?.lacks&&!off)below.push(make('p','warning',programLack(v.kind,main.lacks)||(v.kind==='pictures'?t('Videos are not looked at: ffmpeg doesn’t work on this computer.'):t('Only WAV files are heard: ffmpeg doesn’t work on this computer.'))));
+  if(main?.lacks&&!off)below.push(make('p','warning',programLack(main.lacks)||t('Videos are not looked at: ffmpeg doesn’t work on this computer.')));
   if(main?.missing)below.push(make('p','warning',told(main.missing)));
   if(v.last&&v.items.some(m=>m.name===v.last[0]&&m.state!=='usable'&&!m.why))below.push(make('p','',told(v.last[1])));
   if(v.info)below.push(make('p','warning',v.info));
@@ -257,8 +258,7 @@ function paintKind(v){
  }
  const m=v.band&&v.items.find(m=>arriving(v,m));
  if(m){
-  v.band.set(m.bytes==null||m.state==='checking'?null:m.bytes/(m.size||1));
-  const words=m.state==='checking'?t('Checking the download…'):m.bytes==null?t('Starting…'):t('Downloading {done} of {all}',{done:modelSize(m.bytes),all:modelSize(m.size)});if(v.how.textContent!==words)v.how.textContent=words;
+  v.band.set(m.bytes==null||m.state==='checking'?null:m.bytes/(m.size||1),m.state==='checking'?t('Checking the download…'):m.bytes==null?t('Starting…'):modelShare(m.bytes,m.size));
  }
 }
 // Ready: what can be turned off has its switch, the others say that they are on.
@@ -304,5 +304,5 @@ function languageRows(v,name){
  select.disabled=!!v.active||!!v.pending;select.onchange=()=>{const m=v.items.find(m=>m.name===select.value);v.offered='';if(m)getKind(v,m)};
  // Only the packs need Tesseract. Beside the reader itself it would say that scans can't be read.
  const packs=v.items.find(m=>m.missing&&isLanguage(m));
- return [...rows,...rest.length?[select]:[],...packs?[make('p','',told(packs.missing))]:[],...v.system?[make('p','',t('This computer has Tesseract, which is used first.'))]:[]];
+ return [...rows,...rest.length?[select]:[],...packs?[make('p','',told(packs.missing))]:[],...v.system?[make('p','',t('This computer has Tesseract, which is used first. The general reader reads photos of pages once more, in most languages.'))]:[]];
 }

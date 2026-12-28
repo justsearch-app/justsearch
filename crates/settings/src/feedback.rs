@@ -1,6 +1,6 @@
 //! What a person sent to the makers of JustSearch, so that a later version can say what became
-//! of it. Kept on this computer only, in the data place: "Delete all data" removes it. Nothing
-//! is ever asked for over a connection; a version brings the numbers of what it finished.
+//! of it. Kept on this computer only, in the data place: "Delete all data" removes it. What became
+//! of it is never asked for over a connection; a version brings the numbers of what it finished.
 //! Beside it stands what was written and not sent yet, so that closing the window loses nothing.
 use crate::plant;
 use jsr_sys::{PlaceKind, Places, owned};

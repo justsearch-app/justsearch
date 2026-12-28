@@ -5,10 +5,11 @@ pub mod desktop_shortcut;
 mod exclusions;
 pub mod feedback;
 pub mod spaces;
+pub mod updates;
 pub mod window;
 pub use exclusions::{
-    WorkingFolder, answer_set, chosen_for_answer, follow_path, in_place, is_keynote, name_fits,
-    same_path, working_set,
+    WorkingFolder, answer_set, chosen_for_answer, folders_in, follow_path, homes, in_place,
+    is_keynote, name_fits, of_programs, reads, same_path, working_set, working_set_known,
 };
 
 use jsr_store::{Error, Kind, Result};
@@ -147,6 +148,9 @@ type Object = BTreeMap<String, Box<RawValue>>;
 
 /// A chosen folder's earlier places (`ChosenFolder::moved_from`).
 const MOVED_FROM: &str = "moved_from";
+/// The home folders in a choice whose program files stay out
+/// (`ChosenFolder::homes_without_programs`). An earlier program reads them.
+const WITHOUT_PROGRAMS: &str = "without_programs_in";
 type InputObject<'a> = BTreeMap<String, &'a RawValue>;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
@@ -197,6 +201,28 @@ impl ChosenFolder {
             .flatten()
             .filter_map(|earlier| decode_path(earlier.path, earlier.path_hex).ok())
             .collect()
+    }
+
+    /// Below it, the home folders whose program files stay out, `/` between names and empty for
+    /// itself. Which folders of programs those are goes by their names (`exclusions::of_programs`)
+    /// and not by a list, so one that appears later stays out as well.
+    pub fn homes_without_programs(&self) -> Vec<String> {
+        self.raw
+            .get(WITHOUT_PROGRAMS)
+            .and_then(|field| serde_json::from_str(field.get()).ok())
+            .unwrap_or_default()
+    }
+
+    fn leave_programs_out(&mut self, homes: &[PathBuf]) -> Result<()> {
+        let inside: Vec<_> = homes
+            .iter()
+            .filter_map(|home| {
+                let parts = home.strip_prefix(&self.path).ok()?.components();
+                let names: Option<Vec<_>> = parts.map(|part| part.as_os_str().to_str()).collect();
+                Some(names?.join("/"))
+            })
+            .collect();
+        put(&mut self.raw, WITHOUT_PROGRAMS, &inside)
     }
 
     fn first(&self) -> bool {
@@ -459,6 +485,10 @@ fn parse_folder(
     let left_out = input
         .strings(&raw, "left_out", |entry| exclusions::validate(entry, true))?
         .unwrap_or_default();
+    input.strings(&raw, WITHOUT_PROGRAMS, |home| match home {
+        "" => Ok(()),
+        home => exclusions::validate(home, true),
+    })?;
     let mut raw = own_object(raw);
     if path.as_os_str() != typed.as_os_str() {
         raw.remove("path");
@@ -653,19 +683,58 @@ impl Settings {
         Ok(path)
     }
 
+    fn add(&mut self, places: &Places, path: &Path, without_programs: bool) -> Result<()> {
+        let path = self.new_folder_path(places, path)?;
+        if self.folders.len() >= 4096 {
+            return Err(usage("folder bound"));
+        }
+        let mut chosen = ChosenFolder {
+            path,
+            left_out: Vec::new(),
+            raw: Object::new(),
+        };
+        // What a wider choice has read until now stays read.
+        let at = follow_path(&chosen.path).0;
+        let wider = |f: &&ChosenFolder| jsr_sys::path_within(&at, &follow_path(&f.path).0);
+        let mut wider = self.folders.iter().filter(wider).peekable();
+        let read_already =
+            wider.peek().is_some() && wider.all(|f| f.homes_without_programs().is_empty());
+        if without_programs && (!read_already || plant("home-in-a-choice-loses-files")) {
+            let homes = homes(&chosen.path);
+            if !homes.is_empty() {
+                chosen.leave_programs_out(&homes)?;
+            }
+        }
+        self.folders.push(chosen);
+        Ok(())
+    }
+
     fn apply(&mut self, places: &Places, edit: Edit) -> Result<Option<&'static str>> {
         Ok(match edit {
             Edit::Add(path) => {
-                let path = self.new_folder_path(places, &path)?;
-                if self.folders.len() >= 4096 {
-                    return Err(usage("folder bound"));
-                }
-                self.folders.push(ChosenFolder {
-                    path,
-                    left_out: Vec::new(),
-                    raw: Object::new(),
-                });
+                self.add(places, &path, false)?;
                 Some("folders")
+            }
+            Edit::AddWithoutPrograms(path) => {
+                self.add(places, &path, true)?;
+                Some("folders")
+            }
+            Edit::Programs { folder, leave_out } => {
+                let i = self.chosen_index(&folder)?;
+                let chosen = &mut self.folders[i];
+                if leave_out == !chosen.homes_without_programs().is_empty() {
+                    return Ok(None);
+                }
+                if leave_out {
+                    let homes = homes(&chosen.path);
+                    if homes.is_empty() {
+                        return Err(usage("no files of programs were found in this folder"));
+                    }
+                    chosen.leave_programs_out(&homes)?;
+                } else {
+                    chosen.raw.remove(WITHOUT_PROGRAMS);
+                }
+                Some("folders.left_out")
             }
             Edit::Relocate { from, to } => {
                 let i = self.chosen_index(&from)?;
@@ -718,6 +787,10 @@ impl Settings {
                     put(&mut chosen.raw, MOVED_FROM, &earlier)?;
                 }
                 chosen.path = path;
+                let homes = homes(&chosen.path);
+                if !chosen.homes_without_programs().is_empty() && !homes.is_empty() {
+                    chosen.leave_programs_out(&homes)?;
+                }
                 // Keep this entry, including future fields, ordering and priority.
                 // encode supplies exactly one path representation for the new spelling.
                 chosen.raw.remove("path");
@@ -862,6 +935,13 @@ impl Settings {
 pub enum Edit {
     PrepareFirst(Option<PathBuf>),
     Add(PathBuf),
+    /// A new folder, without what programs keep in it where it is or holds a home folder.
+    AddWithoutPrograms(PathBuf),
+    /// The same said of a folder chosen before, or taken back.
+    Programs {
+        folder: PathBuf,
+        leave_out: bool,
+    },
     Relocate {
         from: PathBuf,
         to: PathBuf,

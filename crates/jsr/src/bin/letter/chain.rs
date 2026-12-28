@@ -10,7 +10,7 @@
 //! the background schedule. One that its time cut short goes on after the usual quiet minute, one that was
 //! stopped or failed after ten minutes, and after four times as long with each further one in a
 //! row, up to a day: on a full disk every run fails.
-use crate::model_tools::{LISTEN, LOOK, MEANING, usable};
+use crate::model_tools::{LISTEN, LOOK, MEANING, READER, usable};
 use jsr_api::personal::FullLook;
 use serde_json::{Value, json};
 use std::time::{Duration, SystemTime};
@@ -92,41 +92,56 @@ pub struct Facts {
     pub signature: String,
 }
 
-/// Waiting work a run can really do now, stage by stage in the order a file passes them:
-/// files to read, pages to recognise unless they wait for a language or a reader together with
-/// recordings to hear, and vectors only when the meaning model is usable. Pictures and
-/// recordings wait only where a run found their model.
-pub fn stages(state: &Value, language_wait: bool, reader_wait: bool) -> [u64; 4] {
-    let waiting = &state["files"]["waiting"];
-    let count = |name: &str| waiting[name].as_u64().unwrap_or(0);
-    let with = |model: &str, name: &str, plant: &str| {
-        if usable(state, model) || jsr_engine::plant(plant) {
-            count(name)
-        } else {
-            0
-        }
+/// Whether this computer can do a kind of work now: its reader, its languages or its model is
+/// here. The chain counts by it, and by it the page says that a kind needs a download.
+fn able(state: &Value, (language_wait, reader_wait): (bool, bool), kind: &str) -> bool {
+    let (model, plant) = match kind {
+        "recognition" => return !language_wait && !reader_wait,
+        "listening" => (LISTEN, "desktop-chain-counts-sounds-without-model"),
+        "photos" => (READER, "desktop-chain-counts-photos-without-reader"),
+        "vectors" => (MEANING, "desktop-chain-counts-vectors-without-model"),
+        "looks" | "scenes" => (LOOK, "desktop-chain-counts-looks-without-model"),
+        _ => return true,
     };
-    let recognition = if language_wait || reader_wait {
-        0
-    } else {
-        count("recognition")
-    };
-    let sounds = with(
-        LISTEN,
-        "sounds",
-        "desktop-chain-counts-sounds-without-model",
-    );
-    let vectors = with(
-        MEANING,
-        "vectors",
-        "desktop-chain-counts-vectors-without-model",
-    );
-    let looks = with(LOOK, "looks", "desktop-chain-counts-looks-without-model");
-    [count("reading"), recognition + sounds, vectors, looks]
+    usable(state, model) || jsr_engine::plant(plant)
 }
 
-pub fn doable(state: &Value, language_wait: bool, reader_wait: bool) -> u64 {
-    stages(state, language_wait, reader_wait).iter().sum()
+/// Waiting work a run can really do now, stage by stage in the order a file passes them: files
+/// to read, pages to recognise together with recordings to hear and photos to read more
+/// closely, meaning to prepare, pictures to look at, and long videos at more places.
+pub fn stages(state: &Value, waits: (bool, bool)) -> [u64; 5] {
+    let count = |kind: &str, name: &str| {
+        let left = state["files"]["waiting"][name].as_u64().unwrap_or(0);
+        if able(state, waits, kind) { left } else { 0 }
+    };
+    let later = count("listening", "sounds") + count("photos", "photos");
+    [
+        count("reading", "reading"),
+        count("recognition", "recognition") + later,
+        count("vectors", "vectors"),
+        count("looks", "looks"),
+        // A video that got its first looks may bring some of these.
+        count("scenes", "scenes"),
+    ]
+}
+
+/// What the last run noted about each kind, with what this computer can do by now: a model may
+/// have come or gone since.
+pub fn ahead(state: &Value, waits: (bool, bool)) -> Value {
+    let mut ahead = state["ahead"].clone();
+    // Nothing is made of a state without a note.
+    let kinds = ahead.get_mut("kinds").and_then(Value::as_array_mut);
+    for kind in kinds.into_iter().flatten() {
+        if !jsr_engine::plant("desktop-ahead-of-the-last-run") {
+            let name = kind["kind"].as_str().unwrap_or_default();
+            kind["able"] = able(state, waits, name).into();
+        }
+    }
+    ahead
+}
+
+pub fn doable(state: &Value, waits: (bool, bool)) -> u64 {
+    stages(state, waits).iter().sum()
 }
 
 /// What a stuck chain waits to see change.
@@ -148,22 +163,48 @@ const STALLS: u32 = 3;
 #[derive(Default)]
 pub struct Memory {
     /// The waiting stages when the current full run started; None before there was an index.
-    before: Option<Option<[u64; 4]>>,
+    before: Option<Option<[u64; 5]>>,
     stalls: u32,
     stuck: Option<String>,
 }
 
 impl Memory {
     /// A full run starts with these stages waiting, or without an index yet.
-    pub fn started(&mut self, stages: Option<[u64; 4]>) {
+    pub fn started(&mut self, stages: Option<[u64; 5]>) {
         self.before = Some(stages);
+    }
+
+    /// A full run ended. For `asked`, a file somebody asked for, or for what else it gave way to
+    /// (something to forget, changed settings), it may have ended before it got anywhere.
+    pub fn learn(
+        &mut self,
+        asked: bool,
+        look: &FullLook,
+        after: [u64; 5],
+        normal: bool,
+        signature: String,
+    ) {
+        let forgets = look.gave_way && !jsr_engine::plant("desktop-chain-rests-after-forgetting");
+        if asked || forgets {
+            self.cut(after, normal, signature)
+        } else {
+            self.ended(after, normal, signature)
+        }
+    }
+
+    /// The run ended early to make room for a file asked for: it says nothing about the work left.
+    pub fn cut(&mut self, after: [u64; 5], normal: bool, signature: String) {
+        self.before = None;
+        if jsr_engine::plant("desktop-chain-rests-after-making-room") {
+            self.ended(after, normal, signature);
+        }
     }
 
     /// A full run ended. Work moves on from stage to stage, so a drop in an earlier stage is
     /// progress whatever later stages do; a first index is progress. Numbers that changed
     /// without such a drop (new files arrived) go on for at most three runs in a row; a run
     /// that changed nothing, or ended abnormally, stops the chain until something changes.
-    pub fn ended(&mut self, after: [u64; 4], normal: bool, signature: String) {
+    pub fn ended(&mut self, after: [u64; 5], normal: bool, signature: String) {
         let before = self.before.take();
         let compared = match before {
             Some(None) if jsr_engine::plant("desktop-chain-first-index-from-zero") => {
@@ -216,7 +257,7 @@ impl Memory {
 
 #[cfg(test)]
 mod tests {
-    use super::{Chain, Facts, FullLook, Memory, QUIET, doable, overdue, placed, signature};
+    use super::{Chain, Facts, FullLook, Memory, QUIET, ahead, doable, overdue, placed, signature};
     use serde_json::{Value, json};
     use std::time::{Duration, SystemTime};
 
@@ -233,7 +274,7 @@ mod tests {
             mains: true,
             working: false,
             quiet_for: QUIET,
-            doable: doable(state, false, false),
+            doable: doable(state, (false, false)),
             overdue: false,
             signature: signature(state, Some(4), (false, false)),
         }
@@ -242,19 +283,22 @@ mod tests {
     #[test]
     fn only_work_a_run_can_do_now_counts() {
         assert_eq!(
-            doable(&state(0, 0, 13850, "not asked"), false, false),
+            doable(&state(0, 0, 13850, "not asked"), (false, false)),
             0,
             "no model, no vectors"
         );
-        assert_eq!(doable(&state(0, 0, 13850, "usable"), false, false), 13850);
-        assert_eq!(doable(&state(3, 4519, 0, "not asked"), false, false), 4522);
+        assert_eq!(doable(&state(0, 0, 13850, "usable"), (false, false)), 13850);
         assert_eq!(
-            doable(&state(3, 4519, 0, "not asked"), true, false),
+            doable(&state(3, 4519, 0, "not asked"), (false, false)),
+            4522
+        );
+        assert_eq!(
+            doable(&state(3, 4519, 0, "not asked"), (true, false)),
             3,
             "pages waiting for a language"
         );
         assert_eq!(
-            doable(&state(3, 4519, 0, "not asked"), false, true),
+            doable(&state(3, 4519, 0, "not asked"), (false, true)),
             3,
             "pages waiting for a reader"
         );
@@ -266,8 +310,20 @@ mod tests {
             json!({"files":{"waiting":{"reading":0,"recognition":0,"vectors":0,"looks":7}},
                    "models":[{"name":"embeddinggemma-2","state":model}]})
         };
-        assert_eq!(doable(&waiting("usable"), false, false), 7);
-        assert_eq!(doable(&waiting("not checked"), false, false), 0);
+        assert_eq!(doable(&waiting("usable"), (false, false)), 7);
+        assert_eq!(doable(&waiting("not checked"), (false, false)), 0);
+    }
+
+    #[test]
+    fn a_video_that_brings_further_places_is_progress() {
+        let waiting = |looks: u64, scenes: u64| {
+            json!({"files":{"waiting":{"reading":0,"recognition":0,"vectors":0,"looks":looks,"scenes":scenes}},
+                   "models":[{"name":"embeddinggemma-2","state":"usable"}]})
+        };
+        let [before, after] =
+            [waiting(2, 0), waiting(1, 32)].map(|s| super::stages(&s, (false, false)));
+        assert!(after < before, "{after:?}");
+        assert_eq!(doable(&waiting(0, 32), (false, false)), 32);
     }
 
     #[test]
@@ -276,9 +332,66 @@ mod tests {
             json!({"files":{"waiting":{"reading":0,"recognition":2,"vectors":0,"sounds":3}},
                    "models":[{"name":"granite-speech-5","state":model}]})
         };
-        assert_eq!(doable(&waiting("usable"), false, false), 5);
-        assert_eq!(doable(&waiting("usable"), true, false), 3);
-        assert_eq!(doable(&waiting("not checked"), false, false), 2);
+        assert_eq!(doable(&waiting("usable"), (false, false)), 5);
+        assert_eq!(doable(&waiting("usable"), (true, false)), 3);
+        assert_eq!(doable(&waiting("not checked"), (false, false)), 2);
+    }
+
+    /// The run that wrote the note had no speech model. It is here since.
+    #[test]
+    fn a_kind_can_be_done_as_soon_as_its_model_is_here() {
+        let of = |model: &str| {
+            let state = json!({"models":[{"name":"granite-speech-5","state":model}],
+                "ahead":{"kinds":[{"kind":"reading","able":true},{"kind":"listening","able":false}]}});
+            let ahead = ahead(&state, (false, false));
+            [0, 1].map(|at: usize| ahead["kinds"][at]["able"] == true)
+        };
+        assert_eq!(of("usable"), [true, true]);
+        assert_eq!(of("not asked"), [true, false]);
+        assert_eq!(ahead(&json!({}), (false, false)), Value::Null);
+    }
+
+    #[test]
+    fn a_run_that_made_room_for_a_file_asked_for_stops_no_chain() {
+        let mut memory = Memory::default();
+        let s = state(0, 4519, 0, "not asked");
+        let ready = Chain::Reading { ready: true };
+        let waiting = [0, 4519, 0, 0, 0];
+        memory.started(Some(waiting));
+        memory.cut(waiting, true, signature(&s, Some(4), (false, false)));
+        assert_eq!(memory.decide(&facts(&s)), ready);
+        // A run that nobody interrupted and that brought nothing down does.
+        memory.started(Some(waiting));
+        memory.ended(waiting, true, signature(&s, Some(4), (false, false)));
+        assert_eq!(memory.decide(&facts(&s)), Chain::Idle);
+    }
+
+    #[test]
+    fn a_run_that_gave_way_to_a_forgetting_stops_no_chain() {
+        let s = state(0, 4519, 0, "not asked");
+        let waiting = [0, 4519, 0, 0, 0];
+        for gave_way in [true, false] {
+            let mut memory = Memory::default();
+            let look = FullLook {
+                gave_way,
+                ..FullLook::default()
+            };
+            memory.started(Some(waiting));
+            let signature = signature(&s, Some(4), (false, false));
+            memory.learn(false, &look, waiting, true, signature);
+            let goes_on = memory.decide(&facts(&s)) == Chain::Reading { ready: true };
+            assert_eq!(goes_on, gave_way);
+        }
+    }
+
+    #[test]
+    fn photos_wait_only_for_a_reader_that_is_there() {
+        let waiting = |reader: &str| {
+            json!({"files":{"waiting":{"reading":0,"recognition":0,"vectors":0,"photos":4}},
+                   "models":[{"name":"ppocr6-small","state":reader}]})
+        };
+        assert_eq!(doable(&waiting("usable"), (false, false)), 4);
+        assert_eq!(doable(&waiting("not checked"), (false, false)), 0);
     }
 
     #[test]
@@ -348,6 +461,7 @@ mod tests {
             breaks: u32::from(broke.is_some()),
             finished,
             broke,
+            ..FullLook::default()
         };
         assert!(overdue(&look(None, None), None, now));
         assert!(
@@ -410,9 +524,9 @@ mod tests {
                 now - Duration::from_secs(minutes * 60),
             ));
             let look = FullLook {
-                finished: None,
                 broke,
                 breaks,
+                ..FullLook::default()
             };
             overdue(&look, None, now)
         };
@@ -467,19 +581,19 @@ mod tests {
         let mut before = 9010;
         for after in [8466, 6173, 2966, 1680] {
             assert_eq!(
-                run(&mut memory, Some([0, before, 0, 0]), [0, after, 0, 0]),
+                run(&mut memory, Some([0, before, 0, 0, 0]), [0, after, 0, 0, 0]),
                 Chain::Reading { ready: true },
                 "{after} left"
             );
             before = after;
         }
         assert_eq!(
-            run(&mut memory, Some([0, before, 0, 0]), [0, 0, 0, 0]),
+            run(&mut memory, Some([0, before, 0, 0, 0]), [0, 0, 0, 0, 0]),
             Chain::Idle
         );
         // A run that read none of them again rests as one that wasn't counted would.
         let mut stuck = Memory::default();
-        run(&mut stuck, Some([0, 9010, 0, 0]), [0, 9010, 0, 0]);
+        run(&mut stuck, Some([0, 9010, 0, 0, 0]), [0, 9010, 0, 0, 0]);
         let same = json!({"files":{"listed":15217,"waiting":{"reading":0,"recognition":9010,"vectors":0,"looks":0}},
                           "models":[{"name":"bekko-a8m","state":"usable"}]});
         assert_eq!(stuck.decide(&facts(&same)), Chain::Idle);
@@ -490,7 +604,7 @@ mod tests {
         assert_eq!(stuck.decide(&due), Chain::Due { ready: true });
     }
 
-    fn run(memory: &mut Memory, before: Option<[u64; 4]>, after: [u64; 4]) -> Chain {
+    fn run(memory: &mut Memory, before: Option<[u64; 5]>, after: [u64; 5]) -> Chain {
         memory.started(before);
         let s = json!({"files":{"listed":15217,"waiting":{"reading":after[0],"recognition":after[1],"vectors":after[2],"looks":after[3]}},
                        "models":[{"name":"bekko-a8m","state":"usable"}]});
@@ -503,7 +617,7 @@ mod tests {
     fn a_first_index_is_progress() {
         let mut memory = Memory::default();
         assert_eq!(
-            run(&mut memory, None, [0, 4519, 0, 0]),
+            run(&mut memory, None, [0, 4519, 0, 0, 0]),
             Chain::Reading { ready: true }
         );
     }
@@ -512,12 +626,16 @@ mod tests {
     fn work_moving_on_to_a_later_stage_is_progress() {
         let mut memory = Memory::default();
         assert_eq!(
-            run(&mut memory, Some([10, 4519, 0, 0]), [9, 4530, 0, 0]),
+            run(&mut memory, Some([10, 4519, 0, 0, 0]), [9, 4530, 0, 0, 0]),
             Chain::Reading { ready: true },
             "a PDF read, its pages wait"
         );
         assert_eq!(
-            run(&mut memory, Some([0, 4519, 200, 0]), [0, 4319, 400, 0]),
+            run(
+                &mut memory,
+                Some([0, 4519, 200, 0, 0]),
+                [0, 4319, 400, 0, 0]
+            ),
             Chain::Reading { ready: true },
             "pages recognised, their vectors wait"
         );
@@ -527,7 +645,7 @@ mod tests {
     fn two_files_that_keep_failing_stop_the_chain_until_something_changes() {
         let mut memory = Memory::default();
         assert_eq!(
-            run(&mut memory, Some([2, 0, 0, 0]), [2, 0, 0, 0]),
+            run(&mut memory, Some([2, 0, 0, 0, 0]), [2, 0, 0, 0, 0]),
             Chain::Idle
         );
         let changed = state(3, 0, 0, "not asked");
@@ -537,9 +655,9 @@ mod tests {
             "a new file"
         );
         let mut died = Memory::default();
-        died.started(Some([0, 4519, 0, 0]));
+        died.started(Some([0, 4519, 0, 0, 0]));
         let after = state(0, 3000, 0, "not asked");
-        died.ended([0, 3000, 0, 0], false, facts(&after).signature);
+        died.ended([0, 3000, 0, 0, 0], false, facts(&after).signature);
         assert_eq!(
             died.decide(&facts(&after)),
             Chain::Idle,
@@ -558,23 +676,23 @@ mod tests {
     fn new_files_without_a_drop_go_on_for_three_runs_in_a_row() {
         let mut memory = Memory::default();
         assert_eq!(
-            run(&mut memory, Some([5, 0, 0, 0]), [7, 0, 0, 0]),
+            run(&mut memory, Some([5, 0, 0, 0, 0]), [7, 0, 0, 0, 0]),
             Chain::Reading { ready: true }
         );
         assert_eq!(
-            run(&mut memory, Some([7, 0, 0, 0]), [9, 0, 0, 0]),
+            run(&mut memory, Some([7, 0, 0, 0, 0]), [9, 0, 0, 0, 0]),
             Chain::Reading { ready: true }
         );
         assert_eq!(
-            run(&mut memory, Some([9, 0, 0, 0]), [11, 0, 0, 0]),
+            run(&mut memory, Some([9, 0, 0, 0, 0]), [11, 0, 0, 0, 0]),
             Chain::Idle,
             "the third run in a row"
         );
         let mut again = Memory::default();
-        run(&mut again, Some([5, 0, 0, 0]), [7, 0, 0, 0]);
-        run(&mut again, Some([7, 0, 0, 0]), [6, 0, 0, 0]);
+        run(&mut again, Some([5, 0, 0, 0, 0]), [7, 0, 0, 0, 0]);
+        run(&mut again, Some([7, 0, 0, 0, 0]), [6, 0, 0, 0, 0]);
         assert_eq!(
-            run(&mut again, Some([6, 0, 0, 0]), [8, 0, 0, 0]),
+            run(&mut again, Some([6, 0, 0, 0, 0]), [8, 0, 0, 0, 0]),
             Chain::Reading { ready: true },
             "a drop starts the count again"
         );

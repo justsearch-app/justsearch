@@ -2,7 +2,10 @@
 //! separate ranking hint, never a readback identity.
 use super::{Pick, separators};
 use crate::{Hit, SearchError, SearchIndex, read};
-use jsr_engine::{Kind, Place, SearchOrder, WordList, hex, json::Obj, path_fields, plant};
+use jsr_engine::{
+    Kind, OwnTime, OwnTimes, Place, SearchFilter, SearchOrder, WordList, hex, json::Obj,
+    path_fields, plant,
+};
 use std::collections::{BTreeMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 
@@ -51,6 +54,9 @@ pub struct FileGroup {
     pub similar_to: Option<usize>,
     /// A picture found by its meaning that its name, folder, place or day finds as well.
     pub named: bool,
+    /// It has little to do with the question and stands after all that have more; only with
+    /// `Request::apart`.
+    pub less: bool,
 }
 
 impl FileGroup {
@@ -303,10 +309,10 @@ pub(super) fn organize<'a>(
 pub(super) fn by_date<'a>(
     index: &SearchIndex,
     items: Vec<Selected<'a>>,
-    words: Option<&WordList<'_>>,
-    scored: &[Hit],
-    order: SearchOrder,
+    (words, scored): (Option<&WordList<'_>>, &[Hit]),
+    (order, filter): (SearchOrder, &SearchFilter),
 ) -> Result<Vec<Selected<'a>>, SearchError> {
+    let own = filter.own.as_deref();
     let mut dated = Vec::with_capacity(items.len());
     for (old, item) in items.into_iter().enumerate() {
         let changed = match &item.pick {
@@ -322,9 +328,29 @@ pub(super) fn by_date<'a>(
                 }
             },
         };
-        dated.push((changed, old, item));
+        let said = match own.filter(|_| !plant("newest-by-change-alone")) {
+            Some(own) => location(&item.pick, words, scored)
+                .map(|at| {
+                    own_time(
+                        index,
+                        (own, filter, changed),
+                        at,
+                        words,
+                        (&item.pick, scored),
+                    )
+                })
+                .transpose()?
+                .flatten(),
+            None => None,
+        };
+        dated.push((said.unwrap_or(changed), old, item));
     }
-    dated.sort_by(|a, b| order.compare_times(a.0, b.0));
+    // What has little to do with the question stays behind the rest: a page holds only the first.
+    let less = |item: &Selected<'_>| item.group.less && !plant("less-related-by-days");
+    dated.sort_by(|a, b| {
+        let near = less(&a.2).cmp(&less(&b.2));
+        near.then_with(|| order.compare_times(a.0, b.0))
+    });
     let mut order_map = vec![0; dated.len()];
     for (new, (_, old, _)) in dated.iter().enumerate() {
         order_map[*old] = new + 1
@@ -338,6 +364,47 @@ pub(super) fn by_date<'a>(
             item
         })
         .collect())
+}
+
+/// When a file is of by its own word: of a mailbox the mail its row shows, for the row is sorted by
+/// the day that stands on it.
+fn own_time(
+    index: &SearchIndex,
+    (own, filter, changed): (&OwnTimes, &SearchFilter, i128),
+    (root, path): (&[u8], &[u8]),
+    words: Option<&WordList<'_>>,
+    (pick, scored): (&Pick<'_>, &[Hit]),
+) -> Result<Option<i128>, SearchError> {
+    let Some(folder) = index.index.recorded_folder(root) else {
+        return Ok(None);
+    };
+    let Some(own) = own.get(&jsr_engine::place_key(folder.id, path)) else {
+        return Ok(None);
+    };
+    let &OwnTime { first, last, .. } = own;
+    if first == last || plant("newest-by-the-last-mail") {
+        return Ok(Some(filter.stands_by(Some(own), changed)));
+    }
+    let shown = match (pick, words) {
+        (Pick::Scored(i), _) => mail_time(&scored[*i].file, first),
+        (Pick::Word(_), Some(words)) => mail_time(&words.cite(root, path)?, first),
+        _ => None,
+    };
+    Ok(Some(shown.unwrap_or(last)))
+}
+
+/// The moment of the mail this file was found by. `like`: a moment of the same person's days.
+fn mail_time(hit: &jsr_engine::Hit, like: i128) -> Option<i128> {
+    let day = hit
+        .lines
+        .iter()
+        .flat_map(|line| &line.sources)
+        .find_map(|source| match &source.location {
+            jsr_engine::Location::Mail { date, .. } => date.as_deref(),
+            _ => None,
+        })?;
+    let day = crate::gather::days::number_of(day)?;
+    Some(i128::from(day) * crate::when::DAY + like.rem_euclid(crate::when::DAY))
 }
 
 const WINDOW: usize = 128;
@@ -522,6 +589,29 @@ pub(super) fn keep(picks: &mut Vec<Selected<'_>>, stays: &[bool]) {
         at += 1;
         places[at - 1].is_some()
     });
+}
+
+/// Puts the files that have little to do with the question after the others, each part in its order.
+pub(super) fn set_apart(picks: &mut Vec<Selected<'_>>, stays: &[bool]) {
+    if plant("less-related-among-the-others") {
+        return;
+    }
+    let first = stays.iter().filter(|&&stays| stays).count();
+    let (mut near, mut far) = (0, first);
+    let places: Vec<usize> = stays
+        .iter()
+        .map(|&stays| {
+            let place = if stays { &mut near } else { &mut far };
+            *place += 1;
+            *place
+        })
+        .collect();
+    for (selected, stays) in picks.iter_mut().zip(stays) {
+        let similar = &mut selected.group.similar_to;
+        *similar = similar.and_then(|rank| places.get(rank - 1).copied());
+        selected.group.less = !stays;
+    }
+    picks.sort_by_key(|selected| selected.group.less);
 }
 
 /// How many different papers the older versions of one document follow.

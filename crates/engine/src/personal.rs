@@ -59,6 +59,7 @@ struct Observed {
 }
 
 struct PersonalSource<'a> {
+    own: Vec<PathBuf>,
     folders: BTreeMap<&'a [u8], Selection<'a>>,
     slice: Option<Rc<Slice>>,
     records: BTreeMap<Vec<u8>, Observation>,
@@ -90,9 +91,6 @@ impl<'a> PersonalSource<'a> {
                     format_path(path)
                 )?,
                 Err(error) => {
-                    if plant("personal-aborts-on-place-check") {
-                        return Err(io::Error::new(error.kind(), error.to_string()).into());
-                    }
                     writeln!(
                         out,
                         "not walked {}: could not check for a JustSearch place: {error}",
@@ -112,6 +110,7 @@ impl<'a> PersonalSource<'a> {
             );
         }
         Ok(Self {
+            own: places.own_folders(),
             folders,
             slice,
             records,
@@ -258,7 +257,7 @@ impl Source for PersonalSource<'_> {
             },
             None => jsr_walk::Opened::Unbound,
         };
-        let mut walk = checked_walk(real, options, opened, self.slice.clone())?;
+        let mut walk = checked_walk(real, options, &self.own, opened, self.slice.clone())?;
         let root_listing = walk.root_listing();
         let found = match root_listing {
             Listing::Entries | Listing::Excluded | Listing::Partial => Found::Entries,

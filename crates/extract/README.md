@@ -190,6 +190,8 @@ mail larger than the file bound is left out (`cut file-bytes`). A mailbox inside
 or a mail is read as before, from memory and with every mail. A file without an extension
 whose first 4 KiB begin with `From ` and hold at least two mail header lines
 (`routing::mailbox_head`), as Thunderbird keeps each folder ("Inbox", "Sent"), is a mailbox.
+`MailFile` gives one mail of a mailbox by its position with the bytes it was sent with (the
+mailbox's own separator line and quoting taken away), for the folder a person saves of a Space.
 
 ### Scans in saved mail and ZIP
 

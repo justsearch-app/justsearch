@@ -1,5 +1,11 @@
 //! A personal run's deadline, settings checks and publication notices.
-use crate::{Result, plant, usage};
+use crate::{
+    Result,
+    ahead::{Class, Meter, Note},
+    plant,
+    run::Asked,
+    shares, usage,
+};
 use std::{
     cell::{Cell, RefCell},
     collections::{BTreeMap, BTreeSet},
@@ -13,14 +19,29 @@ use std::{
     time::{Duration, Instant, SystemTime},
 };
 
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Default,
+    Eq,
+    Ord,
+    PartialEq,
+    PartialOrd,
+    serde::Deserialize,
+    serde::Serialize,
+)]
+#[serde(rename_all = "lowercase")]
 pub enum WorkStage {
+    #[default]
     Walking,
     Reading,
     Recognition,
     Vectors,
     Looks,
     Listening,
+    Photos,
+    Scenes,
     Removing,
 }
 
@@ -33,6 +54,8 @@ impl WorkStage {
             Self::Vectors => "vectors",
             Self::Looks => "looks",
             Self::Listening => "listening",
+            Self::Photos => "photos",
+            Self::Scenes => "scenes",
             Self::Removing => "removing",
         }
     }
@@ -44,6 +67,8 @@ impl WorkStage {
             "vectors" => Some(Self::Vectors),
             "looks" => Some(Self::Looks),
             "listening" => Some(Self::Listening),
+            "photos" => Some(Self::Photos),
+            "scenes" => Some(Self::Scenes),
             _ => None,
         }
     }
@@ -54,6 +79,8 @@ pub struct RunBounds {
     pub slice_ms: u64,
     pub period_ms: u64,
     pub interval_ms: u64,
+    /// Text that was read is served after this time of reading, then after longer gaps.
+    pub publish_ms: u64,
 }
 
 impl Default for RunBounds {
@@ -62,6 +89,7 @@ impl Default for RunBounds {
             slice_ms: 900_000,
             period_ms: 1_209_600_000,
             interval_ms: 300_000,
+            publish_ms: 4_000,
         }
     }
 }
@@ -75,6 +103,7 @@ impl RunBounds {
             "slice-ms" => &mut self.slice_ms,
             "period-ms" => &mut self.period_ms,
             "interval-ms" => &mut self.interval_ms,
+            "publish-ms" => &mut self.publish_ms,
             _ => return Ok(false),
         };
         *bound = value
@@ -128,6 +157,10 @@ pub struct RunFacts {
     pub waiting_looks: u64,
     /// Recordings the speech model has not heard yet; none where it is not set up.
     pub waiting_sounds: u64,
+    /// Pictures the own reader may read better than Tesseract; none without both.
+    pub waiting_photos: u64,
+    /// Further places in long videos the picture model has not looked at yet.
+    pub waiting_scenes: u64,
 }
 
 #[derive(Clone)]
@@ -146,6 +179,9 @@ impl PriorStop {
 }
 
 type Publication = dyn Fn(&Progress) -> Result<()>;
+type Telling = dyn Fn(&Note);
+/// The note of what is ahead is written at most so often while a stage goes on.
+const AHEAD_EVERY: Duration = Duration::from_secs(10);
 
 pub struct Slice {
     pub bounds: RunBounds,
@@ -172,6 +208,13 @@ pub struct Slice {
     stop_watching: mpsc::Sender<()>,
     watcher: Option<JoinHandle<()>>,
     published: Box<Publication>,
+    pub(crate) meter: RefCell<Meter>,
+    ahead: RefCell<Option<Box<Telling>>>,
+    ahead_told: Cell<Option<Instant>>,
+    pub(crate) asked: RefCell<Option<Asked>>,
+    /// The next turn of `shares::ORDER`, once the run's own work has begun.
+    turn: Cell<Option<usize>>,
+    went_well: Cell<bool>,
     #[cfg(feature = "planted")]
     test_walk_events: Cell<u64>,
 }
@@ -251,9 +294,76 @@ impl Slice {
             stop_watching,
             watcher,
             published: Box::new(published),
+            meter: RefCell::new(Meter::new(Note::default(), started)),
+            ahead: RefCell::new(None),
+            ahead_told: Cell::new(None),
+            asked: RefCell::new(None),
+            turn: Cell::new(None),
+            went_well: Cell::new(false),
             #[cfg(feature = "planted")]
             test_walk_events: Cell::new(0),
         }))
+    }
+
+    /// What earlier runs learned of this computer, and where to write what this one learns.
+    pub fn tell_ahead(&self, learned: Option<Note>, tell: impl Fn(&Note) + 'static) {
+        if let Some(note) = learned {
+            self.meter.borrow_mut().learned(note);
+        }
+        *self.ahead.borrow_mut() = Some(Box::new(tell));
+    }
+
+    /// These files, each as a chosen folder and the way from there, come before all others.
+    /// `only`: nothing else is done. `answer` hears how much of them waited before
+    /// this run's turn, and how much still waits.
+    pub fn read_first(
+        &self,
+        files: Vec<(Vec<u8>, Vec<u8>)>,
+        only: bool,
+        answer: impl Fn(u64, u64) + 'static,
+    ) {
+        *self.asked.borrow_mut() = Some(Asked {
+            files,
+            only,
+            answer: Box::new(answer),
+        });
+    }
+
+    /// All that this run was to do is done; what is left waits for another.
+    pub(crate) fn end_early(&self) {
+        if self.end.get().is_none() {
+            self.end.set(Some(SliceEnd::SliceOver));
+        }
+    }
+
+    /// Write the note, now and then or `now`.
+    pub(crate) fn ahead(&self, now: bool) {
+        let recent = self.ahead_told.get();
+        if !now && recent.is_some_and(|at| at.elapsed() < AHEAD_EVERY) {
+            return;
+        }
+        let ahead = self.ahead.borrow();
+        let mut meter = self.meter.borrow_mut();
+        let Some(tell) = ahead.as_ref().filter(|_| meter.counted) else {
+            return;
+        };
+        self.ahead_told.set(Some(Instant::now()));
+        let note = &mut meter.note;
+        (note.run, note.slice) = (self.number, Duration::from_millis(self.bounds.slice_ms));
+        note.slice_left = self.left();
+        let mut told = note.clone();
+        for stage in self.facts.borrow().stopped.keys() {
+            told.stopped(*stage);
+        }
+        tell(&told);
+    }
+
+    /// Pieces of the work that goes on were done.
+    pub(crate) fn did(&self, class: Class, pieces: usize) {
+        if pieces > 0 {
+            self.meter.borrow_mut().done(class, pieces as u64);
+            self.ahead(false);
+        }
     }
 
     pub fn facts(&self) -> RunFacts {
@@ -349,7 +459,21 @@ impl Slice {
         false
     }
 
+    /// From here on the turns come in their order.
+    pub(crate) fn in_order(&self) {
+        self.turn.set(Some(0));
+    }
+
     pub(crate) fn work(&self, work: WorkStage, stages: u32) {
+        if let Some(from) = self.turn.get()
+            && !matches!(work, WorkStage::Walking | WorkStage::Removing)
+        {
+            let mut rest = shares::ORDER[from..].iter();
+            let next = rest.position(|turn| turn.stage() == work);
+            let known = next.is_some() || plant("slice-takes-any-order");
+            debug_assert!(known, "{work:?} out of turn: see shares::ORDER from {from}");
+            self.turn.set(Some(from + next.unwrap_or(0)));
+        }
         let elapsed = self.started.elapsed();
         let duration = Duration::from_millis(self.bounds.slice_ms);
         if self.long_bound.replace(false) && self.stage_over() {
@@ -364,19 +488,34 @@ impl Slice {
             progress.work = work;
             progress.since = SystemTime::now();
         }
+        self.meter.borrow_mut().stage(work);
+        self.ahead(true);
+    }
+
+    /// A short turn for other work inside a stage that has the rest of the slice to itself. The
+    /// note keeps the stage's name: what goes on around it has not changed.
+    pub(crate) fn turn(&self, most: Duration) {
+        self.meter.borrow_mut().stage(WorkStage::Recognition);
+        self.stage_end.set(Some(self.started.elapsed() + most));
+    }
+
+    pub(crate) fn turn_ended(&self) {
+        self.meter.borrow_mut().stage(self.progress.borrow().work);
+        self.stage_end.set(None);
     }
 
     /// One of the last stages gets no more than a third of a slice, however little else waits:
     /// files that come meanwhile are found only by the next run.
     pub(crate) fn work_a_third(&self, work: WorkStage) {
         self.work(work, 1);
+        self.went_well.set(false);
         let whole = match work {
             WorkStage::Listening => plant("sounds-take-the-whole-slice"),
             _ => plant("looks-take-the-whole-slice"),
         };
         if !whole {
-            let third = Duration::from_millis(self.bounds.slice_ms) / 3;
-            self.stage_end.set(Some(self.started.elapsed() + third));
+            let most = shares::last(Duration::from_millis(self.bounds.slice_ms));
+            self.stage_end.set(Some(self.started.elapsed() + most));
         }
     }
 
@@ -395,10 +534,7 @@ impl Slice {
             return;
         }
         let whole = Duration::from_millis(self.bounds.slice_ms);
-        let (elapsed, left) = (self.started.elapsed(), self.left());
-        let end = whole
-            .saturating_sub(whole / 3 * waiting)
-            .max(elapsed + left / (waiting + 1));
+        let end = self.started.elapsed() + shares::long_texts(whole, self.left(), waiting);
         self.stage_end
             .set(Some(self.stage_end.get().map_or(end, |was| was.min(end))));
     }
@@ -437,6 +573,23 @@ impl Slice {
                 || expired.load(Ordering::Relaxed)
                 || Instant::now() >= end
         }
+    }
+
+    /// Whether the run is over, for other threads.
+    pub(crate) fn whole_watch(&self) -> impl Fn() -> bool + Send + Sync + 'static {
+        let (changed, expired) = (Arc::clone(&self.changed), Arc::clone(&self.expired));
+        let end = Instant::now() + self.left();
+        move || {
+            changed.load(Ordering::Relaxed)
+                || expired.load(Ordering::Relaxed)
+                || Instant::now() >= end
+        }
+    }
+
+    /// Whether the person changed or stopped something, for what looks from another place.
+    pub(crate) fn stop_watch(&self) -> impl Fn() -> bool + Send + Sync + 'static {
+        let changed = Arc::clone(&self.changed);
+        move || changed.load(Ordering::Relaxed) && !plant("a-long-page-ignores-a-stop")
     }
 
     pub(crate) fn stage_over(&self) -> bool {
@@ -479,6 +632,26 @@ impl Slice {
         self.facts.borrow_mut().stopped.remove(&stage);
     }
 
+    /// A program did a part of the stage's work, of a long recording or film too.
+    pub(crate) fn went_well(&self) {
+        self.went_well.set(true);
+    }
+
+    /// What a stage that takes one after the other came to: it stopped, or `settled` some or a
+    /// part of one. One that had no time to try any says nothing about an earlier stop.
+    pub(crate) fn tried_stage(&self, stage: WorkStage, settled: usize, why: Option<String>) {
+        match why {
+            Some(why) => self.stopped_stage(stage, why),
+            None if settled > 0
+                || self.went_well.get() && !plant("a-stop-outlives-a-long-one")
+                || plant("a-stop-forgotten-untried") =>
+            {
+                self.retried_stage(stage);
+            }
+            None => {}
+        }
+    }
+
     pub(crate) fn stopped_stage(&self, stage: WorkStage, why: String) {
         self.facts.borrow_mut().stopped.insert(stage, why);
     }
@@ -494,10 +667,10 @@ impl Drop for Slice {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
-    fn fresh() -> Result<Rc<Slice>> {
+    pub(crate) fn fresh() -> Result<Rc<Slice>> {
         Slice::new(
             RunBounds::default(),
             true,
@@ -516,6 +689,22 @@ mod tests {
         let whole = Duration::from_millis(RunBounds::default().slice_ms);
         assert!(slice.stage_left() <= whole / 3 && slice.stage_left() > whole / 4);
         assert!(slice.left() > whole / 2);
+        Ok(())
+    }
+
+    #[test]
+    fn a_turn_out_of_order_is_noticed() -> Result<()> {
+        let goes = |stages: &[WorkStage]| -> Result<bool> {
+            let slice = fresh()?;
+            // What was asked for is read before the turns begin.
+            slice.work(WorkStage::Listening, 1);
+            slice.in_order();
+            let run = || stages.iter().for_each(|stage| slice.work(*stage, 1));
+            Ok(std::panic::catch_unwind(std::panic::AssertUnwindSafe(run)).is_ok())
+        };
+        use WorkStage::{Looks, Reading, Recognition};
+        assert!(goes(&[Reading, Recognition, Looks])?);
+        assert!(!goes(&[Reading, Looks, Recognition])?);
         Ok(())
     }
 
@@ -599,6 +788,18 @@ mod tests {
         late.published()?;
         late.finished();
         assert_eq!(late.end(), Some(SliceEnd::SliceOver));
+        Ok(())
+    }
+
+    /// The end of a slice lets a page that has begun finish, a person's stop does not.
+    #[test]
+    fn a_stop_is_seen_while_one_page_takes_long() -> Result<()> {
+        let slice = fresh()?;
+        let stopped = slice.stop_watch();
+        slice.test_expire();
+        assert!(!stopped());
+        slice.changed.store(true, Ordering::Relaxed);
+        assert!(stopped());
         Ok(())
     }
 

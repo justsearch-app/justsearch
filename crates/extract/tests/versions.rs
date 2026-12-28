@@ -365,8 +365,8 @@ fn office_properties_keep_text_after_their_own_bound() -> Result<(), Box<dyn std
             .compression_method(zip::CompressionMethod::Deflated);
         for i in 0..source.len() {
             let mut entry = source.by_index(i)?;
-            target.start_file(entry.name(), options)?;
-            if entry.name() == "docProps/core.xml" {
+            target.start_file(entry.name()?, options)?;
+            if entry.name()? == "docProps/core.xml" {
                 target.write_all(&vec![b'x'; 2 * 1024 * 1024])?;
             } else {
                 let mut bytes = Vec::new();
@@ -490,8 +490,8 @@ fn extreme_number_formats_carry_reader_bounds() -> Result<(), Box<dyn std::error
         let mut target = zip::ZipWriter::new(std::fs::File::create(&path)?);
         for i in 0..source.len() {
             let mut entry = source.by_index(i)?;
-            target.start_file(entry.name(), zip::write::SimpleFileOptions::default())?;
-            if entry.name() == "xl/styles.xml" {
+            target.start_file(entry.name()?, zip::write::SimpleFileOptions::default())?;
+            if entry.name()? == "xl/styles.xml" {
                 write!(
                     target,
                     "<styleSheet><numFmts><numFmt numFmtId=\"164\" formatCode=\"{code}\"/></numFmts><cellXfs><xf numFmtId=\"164\"/></cellXfs></styleSheet>"

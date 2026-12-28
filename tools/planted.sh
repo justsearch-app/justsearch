@@ -5,10 +5,84 @@ set -eu
 # Incidental caps leave room in the UTF-8 preservation case. The
 # tight-budget and competing-clip engine cases still expose the order fault.
 sh crates/jsr/src/bin/letter/checks/plants.sh
+if command -v pkg-config >/dev/null 2>&1 && pkg-config --exists gtk+-3.0 webkit2gtk-4.1; then
+python3 -I -B tools/checks.py built jsr --features letter,planted --bin letter <<'CASES' || exit 1
+program-files-taken-in-unasked desk::tests::what_programs_store_is_left_out_unless_the_person_wants_it
+mail-offered-where-it-is-read desk::tests::mail_is_offered_only_where_it_is_not_read_yet
+collect-name-twice collect::tests::collect_names_share_one_row_and_respect_scope
+collect-names-excluded collect::tests::collect_names_share_one_row_and_respect_scope
+collect-chance collect::tests::collect_offers_a_repeated_reference_but_not_a_shared_word
+collect-not-beside collect::tests::collect_offers_a_repeated_reference_but_not_a_shared_word
+collect-stale-names collect::tests::only_the_last_set_of_names_can_publish_or_make_a_space
+collect-pending collect::tests::only_the_last_set_of_names_can_publish_or_make_a_space
+collect-undo-layout shelf::collect::tests::one_personal_space_survives_saving_and_one_step_takes_it_back
+collect-left-out collect::tests::only_different_files_in_the_current_folders_that_name_the_whole_client_count
+collect-over-limit collect::tests::one_card_for_two_ties_and_only_the_chosen_years_up_to_two_hundred
+collect-old-answer collect::tests::a_replaced_question_can_neither_publish_nor_be_collected
+collect-stays-in-rows shelf::collect::tests::one_personal_space_survives_saving_and_one_step_takes_it_back
+collect-too-many-spaces shelf::collect::tests::a_full_shelf_has_no_room_even_for_another_of_the_same_name
+collect-as-typed collect::tests::a_name_typed_small_is_written_as_most_files_write_it
+collect-writes-notes shelf::collect::tests::a_card_that_was_collected_has_no_note_the_person_did_not_write
+desktop-looks-without-rest desk::tests::a_slow_look_is_followed_by_a_rest
+desktop-rests-by-what-is-kept desk::tests::reading_rests_only_after_a_look_that_reads_everything
+desktop-says-the-same-again desk::tests::a_status_the_page_knows_is_told_again_only_where_it_asked
+desktop-leaves-a-question-open desk::tests::a_status_the_page_knows_is_told_again_only_where_it_asked
+desktop-examples-chosen-every-commit examples::tests::a_choice_with_too_few_examples_stands_while_the_files_stay_as_many
+desktop-examples-no-rest examples::tests::slow_example_searches_rest_between_and_typing_ends_the_rest
+CASES
+fi
 python3 -I -B tools/checks.py plants "$@" <<'FAULTS'
+jsr-store record-files-never-joined small_record_files_are_joined_before_the_store_is_full_of_them
+jsr long-heard-word-ends-run a_very_long_word_is_kept_in_pieces_and_the_run_goes_on
+jsr copied-scan-text-uncounted copies_of_a_long_scanned_mail_are_committed_as_they_fill_the_batch
+jsr-engine failure-reason-unbounded helper::tests::a_long_reason_keeps_its_beginning_and_a_short_one_all
+jsr-engine large-reading-ends-run a_reading_the_store_cannot_hold_is_that_file_s_outcome_and_the_run_goes_on
+jsr-engine long-text-ends-run a_text_with_more_words_than_a_piece_holds_is_read_in_part_and_the_run_goes_on
+jsr-engine long-text-called-whole a_text_with_more_words_than_a_piece_holds_is_read_in_part_and_the_run_goes_on
+jsr-scans large-composition-ends-run tests::a_composition_the_store_cannot_hold_leaves_the_reader_s_text
+jsr mcp-tells-reader-words an_assistant_gets_fixed_words_for_what_a_file_says_of_its_failure
+jsr gather-names-unquoted a_scan_that_still_waits_is_not_said_to_have_no_words
+jsr text-acts-on-the-terminal text::tests::a_terminal_is_shown_control_characters_and_a_file_gets_them_as_they_are
 jsr-engine attachments-unchecked helper::tests::attachment_list_must_match_every_requested_page
 jsr-engine nearest-screenshot-is-a-photo run::nearest::tests::screenshots_and_pictures_among_papers_come_before_the_camera_s_photos
 jsr-engine nearest-papers-folder-ignored run::nearest::tests::screenshots_and_pictures_among_papers_come_before_the_camera_s_photos
+jsr a-look-counts-as-work days::a_look_for_what_is_gone_leaves_nothing_to_do
+jsr-engine nothing-is-forgotten run::forgetting::tests::a_deleted_file_is_forgotten_after_a_week_and_the_others_stay
+jsr-engine forgets-without-waiting run::forgetting::tests::a_deleted_file_is_forgotten_after_a_week_and_the_others_stay
+jsr-engine forgotten-words-stay-in-files run::forgetting::tests::a_deleted_file_is_forgotten_after_a_week_and_the_others_stay
+jsr-engine many-gone-wait-like-one run::forgetting::tests::many_gone_at_once_wait_a_month
+jsr-engine many-gone-counted-in-this-week-only run::forgetting::tests::many_gone_before_a_week_without_a_run_wait_a_month
+jsr-engine asked-ignores-a-move run::forgetting::tests::a_file_an_earlier_run_saw_move_keeps_its_text_when_asked_twice
+jsr-engine asked-ignores-a-change run::forgetting::tests::asked_at_any_moment_what_is_gone_goes_and_nothing_else
+jsr-engine asked-forgets-who-asked run::forgetting::tests::asked_at_any_moment_what_is_gone_goes_and_nothing_else
+jsr-engine out-of-reach-is-waited-for run::forgetting::tests::an_unread_file_out_of_reach_keeps_a_deleted_text_one_week_more_at_most
+jsr-engine held-mailbox-is-unseen run::forgetting::tests::a_mailbox_moved_over_another_keeps_its_text
+jsr-engine moved-over-another-is-unseen run::forgetting::tests::asked_at_any_moment_what_is_gone_goes_and_nothing_else
+jsr-engine taken-out-takes-every-folder-along run::forgetting::tests::what_was_deleted_elsewhere_waits_when_a_folder_is_taken_out
+jsr a-second-request-trusts-the-first a_second_request_says_itself_what_is_left
+jsr-engine taken-out-goes-before-its-new-place run::forgetting::tests::what_was_taken_out_waits_until_every_new_file_was_looked_at
+jsr-engine taken-out-leaves-earlier-versions run::forgetting::tests::with_a_folder_taken_out_its_earlier_versions_go_too
+jsr-engine forgets-what-has-a-place run::forgetting::tests::a_note_that_is_wrong_takes_nothing
+jsr-engine online-only-is-given-up run::forgetting::tests::a_file_that_is_only_online_now_is_not_read_again
+jsr-engine half-heard-is-forgotten run::forgetting::tests::a_recording_still_being_heard_keeps_its_minutes
+jsr forget-mine-is-refused asked_for_it_goes_now_and_the_rest_stays
+jsr forgetting-passes-for-a-look asked_for_it_goes_now_and_the_rest_stays
+jsr state-counts-by-forgetting what_waits_still_waits_after_forgetting
+jsr asked-ignores-a-move a_file_that_moved_a_moment_ago_keeps_its_text
+jsr forget-now-waits-for-the-reading days::a_run_that_reads_makes_room
+jsr unnoted-index-stays-for-good the_index_an_earlier_program_replaced_goes_too
+jsr index-being-filled-is-taken-away an_index_that_was_never_finished_goes_too
+jsr another-index-taken-for-the-earlier another_index_under_the_number_of_the_earlier_one_stays
+jsr damaged-earlier-index-fails-the-run days::a_damaged_index_goes_a_week_after_it_was_made_again
+jsr forgetting-without-room-slows-every-run a_forgetting_that_waits_for_room_holds_no_file_up
+jsr damaged-earlier-index-takes-its-texts-along days::a_damaged_index_stays_while_only_it_has_the_files_of_a_drive
+jsr rebuild-waits-for-an-index-that-went an_index_that_was_never_finished_goes_too
+jsr forgetting-answered-unlooked a_request_without_room_is_not_answered_by_a_run_that_did_not_look
+jsr forgetting-answered-without-room a_forgetting_that_waits_for_room_holds_no_file_up
+jsr forgetting-without-room-looks-each-time a_forgetting_that_waits_for_room_holds_no_file_up
+jsr forgetting-keeps-files-asked-for-waiting a_forgetting_that_waits_for_room_holds_no_file_up
+jsr earlier-index-goes-at-once days::the_index_before_a_new_one_goes_after_a_week
+jsr earlier-index-goes-before-the-new-one-is-ready the_index_before_a_new_one_stays_while_the_new_one_lacks_something
 jsr-engine merge-hides-writer-error pieces::tests::a_full_disk_during_a_merge_says_the_disk_is_full
 jsr leave-out-takes-a-folder-for-a-file a_folder_left_out_without_its_slash_is_refused_with_what_to_write
 jsr attachments-repeat-reading attached_pages_wait_then_share_only_matching_readings
@@ -173,9 +247,28 @@ jsr-api models-usable-without-probe personal::models::models_tests::a_consumer_m
 jsr-api models-keeps-replaced-file personal::models::models_tests::the_checked_sizes_and_times_must_still_match
 jsr-api models-deletes-wrong-file personal::models::models_tests::wrong_files_are_named_and_left_where_the_person_put_them
 jsr-api state-earlier-steps-uncounted personal::state::tests::pages_an_earlier_reader_read_wait_to_be_read_again
+jsr-api state-asks-for-every-note personal::models::models_tests::notes_that_are_not_there_are_not_asked_for
 jsr personal-stale-model personal_paths_are_derived_only_from_checked_entries
 jsr-api reader-ignores-system personal::models::models_tests::the_system_reader_comes_before_the_programs_own
 jsr reader-wait-from-light a_missing_reader_is_named_even_after_a_light_run
+jsr-scans photo-pages-any-picture tests::photo_pages::a_scanned_picture_is_left_to_tesseract
+jsr-scans photo-pages-unconfirmed tests::photo_pages::a_photo_the_own_reader_fails_on_keeps_its_text_and_is_not_counted_yet
+jsr-scans photo-pages-worse-text-served tests::photo_pages::a_photo_found_by_more_words_before_keeps_its_text
+jsr-scans photo-pages-serve-nothing tests::photo_pages::a_photo_without_a_word_for_the_own_reader_keeps_its_text
+jsr-scans photo-pages-looked-at-again tests::photo_pages::a_photo_without_a_word_for_the_own_reader_keeps_its_text
+jsr-scans photo-pages-read-back tests::photo_pages::a_photographed_page_gets_the_own_readers_text_and_keeps_it
+jsr-scans photo-pages-any-language tests::photo_pages::the_own_reader_is_asked_only_for_languages_it_can_write
+jsr-engine photo-pages-ask-for-run-after-run run::photo_stage::photo_stage_tests::photos_wait_until_everything_else_is_read
+jsr-engine photo-pages-wait-for-what-is-away run::photo_stage::photo_stage_tests::a_scan_out_of_reach_holds_no_photo_back
+jsr-engine word-pieces-pile-up run::meaning_ledger::turn_tests::words_read_while_vectors_wait_leave_few_pieces
+jsr-engine photo-pages-before-the-rest run::photo_stage::photo_stage_tests::photos_wait_until_everything_else_is_read
+jsr-engine photo-pages-too-late run::photo_stage::photo_stage_tests::photos_wait_until_everything_else_is_read
+jsr-engine photo-pages-slow-one-never-counted run::photo_stage::photo_stage_tests::slow_photos_alone_are_given_up_too
+jsr-engine photo-pages-stop-outlives-the-last run::photo_stage::photo_stage_tests::slow_photos_alone_are_given_up_too
+jsr-engine photo-pages-never-stop run::photo_stage::photo_stage_tests::a_broken_own_reader_stops_the_stage_and_no_photo_is_blamed
+jsr-engine photo-pages-blamed-for-the-reader run::photo_stage::photo_stage_tests::a_broken_own_reader_stops_the_stage_and_no_photo_is_blamed
+jsr-engine photo-pages-wait-for-a-language run::photo_stage::photo_stage_tests::photos_wait_for_nothing_in_languages_the_own_reader_cannot_write
+jsr-api photo-pages-own-reader-forgotten personal::models::models_tests::photographed_pages_are_for_the_own_reader_beside_the_systems
 jsr-scans reader-changes-mid-run tests::the_personal_route_is_fixed_and_returning_reads_again
 jsr-scans reader-reuses-earlier-route tests::the_personal_route_is_fixed_and_returning_reads_again
 jsr-scans earlier-steps-served tests::a_cheap_text_of_earlier_steps_is_read_again
@@ -186,6 +279,33 @@ jsr-scans reader-publishes-partial tests::a_new_route_keeps_the_file_then_retain
 jsr-scans reader-discards-failed-page tests::a_new_route_keeps_the_file_then_retains_only_the_failed_page
 jsr-scans reader-recycles-before-admission tests::personal_readers_recycle_only_between_confirmed_pages
 jsr-scans reader-timeout-stops-run tests::a_personal_page_timeout_does_not_hold_the_next_page
+jsr-scans page-time-by-the-clock runner::tests::a_reader_that_works_on_is_waited_for
+jsr-scans page-time-never-grows tests::late::a_page_gets_more_time_after_each_try
+jsr-scans page-time-never-grows tests::late::a_slow_computer_is_known_after_two_pages
+jsr-scans a-late-page-hides-its-file tests::late::a_page_out_of_time_does_not_hide_the_rest_of_its_file
+jsr-scans late-pages-come-first tests::late::a_page_out_of_time_waits_for_the_pages_never_tried
+jsr-scans changed-pixels-are-damage tests::late::a_page_drawn_differently_is_that_pages_trouble_alone
+jsr-scans given-up-pages-stay-given-up tests::late::pages_an_earlier_program_gave_up_by_the_clock_are_read_again
+jsr-scans an-edition-reads-everything-again tests::late::pages_an_earlier_program_gave_up_by_the_clock_are_read_again
+jsr-scans reader-failure-is-damage tests::late::a_computer_without_memory_is_no_damaged_index
+jsr-scans clock-is-no-limit runner::tests::a_reader_that_hardly_gets_the_processor_runs_out_of_time
+jsr-scans scans-saved-by-count-only tests::late::slow_pages_are_saved_by_time
+jsr-scans scans-saved-by-count-only tests::photo_pages::photos_are_saved_by_time
+jsr-scans a-late-page-ends-the-retry tests::late::a_slow_computer_gets_through_after_a_stop
+jsr-scans page-drawn-differently-for-ever tests::late::a_page_drawn_differently_is_given_up_in_the_end
+jsr-scans first-page-drawn-in-the-usual-time tests::late::a_page_drawn_too_slowly_gets_more_time_from_the_start
+jsr-scans running-helper-keeps-its-limit drawing::tests::a_helper_that_runs_with_less_time_is_begun_again
+jsr-scans slow-end-is-a-death tests::late::a_reader_that_does_not_end_blames_no_page
+jsr-scans a-page-begins-for-ever tests::late::a_page_longer_than_every_run_is_not_begun_for_ever
+jsr-scans a-long-page-outlasts-its-run tests::late::a_page_under_way_ends_with_its_share_and_the_first_one_with_the_run
+jsr-scans one-late-page-holds-back-its-file tests::late::only_the_page_that_ran_out_of_time_is_said_to_be_late
+jsr-scans given-up-in-a-second-reading tests::late::pages_given_up_by_the_clock_in_a_second_reading_are_read_again_once
+jsr-scans undrawn-pages-by-another-name tests::late::a_page_an_earlier_program_could_not_draw_in_time_is_drawn_again_once
+jsr-scans hidden-file-waits-for-all-its-pages tests::late::a_file_an_earlier_program_hid_shows_what_can_be_read
+jsr-scans undrawn-pages-stay-given-up tests::late::a_page_an_earlier_program_could_not_draw_in_time_is_drawn_again_once
+jsr-scans a-stopped-page-is-a-try tests::late::a_page_tesseract_reads_ends_with_a_stop_and_is_no_try
+jsr-engine a-long-page-ignores-a-stop slice::tests::a_stop_is_seen_while_one_page_takes_long
+jsr late-files-keep-their-turn models::a_scan_out_of_time_comes_after_the_new_ones
 jsr language-wait-from-light a_light_run_never_claims_to_have_resolved_missing_languages
 jsr-engine personal-stale-vectors model::old_vectors_never_count_as_passages_for_a_new_question
 jsr-engine personal-meaning-disables-ocr options::tests::using_meaning_does_not_replace_the_default_reader
@@ -223,10 +343,16 @@ jsr-engine films-count-undecoded run::looks::tests::films_tests::a_video_nothing
 jsr-engine films-behind-undecoded run::looks::tests::films_tests::a_folder_full_of_videos_nothing_decodes_keeps_no_other_out_for_ever
 jsr-engine moved-words-wait-for-listening run::listening::listening_tests::a_moved_or_touched_recording_keeps_its_words_in_every_run
 jsr-engine every-sound-of-a-size-read run::listening::listening_tests::a_moved_or_touched_recording_keeps_its_words_in_every_run
+jsr-engine films-slow-is-damaged run::looks::tests::films_tests::a_video_that_is_not_opened_in_time_waits_and_a_few_of_them_end_the_tries_of_a_run
+jsr-engine films-slow-cost-nothing run::looks::tests::films_tests::a_video_that_is_not_opened_in_time_waits_and_a_few_of_them_end_the_tries_of_a_run
 jsr-engine films-forget-frames run::looks::tests::films_tests::a_run_that_ends_in_the_middle_of_a_video_loses_no_frame
 jsr-engine films-published-whole run::looks::tests::films_tests::the_frames_of_a_video_are_saved_one_after_the_other
 jsr-engine films-keep-changed-frames run::looks::tests::films_tests::a_video_written_to_meanwhile_keeps_no_frame_of_another
+jsr-engine scenes-before-the-rest run::looks::tests::films_tests::scenes_tests::a_long_video_is_looked_at_more_closely_once_nothing_else_waits
+jsr-engine scenes-keep-changed-frames run::looks::tests::films_tests::scenes_tests::a_long_video_written_to_meanwhile_keeps_no_place_of_another
 jsr-api looks-first-frame-only looks::tests::a_video_is_as_alike_as_its_best_frame_and_says_which
+jsr-api looks-forget-what-is-asked looks::tests::what_an_index_holds_is_never_forgotten_and_each_state_of_it_is_asked_once
+jsr-api looks-asked-again looks::tests::what_an_index_holds_is_never_forgotten_and_each_state_of_it_is_asked_once
 jsr-api looks-mix-pictures-and-videos looks::tests::a_question_for_pictures_gets_no_video_and_one_for_videos_no_picture
 jsr-look look-unconfirmed-answer-kept runner::tests::a_program_that_ends_after_its_answer_is_not_believed
 jsr-look look-other-model-admitted runner::tests::only_the_known_model_and_runtime_are_admitted
@@ -235,6 +361,7 @@ jsr-api models-listen-probe-any-answer personal::models::probe::tests::the_speec
 jsr-api listens-without-the-model personal::models::models_tests::the_speech_model_is_used_only_once_it_was_checked
 jsr-api listens-though-turned-off personal::models::models_tests::the_speech_model_is_used_only_once_it_was_checked
 jsr-engine sounds-blame-at-once run::listening::listening_tests::a_program_ended_once_costs_no_minute_its_words
+jsr-sys own-indexes-forgotten places::tests::each_index_of_both_programs_is_an_own_folder
 jsr-sys sealed-keys-open sealed::tests::a_sealed_program_asks_the_kernel_for_no_key_or_other_process
 jsr-sys sealed-sockets-of-any-kind sealed::tests::a_sealed_program_asks_the_kernel_for_no_key_or_other_process
 jsr-sys sealed-handles-passed sealed::tests::a_sealed_program_gets_no_other_open_file_of_this_one
@@ -244,6 +371,7 @@ jsr-engine own-stage-without-a-turn run::listening::listening_tests::recordings_
 jsr-engine own-stage-due-in-every-run run::listening::listening_tests::a_recording_has_its_turn_after_a_whole_period_and_in_a_full_run
 jsr-engine own-stage-never-rechecked run::listening::listening_tests::the_check_of_contents_puts_swapped_recordings_right
 jsr-engine sounds-heard-again run::listening::listening_tests::every_recording_is_heard_once_the_newest_first_wherever_it_lies
+jsr-engine sounds-beyond-count run::listening::listening_tests::a_recording_nothing_decodes_is_no_waiting_work_and_the_reason_is_told
 jsr-engine sounds-in-any-order run::listening::listening_tests::every_recording_is_heard_once_the_newest_first_wherever_it_lies
 jsr-engine sounds-take-the-whole-slice run::listening::listening_tests::listening_takes_a_third_of_a_slice
 jsr-engine sounds-forget-minutes run::listening::listening_tests::a_run_that_ends_in_the_middle_of_a_recording_loses_no_minute
@@ -255,6 +383,12 @@ jsr omit-sound-minutes a_recording_is_found_by_its_words_and_names_the_minute
 jsr-listen listen-to-silence tests::silence_is_known_and_a_quiet_voice_is_none
 jsr-listen listen-keeps-guesses tests::a_guess_at_a_noise_is_not_kept
 jsr-listen listen-past-the-end decoder::tests::a_recording_is_decoded_minute_by_minute_or_the_lack_of_a_decoder_is_named
+jsr-listen listen-cut-called-whole packed::tests::a_recording_in_pieces_that_ends_inside_one_is_not_whole
+jsr-listen listen-late-start packed::tests::a_stream_that_does_not_begin_at_0_is_heard_from_its_beginning
+jsr-listen listen-blames-at-once sound::tests::the_helpers_answer_becomes_a_piece
+jsr-listen listen-part-called-whole sound::tests::the_helper_answers_with_samples_or_a_reason
+jsr-listen listen-no-second-decoder sound::tests::the_helpers_answer_becomes_a_piece
+jsr-listen listen-refusal-counts-more sound::tests::the_helpers_answer_becomes_a_piece
 jsr-listen listen-unconfirmed-answer-kept runner::tests::a_program_that_ends_after_its_answer_is_not_believed
 jsr-listen listen-other-model-admitted runner::tests::only_the_known_model_and_runtime_are_admitted
 jsr-listen listen-times-unchecked runner::tests::only_the_answer_to_this_request_in_full_counts
@@ -497,6 +631,7 @@ jsr-store index-open-to-others what_the_store_creates_is_for_its_owner_only
 jsr-store level0-trigger-is-growth level_0_holds_as_many_files_as_its_own_option_says
 jsr-store first-file-gone-is-failure two_writers_at_the_first_creation
 jsr-store listing-fails-on-removed-file files_removed_during_a_listing_do_not_fail_it
+jsr-store store-opens-for-every-block a_file_stays_open_while_it_is_read_and_no_longer
 jsr-store open-trusts-one-listing a_listing_that_misses_the_commit_is_taken_again
 jsr-store index-bound-not-kept a_file_ends_before_a_bound_of_its_form
 jsr-engine word-form-unchecked run::word_form_tests::writing_refuses_unknown_word_form_before_changing_any_file
@@ -601,6 +736,7 @@ jsr-record record-reads-other-content the_examples_hold_what_their_descriptions_
 jsr-store publish-before-flush four_unsaved_names_at_publication
 jsr-engine moved-file-read-again copies_and_moves_reuse_even_within_a_batch
 jsr-engine old-words-kept snapshots_reuse_replace_unsee_and_forget
+jsr-engine removed-files-open-every-piece pieces::tests::many_removed_files_read_each_piece_a_bounded_number_of_times
 jsr-engine unseen-folder-emptied snapshots_reuse_replace_unsee_and_forget
 jsr-engine run-removes-records snapshots_reuse_replace_unsee_and_forget
 jsr-engine forget-shared-content forget_retains_all_reader_versions_of_present_content
@@ -678,6 +814,12 @@ jsr-meaning meaning-key-changes-with-portion groups_follow_content_and_sources_a
 jsr-meaning meaning-inventory-omit-last-group stage_orders_batches_reuses_copies_and_preserves_duplicates_and_bits
 jsr-meaning meaning-repeat-group-loses-positions stage_orders_batches_reuses_copies_and_preserves_duplicates_and_bits
 jsr-meaning meaning-copy-sent-again stage_orders_batches_reuses_copies_and_preserves_duplicates_and_bits
+jsr-meaning meaning-changed-file-asks-for-all a_changed_file_sends_only_its_new_passages
+jsr-meaning meaning-earlier-row-of-another-passage a_changed_file_sends_only_its_new_passages
+jsr-meaning meaning-earlier-passages-prove-the-model passages_from_before_say_nothing_about_a_model_that_fails
+jsr-engine meaning-forgets-what-this-run-changed run::meaning_ledger::tests::an_index_without_notes_finds_the_vectors_of_this_run_s_changes
+jsr-engine meaning-ignores-the-notes-of-changes run::meaning_ledger::tests::the_vectors_from_before_a_change_are_found_until_they_are_forgotten
+jsr-engine meaning-counts-versions-without-vectors run::meaning_ledger::tests::the_vectors_from_before_a_change_are_found_until_they_are_forgotten
 jsr-meaning meaning-reference-vector-bits-changed stage_orders_batches_reuses_copies_and_preserves_duplicates_and_bits
 jsr-meaning meaning-portion-bytes-ignored portions_resume_after_record_only_commits_and_publish_state_with_last
 jsr-meaning meaning-no-work-still-visits-rows portions_resume_after_record_only_commits_and_publish_state_with_last
@@ -798,7 +940,42 @@ jsr text-member-omits-windowed-retry text_member_refusal_windowed_call_pastes_in
 jsr text-member-omits-line-retry text_member_refusal_prints_the_line_placeholder
 jsr-engine text-slice-ignores-byte-cap text_slice::tests::around_keeps_the_requested_line_within_the_byte_cap
 jsr text-slice-ignores-byte-cap text_caps_large_windows_at_line_or_utf8_boundaries
+jsr-settings chosen-folder-lost-to-its-home a_folder_chosen_for_itself_among_the_files_of_programs_is_read_whole
+jsr-settings home-in-a-choice-loses-files a_home_folder_in_a_wider_choice_loses_nothing_that_was_read
+jsr-settings program-files-below-a-home-left-out what_programs_store_stays_out_directly_in_a_home_folder_only
+jsr-settings program-files-unseen a_home_folder_found_at_a_new_place_still_leaves_out_what_programs_store
 jsr-settings settings-stale-write writers_with_the_same_change_cannot_overwrite_one_another
+jsr-update update-unsigned only_the_exact_list_under_our_own_signature_is_believed
+jsr-update update-unsigned tests::root_takes_only_a_newer_package_under_our_signature
+jsr-update update-any-bytes a_package_is_its_exact_bytes
+jsr-api updates-asked-without-end personal::newest::newest_tests::a_curl_that_keeps_no_time_is_ended
+jsr-api updates-cut-address-followed personal::newest::newest_tests::a_redirect_without_end_ends_the_asking
+jsr-api updates-asked-after-closing personal::newest::newest_tests::a_closed_window_ends_the_asking
+jsr-api updates-follow-anywhere personal::newest::newest_tests::a_redirect_leads_to_github_only
+jsr-api update-unsigned personal::update::update_tests::nothing_is_fetched_or_ready_without_our_signature
+jsr-api update-goes-on-after-a-no personal::update::update_tests::a_no_ends_the_download_at_once_and_takes_everything
+jsr-api update-goes-backwards personal::update::update_tests::a_cut_download_goes_on_and_is_ready_only_when_whole
+jsr renew-looks-elsewhere what_was_not_done_is_said_by_the_next_window
+jsr renew-after-a-no nothing_is_installed_that_nobody_agreed_to
+jsr renew-reads-again-unasked nothing_is_installed_that_nobody_agreed_to
+jsr renew-installs-withdrawn what_was_not_done_is_said_by_the_next_window
+jsr renew-waits-a-week-for-another nothing_is_installed_that_nobody_agreed_to
+jsr renew-leaves-a-cut-update a_cut_update_is_finished_with_the_package_that_waits
+jsr renew-holds-up-a-cut-update a_cut_update_is_finished_with_the_package_that_waits
+jsr updates-asked-by-two the_only_try_is_used_up_by_the_question_alone
+jsr-settings updates-asked-by-two closing_asks_for_the_password_once_for_each_version
+jsr renew-asks-unwritten the_only_try_is_used_up_by_the_question_alone
+jsr renew-changes-all-the-same a_window_that_only_comes_back_changes_nothing
+jsr-api update-begins-without-room personal::update::update_tests::a_cut_download_goes_on_and_is_ready_only_when_whole
+jsr-settings updates-looked-for-unasked nothing_is_looked_for_without_a_yes_that_can_be_read
+jsr-settings updates-looked-for-again-and-again a_week_passes_between_two_looks_whatever_comes_of_them
+jsr-settings updates-lock-waited-for a_held_record_is_waited_for_only_briefly
+jsr-settings updates-password-again closing_asks_for_the_password_once_for_each_version
+jsr-settings updates-fail-at-every-close how_an_update_ended_is_kept_until_it_is_said
+jsr renew-asks-at-every-close what_was_not_done_is_said_by_the_next_window
+jsr-settings updates-yes-waits-a-week a_week_passes_between_two_looks_whatever_comes_of_them
+jsr-settings updates-put-in-again-at-a-close how_an_update_ended_is_kept_until_it_is_said
+jsr-settings updates-kept-after-no what_was_heard_is_kept_for_a_yes_only_and_gone_with_a_no
 jsr-settings working-set-not-reduced working_set_follows_nested_doubled_and_unreachable_choices
 jsr-settings path-following-stops-at-dangling-link working_set_follows_nested_doubled_and_unreachable_choices
 jsr-settings path-following-stops-at-dangling-link exclusions::tests::follows_reachable_prefixes_and_dangling_links
@@ -846,8 +1023,17 @@ jsr-settings spaces-mended-card-lost a_card_that_was_given_its_new_place_is_not_
 jsr-settings spaces-moved-folder-as-mended a_card_taken_out_while_its_folder_moved_stays_taken_out
 jsr-settings spaces-reworded-as-mended whatever_a_lost_card_was_given_here_is_not_lost_when_it_is_taken_out_there
 jsr-settings spaces-looked-at-comes-back a_removed_space_stays_removed_when_its_files_were_only_looked_at_elsewhere
+jsr-settings spaces-changed-file-comes-back that_a_file_changed_is_nothing_anybody_did_to_its_card
+jsr-settings spaces-seen-change-is-new-again a_change_the_person_saw_in_one_window_is_not_new_again_through_the_other
+jsr-settings spaces-new-place-as-seen-change a_new_place_given_to_a_card_stays_though_its_file_changed_since
 jsr-settings spaces-one-over-the-other two_first_cards_do_not_lie_over_each_other
 jsr-settings spaces-one-file-two-cards a_file_kept_there_and_given_to_its_lost_card_here_is_that_one_card
+jsr-settings spaces-one-sent-two-cards games::what_one_window_did_to_a_card_goes_along_to_where_the_other_took_it
+jsr-settings spaces-two-of-one-side-joined games::a_step_back_leaves_two_cards_of_one_file_as_they_are
+jsr-settings spaces-group-left-behind games::what_one_window_did_to_a_card_goes_along_to_where_the_other_took_it
+jsr-settings spaces-line-left-behind games::what_one_window_did_to_a_card_goes_along_to_where_the_other_took_it
+jsr-settings spaces-group-not-along games::what_one_window_did_to_a_card_goes_along_to_where_the_other_took_it
+jsr-settings spaces-other-order-comes-back games::a_removed_space_stays_removed_in_whatever_order_the_other_window_lists_it
 jsr profile-settings-kept saved_passwords_already_in_an_index_leave_it_on_the_next_check_text_included
 jsr settings-newer-accepted invalid_settings_stay_byte_for_byte_and_mine_stays_readable
 jsr settings-unknown-lost unknown_settings_values_are_kept_verbatim_and_noops_write_nothing
@@ -876,6 +1062,8 @@ jsr programs-lock-unmarked-place programs_leave_an_unfinished_run_place_usable
 jsr erase-unmarked-place data_delete_refuses_as_a_whole_when_one_place_is_not_ours
 jsr erase-takes-foreign data_delete_leaves_and_names_what_it_did_not_make
 jsr erase-forgets-the-spaces data_delete_takes_everything_of_ours_and_follows_no_link
+jsr erase-forgets-the-waiting-update data_delete_takes_everything_of_ours_and_follows_no_link
+jsr erase-forgets-the-updates data_delete_takes_everything_of_ours_and_follows_no_link
 jsr erase-forgets-the-feedback data_delete_takes_everything_of_ours_and_follows_no_link
 jsr feedback-drafts-outlive-the-data data_delete_takes_everything_of_ours_and_follows_no_link
 jsr-settings feedback-draft-of-another-wiped unsent_words_come_back_and_two_windows_never_wipe_each_other_s
@@ -886,7 +1074,6 @@ jsr language-farewell-in-english data_delete_from_the_window_says_goodbye_in_its
 jsr guide-asks-the-persons-index each_search_finds_only_its_own_files
 jsr guide-overwritten-file-stays it_is_made_anew_when_a_part_is_missing_or_the_program_brings_others
 jsr guide-of-any-folder what_cannot_be_made_is_said_and_never_taken_for_a_guide
-jsr guide-files-for-anyone only_the_guide_itself_may_read_its_folder
 jsr guide-through-a-link a_link_in_place_of_its_folder_is_never_followed
 jsr erase-marker-too-soon data_delete_leaves_and_names_what_it_did_not_make
 jsr erase-cut-short-unseen data_delete_cut_short_anywhere_is_seen_and_finished
@@ -910,13 +1097,16 @@ jsr removal-revokes-another-copy removal_of_one_copy_leaves_the_connection_of_an
 jsr data-hides-connections data_names_the_connections_and_changes_nothing
 jsr data-message-forgets-its-room personal::data::tests::a_message_with_everything_in_it_fits_the_setup
 jsr state-unread-kinds-untold state_counts_each_file_once_by_what_became_of_it
+jsr findable-counts-records only_files_with_words_count_as_findable_by_words
+jsr worded-keeps-the-lost only_files_with_words_count_as_findable_by_words
+jsr worded-of-an-earlier-program an_index_of_an_earlier_program_gets_its_count_of_files_with_words
+jsr worded-never-counted an_index_of_an_earlier_program_gets_its_count_of_files_with_words
 jsr shortcut-both-hyprland-files hyprland_gets_the_line_for_the_file_that_is_there
 jsr programs-update-disconnects an_update_keeps_the_connections_and_the_shortcut
 jsr-settings connection-empty-folder-stays assistant_files::interruptions::an_empty_private_folder_is_nobodys_and_a_full_one_stays
 jsr-settings connection-lock-never-waits assistant_files::interruptions::a_lock_held_for_a_moment_is_waited_for_and_a_lasting_one_is_named
 jsr installed-ignores-alias installed_rejects_an_earlier_alias_to_the_new_settings
 jsr installed-forgets-shell-cache installed_skips_the_old_desktop_cache_when_choosing_its_parent
-jsr personal-aborts-on-place-check an_unreadable_place_marker_leaves_one_folder_unseen_and_the_rest_current
 jsr personal-first-index-unregistered interruption_recovers_from_registration_and_store_publication
 jsr-api scope-first-alias request::root_alias_must_be_unique_without_an_exact_spelling
 jsr-api scope-ignores-exact-parent request::a_root_cannot_be_chosen_by_a_later_component
@@ -937,8 +1127,12 @@ jsr personal-gentle-runs-full pace_and_pause_control_the_next_run
 jsr personal-runs-without-settings invalid_settings_stay_byte_for_byte_and_mine_stays_readable
 jsr code-route-omitted code_and_plain_text_share_decoding_and_work_in_containers
 jsr-sys windows-data-in-roaming places::tests::windows_places_use_roaming_and_local
+jsr-sys beside-over-another owned::a_file_written_beside_its_name_has_it_only_when_whole_and_takes_none_from_another
 jsr-sys thunderbird-offered-inside-choice places::thunderbird_tests::thunderbird_folders_are_offered_only_when_they_exist_and_no_choice_holds_them
-jsr walk-ignores-place-marker home_can_be_chosen_and_every_marked_folder_is_left_out
+jsr walk-ignores-place-marker home_can_be_chosen_and_only_the_programs_own_folders_are_left_out
+jsr walk-trusts-any-marker home_can_be_chosen_and_only_the_programs_own_folders_are_left_out
+jsr chosen-folder-trusts-any-marker a_file_named_like_a_marker_hides_no_chosen_folder
+jsr index-reads-itself an_index_inside_its_own_folder_is_not_read
 jsr personal-run-without-lock first_run_is_raced_and_uses_one_registered_index
 jsr personal-adopts-stranger-slot preexisting_foreign_path_is_untouched_and_a_slot_is_registered_first
 jsr personal-ignores-place-roots a_chosen_link_that_now_leads_into_a_place_is_unseen
@@ -960,6 +1154,13 @@ jsr slice-spends-recheck-on-unseen an_unseen_place_does_not_consume_a_reachable_
 jsr run-never-stops-broken-reading broken_reader_stops_and_recovers_without_charging_files
 jsr light-starts-recognition models::light_starts_no_models_and_then_full_serves_the_same_records
 jsr slice-gives-words-all-time models::fresh_folders_and_later_stages_get_time_under_repeated_edits
+jsr slice-publishes-by-size-only models::a_first_run_finds_words_and_reads_scans_while_files_still_wait
+jsr slice-scans-wait-for-all-text models::a_first_run_finds_words_and_reads_scans_while_files_still_wait
+jsr slice-reads-scans-behind-notes models::a_large_file_does_not_keep_the_notes_waiting
+jsr early-turn-begins-with-long-scans models::a_letter_is_read_before_a_newer_long_scan_in_a_turn_during_the_reading
+jsr early-turn-charges-pages models::a_reader_that_breaks_in_a_turn_during_the_reading_costs_no_scan
+jsr photo-looks-save-nothing models::the_newest_photos_are_kept_when_a_run_is_killed_during_the_looks
+jsr photos-in-order-of-time-only models::an_old_photographed_letter_is_read_before_the_photos_without_writing
 jsr slice-reads-in-path-order a_busy_folder_cannot_take_every_reading_turn
 jsr-engine slice-drains-vector-folder run::meaning_ledger::turn_tests::full_slices_share_meaning_work_across_folders_and_pages
 jsr-engine slice-fixed-vector-start run::meaning_ledger::turn_tests::the_first_meaning_turn_moves_even_when_light_runs_intervene
@@ -1039,6 +1240,16 @@ jsr registry-lost-starts-new-index a_lost_registry_reuses_one_marked_index_and_r
 jsr state-keeps-run-lock a_run_can_start_while_state_is_observing_the_run_lock
 jsr run-asks-for-lock-once a_run_waits_a_second_for_a_state_that_holds_the_run_lock
 jsr state-reads-journal-once a_run_that_ends_while_state_looks_is_not_called_dead
+jsr standing-calls-a-finished-run-dead a_run_that_ends_during_a_look_is_not_called_dead
+jsr standing-commit-by-its-name another_index_under_the_same_commit_number_is_another_one
+jsr standing-other-indexes-ignored a_newer_program_beside_this_one_is_noticed_by_its_first_commit
+jsr standing-trusts-a-download-under-way a_download_whose_program_was_killed_does_not_go_on
+jsr standing-asks-nothing-in-turn what_a_hand_changes_is_seen_within_a_few_seconds
+jsr standing-keeps-what-failed what_could_not_be_read_for_a_moment_is_read_again_without_any_stamp_moving
+jsr standing-never-starts-anew whatever_is_kept_by_mistake_stands_for_a_minute_at_most
+jsr standing-reservation-unasked a_note_of_a_rebuild_cut_in_place_is_noticed
+jsr-api standing-believes-a-young-stamp personal::standing::standing_tests::a_second_change_within_the_grain_of_a_clock_is_seen
+jsr-api standing-keeps-a-failure-for-good personal::standing::standing_tests::what_went_wrong_is_asked_again_though_nothing_moved
 jsr state-shows-old-progress state_shows_progress_only_for_the_active_start
 jsr state-shows-finished-run state_shows_progress_only_for_the_active_start
 jsr journal-accepts-impossible-time malformed_time_and_torn_complete_line_do_not_choose_a_run_number
@@ -1083,6 +1294,10 @@ jsr batch-error-as-hit a_batch_answers_every_question_and_an_error_is_its_own_li
 jsr batch-ends-at-question-error a_batch_answers_every_question_and_an_error_is_its_own_line
 jsr read-total-as-text recorded_answers_keep_their_promised_fields
 jsr look-starts-light-entry look_now_starts_the_full_entry_when_the_schedule_is_on
+jsr-api collect-unbacked gather::tests::short_names_and_hosts_need_a_reference_in_a_further_file
+jsr-api collect-year gather::tests::numbers_of_projects_are_told_from_days_times_and_pages
+jsr-api collect-not-beside gather::tests::numbers_of_projects_are_told_from_days_times_and_pages
+jsr collect-mcp gather_keeps_the_assistants_full_list_of_ties
 jsr gather-without-ties everything_about_a_client_is_listed_by_its_own_day_and_put_in_front_of_the_person
 jsr gather-misfiled-unsaid a_file_that_names_a_client_only_by_its_folder_is_told_apart
 jsr show-mail-as-its-mailbox a_mail_out_of_a_mailbox_is_put_there_as_that_mail
@@ -1097,9 +1312,30 @@ jsr gather-code-as-name everything_of_some_days_is_listed_and_shown_without_a_na
 jsr gather-dayless-unsaid everything_of_some_days_is_listed_and_shown_without_a_name
 jsr-api gather-day-long-after-the-file gather::day::tests::a_day_long_after_the_file_was_saved_is_a_misread_one
 jsr-api gather-day-either-way-unsaid gather::day::tests::a_mail_whose_day_reads_two_ways_keeps_its_day_and_is_not_sure
-jsr-api dated-by-a-guess gather::day::tests::a_list_says_only_a_day_the_document_is_sure_of_and_its_name_does_not_say
-jsr-api dated-by-any-line gather::day::tests::a_list_says_only_a_day_the_document_is_sure_of_and_its_name_does_not_say
-jsr-api dated-as-its-name gather::day::tests::a_list_says_only_a_day_the_document_is_sure_of_and_its_name_does_not_say
+jsr days-from-before-the-reading a_scan_stands_by_its_own_day_once_its_pages_are_read
+jsr days-by-a-guess newest_first_and_the_days_asked_for_go_by_the_day_a_file_is_from
+jsr newest-by-change-alone newest_first_and_the_days_asked_for_go_by_the_day_a_file_is_from
+jsr newest-by-the-last-mail newest_first_and_the_days_asked_for_go_by_the_day_a_file_is_from
+jsr newest-by-a-day-not-asked-for newest_first_and_the_days_asked_for_go_by_the_day_a_file_is_from
+jsr days-filter-by-change-alone newest_first_and_the_days_asked_for_go_by_the_day_a_file_is_from
+jsr days-filter-by-the-fetched-mail newest_first_and_the_days_asked_for_go_by_the_day_a_file_is_from
+jsr-api less-related-among-the-others tests::files_with_too_little_to_do_with_the_question_are_left_out_when_asked
+jsr-api less-related-by-days tests::files_with_too_little_to_do_with_the_question_are_left_out_when_asked
+jsr-api missing-word-untold tests::files_with_too_little_to_do_with_the_question_are_left_out_when_asked
+jsr-api dated-by-a-guess gather::day::tests::a_list_says_only_a_day_the_document_is_sure_of_and_knows_whether_its_name_says_it
+jsr-api dated-by-any-line gather::day::tests::a_list_says_only_a_day_the_document_is_sure_of_and_knows_whether_its_name_says_it
+jsr-api dated-as-its-name gather::day::tests::a_list_says_only_a_day_the_document_is_sure_of_and_knows_whether_its_name_says_it
+jsr-api dated-by-a-birthday gather::day::tests::the_head_of_a_letter_says_its_day_and_a_birthday_written_like_one_does_not
+jsr-api gather-day-with-words-after-the-place gather::day::tests::a_list_says_only_a_day_the_document_is_sure_of_and_knows_whether_its_name_says_it
+jsr-api gather-day-of-birth-as-the-papers gather::day::tests::a_day_of_birth_never_raises_a_doubt_about_the_day_of_the_paper
+jsr days-of-files-gone the_days_are_worked_out_once_and_a_damaged_file_of_them_costs_only_the_time
+jsr days-of-the-whole-mailbox of_a_mailbox_only_the_mails_of_the_days_asked_for_are_searched_and_shown
+jsr chosen-files-not-heeded among_files_chosen_one_by_one_nothing_else_is_found_not_even_the_mail_beside
+jsr chosen-mailbox-without-its-mails among_files_chosen_one_by_one_nothing_else_is_found_not_even_the_mail_beside
+jsr chosen-mail-is-its-mailbox among_files_chosen_one_by_one_nothing_else_is_found_not_even_the_mail_beside
+jsr undated-mails-left-out of_a_mailbox_only_the_mails_of_the_days_asked_for_are_searched_and_shown
+jsr-engine meaning-by-any-mail-of-the-box run::meaning_ledger::tests::by_meaning_too_a_mailbox_is_found_by_the_mails_of_the_days_asked_for
+jsr mailbox-without-such-a-mail-stays of_a_mailbox_only_the_mails_of_the_days_asked_for_are_searched_and_shown
 jsr-api show-path-as-code gather::draft::tests::a_line_says_its_file_its_day_and_what_it_is
 jsr glance-letterhead-each-time several_files_are_looked_into_at_once
 jsr glance-mail-from-the-top several_files_are_looked_into_at_once
@@ -1450,6 +1686,26 @@ jsr-render blank-box-refused unticked_boxes_without_an_off_picture_leave_the_pag
 jsr-render blank-box-hidden-counted a_hidden_box_beside_an_appearance_that_cannot_be_drawn_is_still_refused
 jsr-render blank-box-ticked-excused a_ticked_box_without_its_picture_is_refused
 jsr-render blank-box-other-warning-ignored another_warning_beside_an_unticked_box_is_refused
+jsr-engine ahead-tells-at-once ahead::tests::nothing_is_told_that_isnt_known
+jsr-engine ahead-tells-a-guess ahead::tests::nothing_is_told_that_isnt_known
+jsr-engine ahead-forgets-what-is-not-read ahead::tests::nothing_is_told_that_isnt_known
+jsr-engine ahead-measures-nothing ahead::tests::time_goes_to_the_work_it_was_spent_on
+jsr-engine ahead-forgets-a-finished-kind ahead::tests::time_goes_to_the_work_it_was_spent_on
+jsr-engine ahead-calls-a-fault-missing ahead::tests::what_this_computer_cannot_do_keeps_nothing_waiting
+jsr-engine slice-takes-any-order slice::tests::a_turn_out_of_order_is_noticed
+jsr-engine a-stop-forgotten-untried run::listening::listening_tests::a_stop_is_remembered_until_a_recording_is_tried_again
+jsr-engine a-stop-outlives-a-long-one run::listening::listening_tests::a_stop_is_remembered_until_a_recording_is_tried_again
+jsr ahead-reads-other-classes another_speed_is_measured_anew
+jsr-engine ahead-forgets-new-pictures run::photo_stage::photo_stage_tests::pictures_first_met_while_reading_are_counted_before_the_scans_are_read
+jsr-engine ahead-forgets-second-looks run::photo_stage::photo_stage_tests::pictures_first_met_while_reading_are_counted_before_the_scans_are_read
+jsr ahead-note-fails the_state_says_what_is_ahead_and_a_note_that_cannot_be_written_stops_nothing
+jsr ahead-keeps-another-pace another_speed_is_measured_anew
+jsr read-next-never-given-up a_request_that_gets_nowhere_is_given_up
+jsr read-next-first-run-counts-nothing three_runs_that_read_nothing_of_it_are_enough
+jsr read-next-two-with-one-name a_run_makes_room_for_a_second_request_however_soon_it_comes
+jsr read-next-ends-every-run a_run_makes_room_once_for_each_request
+jsr read-next-stays only_what_was_asked_for_is_read_on_battery
+jsr fetch-hears-no-stop a_download_ends_when_told_to_and_what_was_loaded_stays
 FAULTS
 # What only this build has and no fault above names is run by nothing else.
 python3 -I -B tools/planted_only.py

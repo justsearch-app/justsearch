@@ -3,7 +3,8 @@
 //! instead of guessing search after search, and learns what else ties further files to it.
 mod again;
 mod day;
-pub use day::dated;
+pub mod days;
+pub use day::{Said, dated, in_name, visible};
 mod draft;
 mod show;
 mod ties;
@@ -231,8 +232,11 @@ struct Place {
 }
 type At = (Vec<u8>, Vec<u8>);
 
+type Included<'a> = dyn Fn(&[u8], &[u8]) -> bool + 'a;
+
 struct Looker<'a> {
     index: &'a SearchIndex,
+    included: &'a Included<'a>,
     /// The keys of the files that may be found, where the request names a folder or kinds.
     allowed: Option<BTreeSet<Vec<u8>>>,
     /// Every file that may be found, with its path as words are compared.
@@ -251,6 +255,7 @@ impl Looker<'_> {
         )?;
         Ok(list
             .locations()
+            .filter(|(folder, path)| (self.included)(folder, path))
             .map(|(folder, path)| (folder.to_vec(), path.to_vec()))
             .collect())
     }
@@ -299,6 +304,34 @@ fn holds(text: &str, name: &str) -> bool {
 }
 
 pub fn gather(index: &SearchIndex, asked: &GatherRequest) -> Result<Gathered, SearchError> {
+    gather_with(index, asked, None, &|_, _| true)
+}
+
+/// The names of one matter from the window, with one scope and one set of copies. Its folder
+/// choices apply also to the lines that suggest other names, before copies are put together. A
+/// folder may be left out just for this search.
+pub fn collect_in(
+    index: &SearchIndex,
+    request: &Request,
+    others: &[String],
+    included: impl Fn(&[u8], &[u8]) -> bool,
+) -> Result<Gathered, SearchError> {
+    let asked = GatherRequest {
+        names: std::iter::once(&request.question)
+            .chain(others)
+            .cloned()
+            .collect(),
+        ..Default::default()
+    };
+    gather_with(index, &asked, Some(request), &included)
+}
+
+fn gather_with(
+    index: &SearchIndex,
+    asked: &GatherRequest,
+    within: Option<&Request>,
+    included: &Included<'_>,
+) -> Result<Gathered, SearchError> {
     let span = Span::of(asked).map_err(usage)?;
     // Codes of rows say themselves what was told.
     let (codes, known): (Vec<_>, Vec<_>) = asked.known.iter().cloned().partition(|k| is_code(k));
@@ -362,12 +395,14 @@ pub fn gather(index: &SearchIndex, asked: &GatherRequest) -> Result<Gathered, Se
     request.inside.clone_from(&asked.inside);
     request.in_hex.clone_from(&asked.in_hex);
     request.kinds.clone_from(&asked.kinds);
+    let request = within.unwrap_or(&request);
     request.validate()?;
     let filter = request.filter(index)?;
     let (mut waiting, mut unread, mut wordless) = (Vec::new(), 0, Vec::new());
     let (mut no_kind, mut places) = (0, HashMap::new());
     let mut looker = Looker {
         index,
+        included,
         allowed: None,
         paths: Vec::new(),
     };
@@ -383,7 +418,7 @@ pub fn gather(index: &SearchIndex, asked: &GatherRequest) -> Result<Gathered, Se
     };
     index.index().visit_places(|folder, path, place| {
         let at = (folder.path.clone(), path);
-        if inside.as_ref().is_some_and(|inside| !inside.contains(&at)) {
+        if !included(&at.0, &at.1) || inside.as_ref().is_some_and(|inside| !inside.contains(&at)) {
             return;
         }
         let pages = [place.recognition.waiting, place.recognition.failed];
@@ -425,10 +460,30 @@ pub fn gather(index: &SearchIndex, asked: &GatherRequest) -> Result<Gathered, Se
         held.extend(places.keys().map(|at| (at.clone(), BTreeSet::new())));
     }
     let (mut items, texts) = self::items(index, &held, &places, &names, true)?;
+    // A name that found nothing should not change which links the window offers.
+    // Keep the original indices in items, including gaps for those names.
+    let matched;
+    let links = if within.is_some() && names.len() > 1 {
+        let used: BTreeSet<_> = items.iter().flat_map(|i| i.holds.iter().copied()).collect();
+        matched = used
+            .into_iter()
+            .map(|n| names[n].clone())
+            .collect::<Vec<_>>();
+        &matched
+    } else {
+        &names
+    };
     let mut ties = if every || plant("gather-without-ties") {
         Vec::new()
     } else {
-        tied(&looker, &names, &held, &places, &texts)?
+        tied(
+            &looker,
+            links,
+            &held,
+            &places,
+            &texts,
+            within.is_some() && !plant("collect-chance") || plant("collect-mcp"),
+        )?
     };
     // It was gathered for before.
     ties.retain(|(tie, ..)| asked.known.iter().all(|name| plain(name) != plain(tie)));
@@ -441,7 +496,7 @@ pub fn gather(index: &SearchIndex, asked: &GatherRequest) -> Result<Gathered, Se
             .collect();
     }
     let words: Vec<String> = ties.iter().map(|(text, ..)| text.clone()).collect();
-    let proofs = ties::proofs(&names, words.iter(), &texts);
+    let proofs = ties::proofs(links, words.iter(), &texts);
     let mut others: BTreeMap<At, BTreeSet<usize>> = BTreeMap::new();
     for (n, (_, _, more)) in ties.iter().enumerate() {
         for at in more {
@@ -622,7 +677,9 @@ fn tied(
     held: &BTreeMap<At, BTreeSet<usize>>,
     places: &HashMap<At, Place>,
     texts: &[String],
+    window: bool,
 ) -> Result<Vec<Bound>, SearchError> {
+    let read = texts.len();
     let mut texts = texts.to_vec();
     let own: BTreeSet<At> = held.keys().cloned().collect();
     let mut known = own.clone();
@@ -710,6 +767,19 @@ fn tied(
             texts.extend(read.1);
         }
     }
+    if window {
+        // Only offer the person links with independent evidence. The assistant still
+        // gets the full list below, including partial names and people's surnames.
+        let codes = || bound.iter().filter(|one| one.sort == ties::Sort::Code);
+        let lines = ties::proofs(names, codes().map(|one| &one.text), &texts[..read]);
+        let beside = codes()
+            .zip(lines)
+            .filter(|(_, line)| !line.is_empty())
+            .map(|(one, _)| one.text.as_str())
+            .collect();
+        let offer = suggestions(&bound, &looked, &own, &beside);
+        bound.retain(|one| offer.contains(&one.text));
+    }
     // Someone whose whole name ties is often called by the surname alone.
     let mut surnames = Vec::new();
     for person in bound.iter().filter(|one| one.sort == ties::Sort::Person) {
@@ -748,6 +818,81 @@ fn tied(
         }
     }
     Ok(out)
+}
+
+fn suggestions(
+    bound: &[ties::Candidate],
+    looked: &HashMap<String, BTreeSet<At>>,
+    own: &BTreeSet<At>,
+    beside: &BTreeSet<&str>,
+) -> BTreeSet<String> {
+    use ties::Sort;
+    let mut offer = BTreeSet::new();
+    let mut numbered: BTreeSet<&At> = BTreeSet::new();
+    for one in bound
+        .iter()
+        .filter(|c| c.sort == Sort::Code && reference(&c.text, beside.contains(c.text.as_str())))
+    {
+        let at = &looked[&one.text];
+        let here = at.intersection(own).count();
+        if here >= 2 && here * 2 >= at.len() - here {
+            offer.insert(one.text.clone());
+            numbered.extend(at.difference(own));
+        }
+    }
+    // Even an abbreviation written next to a name can mean something else.
+    // Ask for one of the further files to confirm it with a project number.
+    for one in bound
+        .iter()
+        .filter(|c| matches!(c.sort, Sort::Alias | Sort::Host) && c.telling)
+    {
+        let at = &looked[&one.text];
+        if one.text.chars().count() >= 3
+            && at.intersection(own).take(2).count() == 2
+            && (plant("collect-unbacked") || at.iter().any(|file| numbered.contains(file)))
+        {
+            offer.insert(one.text.clone());
+        }
+    }
+    offer
+}
+
+/// Whether it looks like the number of a project. What could be something else as well, such as
+/// "24K03", "HC-2041" or "123/25", has to stand beside the name; a day, a time of day, a short
+/// version number and a span of years are none.
+fn reference(text: &str, beside: bool) -> bool {
+    let runs: Vec<&str> = text
+        .split(|c: char| !c.is_ascii_digit())
+        .filter(|run| !run.is_empty())
+        .collect();
+    let year = |run: &str| {
+        run.len() == 4 && (run.starts_with("19") || run.starts_with("20")) && !plant("collect-year")
+    };
+    let joined = text.contains(['-', '/', '_']);
+    let dated = runs.iter().any(|run| year(run));
+    // The digits that number something.
+    let serial: usize = runs
+        .iter()
+        .filter(|run| !year(run))
+        .map(|run| run.len())
+        .sum();
+    let beside = beside || plant("collect-not-beside");
+    if text.chars().any(char::is_alphabetic) {
+        let time = matches!(text.split(['h', 'H', 'u', 'U']).collect::<Vec<_>>()[..], [hour, minute]
+            if hour.parse().is_ok_and(|n: u8| n < 24) && minute.parse().is_ok_and(|n: u8| n < 60));
+        // Not "04-Mar-2024" or "Summer-2016".
+        let short = joined
+            && dated
+            && text.starts_with(char::is_alphabetic)
+            && !text.chars().any(char::is_lowercase)
+            && (serial >= 2 || runs.last().is_some_and(|run| year(run)));
+        !time && (serial >= 3 && (joined || beside) || short && beside)
+    } else {
+        let long = runs.iter().any(|run| run.len() >= 3 && !year(run));
+        // "292-318" are pages.
+        let span = matches!(runs[..], [from, to] if from.len() == to.len() && from < to);
+        joined && long && (dated || beside && serial >= 5 && !span)
+    }
 }
 
 /// The rows of these files, copies together, in the order of their days; and their texts.
@@ -852,6 +997,7 @@ struct Opened {
     text: String,
     /// Its reader says that the first line is a heading: of a mail, its subject.
     headed: bool,
+    hidden: Vec<jsr_engine::Hidden>,
     mails: Vec<MailEntry>,
     /// Which reader made the text of the mails.
     reader: String,
@@ -862,13 +1008,14 @@ fn opened(index: &SearchIndex, at: &At, place: &Place) -> Result<Option<Opened>,
         return Ok(None);
     };
     let shown = index.index().display_file(folder, &at.1, None, false)?;
-    let (text, headed, cut) = match shown {
-        Some((_, Some(((text, _), about)))) => (
+    let (text, hidden, headed, cut) = match shown {
+        Some((_, Some(((text, hidden), about)))) => (
             String::from_utf8(text).unwrap_or_default(),
+            hidden,
             about.headings.first().is_some_and(|(at, _)| *at == 0),
             about.mails_from,
         ),
-        _ => (String::new(), false, None),
+        _ => (String::new(), Vec::new(), false, None),
     };
     let list = match index.index().mails(folder, &at.1, MailsAsked::Every)? {
         Some((_, Some(list))) => list,
@@ -878,6 +1025,7 @@ fn opened(index: &SearchIndex, at: &At, place: &Place) -> Result<Option<Opened>,
     Ok(Some(Opened {
         name: name.rsplit('/').next().unwrap_or_default().to_owned(),
         text,
+        hidden,
         headed,
         mails: list.mails,
         reader: list.reader,
@@ -896,11 +1044,16 @@ fn opened(index: &SearchIndex, at: &At, place: &Place) -> Result<Option<Opened>,
 }
 
 impl Opened {
+    /// What a person sees of its text.
+    fn seen(&self) -> String {
+        visible(&self.text, &self.hidden)
+    }
+
     fn whole(&self, keys: &[String]) -> Item {
         let mail = self.head().and_then(|(_, line)| mail_day(line));
         let letter = mail.is_some().then(|| self.letter()).flatten();
         Item {
-            day: day::own_day(&self.name, &self.text, mail, self.item.changed),
+            day: day::own_day(&self.name, &self.seen(), mail, self.item.changed),
             begins: if letter.is_some() {
                 self.body()
             } else {
@@ -1271,6 +1424,69 @@ fn cut(text: &str, most: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn short_names_and_hosts_need_a_reference_in_a_further_file() {
+        use ties::{Candidate, Sort};
+        let files = |ids: &[u8]| {
+            ids.iter()
+                .map(|n| (vec![], vec![*n]))
+                .collect::<BTreeSet<At>>()
+        };
+        let mut bound = Vec::new();
+        let mut looked = HashMap::new();
+        for (sort, text, third) in [
+            (Sort::Code, "PX-671", 3),
+            (Sort::Code, "2010-2011", 5),
+            (Sort::Alias, "AHC", 3),
+            (Sort::Alias, "AHM", 4),
+            (Sort::Host, "alpha.example", 4),
+        ] {
+            bound.push(Candidate {
+                text: text.into(),
+                sort,
+                seen: 2,
+                telling: true,
+            });
+            looked.insert(text.to_string(), files(&[1, 2, third]));
+        }
+        let offered = suggestions(&bound, &looked, &files(&[1, 2]), &BTreeSet::new());
+        assert_eq!(offered, BTreeSet::from(["PX-671".into(), "AHC".into()]));
+    }
+
+    #[test]
+    fn numbers_of_projects_are_told_from_days_times_and_pages() {
+        for clear in [
+            "KD-4711",
+            "P1187-B",
+            "2024-017",
+            "2024-017-A",
+            "123/25-K",
+            "113/2025",
+            "2024-R0692",
+        ] {
+            assert!(reference(clear, false), "{clear}");
+        }
+        for beside in ["24K03", "HC-2041", "PR-2025-17", "123/25", "10234-0012"] {
+            assert!(reference(beside, true), "{beside}");
+            assert!(!reference(beside, false), "{beside}");
+        }
+        for none in [
+            "19h30",
+            "14H05",
+            "2010-2011",
+            "2010/11",
+            "2018-xx-xx",
+            "04-Mar-2024",
+            "Summer-2016",
+            "639-2",
+            "292-318",
+            "WGS84",
+            "COVID-19",
+        ] {
+            assert!(!reference(none, true), "{none}");
+        }
+    }
 
     #[test]
     fn what_waits_is_no_failure_and_none_of_both_is_a_file_without_words() {

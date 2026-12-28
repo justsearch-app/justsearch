@@ -508,12 +508,10 @@ fn write_reading(
 }
 
 fn plain_field(field: &str) -> std::borrow::Cow<'_, str> {
-    if !field.bytes().any(|b| b < 0x20) && !field.starts_with('"') {
+    if !field.chars().any(crate::mcp::output::control) && !field.starts_with('"') {
         return field.into();
     }
-    let mut quoted = String::new();
-    jsr_engine::json::string(&mut quoted, field);
-    quoted.into()
+    crate::mcp::output::as_json(field).into()
 }
 
 #[cfg(feature = "planted")]

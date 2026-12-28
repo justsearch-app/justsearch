@@ -117,6 +117,11 @@ the lock on its first file, and on the marker while that is the same file.
 It takes the lock shared for that instant and lets it go, so a process that takes the lock
 without waiting asks again before it gives up (the personal run: for up to one second).
 
+`owned::Beside` writes a file for the person beside the name it will have: it is created new under
+a hidden name, gets its name only when it is whole and on the disk, with the modified time given,
+and is removed when it is dropped before. A name that is taken is refused, never written over; a
+file put there by another program between that look and the renaming would be replaced on Unix.
+
 `flush_directory(path)` opens a directory and calls `sync_all`, returning the operating
 system's I/O error on failure. Windows uses FILE_FLAG_BACKUP_SEMANTICS. The store must propagate
 failure rather than acknowledge publication.
@@ -138,7 +143,8 @@ with equivalent architecture-specific rules for AArch64 and RISC-V 64. Other Lin
 architectures fail closed. No administrator, daemon or persistent settings are needed.
 
 The parent clears unrelated environment variables for all three roles. On Windows,
-`jsr-confine` requests a less privileged AppContainer without capabilities, a
+`jsr-confine` requests a less privileged AppContainer without capabilities (the helper that plays
+a file gets five, see [Admission](../confine/README.md)), a
 single-process job with kill on close, and a child process ban. The input, answer
 and null diagnostic handles are explicitly listed. The only environment entries
 in ordinary builds are Windows system, user profile and temporary folder paths.
@@ -148,7 +154,7 @@ the launch the built-in reader reports the problem. A fresh reader retry after a
 stream failure requires the same protection. This needs Windows with LPAC and
 process creation policy support. No automatic downgrade for older or managed PCs.
 
-The one per-user profile `JustSearch.DocumentReader.1` is reused across runs.
+The per-user profiles `JustSearch.DocumentReader.1` and, for what plays, `JustSearch.Player.1` are reused across runs.
 See [profile storage and removal](../confine/README.md). Cross-compilation alone
 does not establish the rights, compatibility or performance of this candidate.
 
@@ -201,8 +207,7 @@ ends with its parent. No file name is involved, and no shell sees the arguments 
 every change, and `sealed_on` hands one to several programs in turn. `sealed_over` is for files too
 large for memory: the program finds the opened file itself as `/input`, on a read-only mount of
 its own, and cannot write to it, also not through `/proc`. It can read in `/proc/self/mountinfo`
-where the file lies. This needs a bubblewrap with `--ro-bind-fd`. `sealed_from` has the output of
-another program as its standard input, and no file at all.
+where the file lies. This needs a bubblewrap with `--ro-bind-fd`.
 
 Where `bwrap` is missing the reason is returned. Where the system refuses it (some keep
 unprivileged programs from making namespaces, as we understand Ubuntu 24.04 does for `bwrap`),
@@ -225,7 +230,7 @@ starts together. This part's tests need a working `bwrap`, one also `/usr/bin/py
 
 ### Optional desktop feature
 
-`letter` hosts a local asset-only WebKitGTK/WebView2 window and the native folder
-chooser. It supplies the document-association boundary for an already validated
-source. It is not used by headless commands. The app controls its isolated
+`letter` hosts a local asset-only WebKitGTK/WebView2 window and the native choosers of
+a folder to search and of a place to save in. It supplies the document-association
+boundary for an already validated source. It is not used by headless commands. The app controls its isolated
 profile and the API remains responsible for settings, index identity and search.

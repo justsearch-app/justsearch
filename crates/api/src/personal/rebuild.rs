@@ -1,7 +1,8 @@
 //! Preparing another personal index does not grant permission to publish it.
-//! The live registry is the one publication point. Never delete an old index.
+//! The live registry is the one publication point. The old index stays here; `forgetting` removes
+//! it once the new one has worked for a week.
 use super::{Registry, check_compatibility, no_index};
-use jsr_engine::{Error, Index, Kind, Result};
+use jsr_engine::{Error, Index, Kind, Result, plant};
 use jsr_settings::{Settings, Work, WorkingFolder, path_fields};
 use jsr_store::{Options, Writer, disk::RealDisk};
 use jsr_sys::{PlaceKind, Places, owned};
@@ -113,7 +114,7 @@ pub struct Stage {
 }
 fn load(places: &Places) -> Result<Option<Stage>> {
     let path = places.run.join(RESERVATION);
-    match fs::symlink_metadata(&path) {
+    match jsr_sys::met::noted(fs::symlink_metadata(&path)) {
         Ok(meta) if !meta.is_file() || meta.len() > 4096 => {
             return Err(refused(
                 "The saved rebuild reservation is not a small regular file. The current index was kept.",
@@ -152,6 +153,8 @@ fn load(places: &Places) -> Result<Option<Stage>> {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
     Check,
+    /// Nothing is read: only what the person asked to forget goes.
+    Forget,
     Recover,
     Again(Option<u64>),
 }
@@ -302,8 +305,18 @@ impl Build {
 const CATCHING_UP: &str =
     "The new index has not caught up with the current readings. Your current index still answers.";
 
+/// What was reserved, unless its index is gone.
+fn reserved(places: &Places) -> Result<Option<Stage>> {
+    let stage = load(places)?;
+    Ok(stage.filter(|stage| {
+        plant("rebuild-waits-for-an-index-that-went")
+            || !fs::symlink_metadata(stage.path(places))
+                .is_err_and(|e| e.kind() == io::ErrorKind::NotFound)
+    }))
+}
+
 /// For display only. Launch and publication check every identity again under the run lock.
-#[derive(Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Reservation {
     pub can_continue: bool,
     pub already_published: bool,
@@ -313,7 +326,7 @@ pub fn status(places: &Places) -> Result<Reservation> {
         return Ok(Reservation::default());
     }
     owned::check(&places.run, PlaceKind::Run)?;
-    let Some(s) = load(places)? else {
+    let Some(s) = reserved(places)? else {
         return Ok(Reservation::default());
     };
     let registry = Registry::read(places)?.ok_or_else(no_index)?;
@@ -325,6 +338,22 @@ pub fn status(places: &Places) -> Result<Reservation> {
             && s.matches_target(places)?,
         already_published: entry.number == s.to && identity(&entry.path()?)? == s.to_id,
     })
+}
+/// The index a rebuild still fills, which its next slice goes on with.
+pub(super) fn being_filled(places: &Places) -> Result<Option<u64>> {
+    if !status(places)?.can_continue {
+        return Ok(None);
+    }
+    Ok(load(places)?.map(|stage| stage.to))
+}
+/// What the answer of `status` rests on beside the registry, the settings and the index in use.
+pub(super) fn rests_on(places: &Places) -> Vec<PathBuf> {
+    let mut all = vec![places.run.join(RESERVATION)];
+    if let Ok(Some(stage)) = load(places) {
+        let target = stage.path(places);
+        all.extend([target.join(jsr_store::MARKER_NAME), target]);
+    }
+    all
 }
 impl Stage {
     pub fn path(&self, places: &Places) -> PathBuf {
@@ -373,7 +402,12 @@ impl Stage {
             }
             settings_identity(places)?
         };
-        if let Some(old) = load(places)? {
+        let old = reserved(places)?;
+        if old.is_none() {
+            // Its index went as one nobody went on with. The next may get the same number.
+            owned::remove_entry(&places.run.join(RESERVATION))?;
+        }
+        if let Some(old) = old {
             if !old.matches_target(places)? {
                 return Err(refused(
                     "The reserved rebuild index changed. It was not opened for writing.",
@@ -506,6 +540,7 @@ impl Stage {
         entry.forms.engine = jsr_engine::PERSONAL_ENGINE_FORM;
         entry.forms.commit = jsr_store::COMMIT_FORM;
         entry.forms.run_table = jsr_store::RUN_FORM;
+        super::forgetting::replaced(places, self.from)?;
         registry.save(places)?;
         super::stop("rebuild-after-publication");
         // The atomic switch has already succeeded. An interrupted/unavailable

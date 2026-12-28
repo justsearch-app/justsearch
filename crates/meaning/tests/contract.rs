@@ -1110,3 +1110,125 @@ fn raised_cut_parks_old_states_and_reuses_only_unchanged_groups() {
     assert_eq!(memory.kept.states[b"one".as_slice()].cut, cut_version());
     assert!(memory.kept.records.contains_key(&old_key));
 }
+
+/// A vector of its own for every text, so that none can stand for another unnoticed.
+fn own_vector(text: &str) -> Vector {
+    let word = text.split(' ').next().unwrap();
+    let axis = word.bytes().fold(7, |n, b| (n * 31 + usize::from(b)) % 380);
+    let mut numbers = unit(axis, 0.6);
+    numbers[381] = 0.8;
+    Vector {
+        numbers,
+        tokens: 100 + axis as u32,
+    }
+}
+
+fn own() -> Plan {
+    Plan {
+        vector: own_vector,
+        ..Plan::default()
+    }
+}
+
+/// Runs over the changed place, and compares every vector with what the model says of its text.
+fn changed(memory: &mut Memory, content: &[u8], labels: &[String]) -> (Report, Vec<String>) {
+    memory.reopen();
+    let version = memory.add(b"mail", content, Some(&text_for(labels)));
+    let (mut model, journal) = session([own()]);
+    let report = run(memory, Some(&mut model)).unwrap();
+    assert_eq!(report.coverage.waiting(), 0);
+    let mut words = Vec::new();
+    inspect(
+        memory,
+        &version,
+        &memory.kept.states[b"mail".as_slice()],
+        |passage, tokens, vector| {
+            let want = own_vector(&passage.text);
+            assert_eq!((tokens, vector), (want.tokens, want.numbers.as_slice()));
+            words.push(passage.text.split(' ').next().unwrap().to_owned());
+            Ok(())
+        },
+    )
+    .unwrap();
+    assert_eq!(words, labels);
+    let log = journal.borrow();
+    let sent = log.requests.iter().flat_map(|r| &r.2);
+    let sent = sent.map(|t| t.split(' ').next().unwrap().to_owned());
+    (report, sent.collect())
+}
+
+#[test]
+fn a_changed_file_sends_only_its_new_passages() {
+    let mut memory = Memory::default();
+    let mut labels = distinct(150);
+    let (first, sent) = changed(&mut memory, b"one", &labels);
+    assert_eq!((first.groups_made, sent.len()), (3, 150));
+
+    // One more at the end, then one in front of all others, one taken out and one put twice.
+    labels.push("new-last".into());
+    let (report, sent) = changed(&mut memory, b"two", &labels);
+    assert_eq!(sent, ["new-last"]);
+    assert_eq!((report.groups_found, report.groups_made), (2, 1));
+    labels.insert(0, "new-first".into());
+    labels.remove(70);
+    labels.push("d005".into());
+    let (_, sent) = changed(&mut memory, b"three", &labels);
+    assert_eq!(sent, ["new-first"]);
+
+    // Nothing new: no request, and no model is started for it.
+    labels.truncate(100);
+    let (report, sent) = changed(&mut memory, b"four", &labels);
+    assert!(sent.is_empty());
+    assert_eq!((report.requests, report.runner_starts), (0, 0));
+}
+
+#[test]
+fn an_earlier_version_that_is_gone_or_damaged_only_costs_a_request() {
+    let mut memory = Memory::default();
+    let labels = distinct(70);
+    changed(&mut memory, b"one", &labels);
+    let groups = memory.earlier_groups_of(b"one");
+    memory.kept.records.remove(&groups[0]);
+    memory.kept.records.get_mut(&groups[1]).unwrap()[200] ^= 1;
+    let (report, sent) = changed(&mut memory, b"two", &labels);
+    assert_eq!(sent.len(), 70);
+    assert_eq!(report.groups_made, 2);
+}
+
+#[test]
+fn passages_from_before_say_nothing_about_a_model_that_fails() {
+    let mut memory = Memory::default();
+    let mut labels = distinct(64);
+    changed(&mut memory, b"one", &labels);
+    memory.succeeded = 0;
+    memory.reopen();
+    labels.push("new-last".into());
+    memory.add(b"mail", b"two", Some(&text_for(&labels)));
+    let failing = || Plan {
+        fail_text: Some(|_| true),
+        ..own()
+    };
+    let (mut model, _) = session([failing(), failing()]);
+    let report = run(&mut memory, Some(&mut model)).unwrap();
+    assert_eq!((report.groups_found, report.groups_made), (1, 0));
+    assert_eq!(report.coverage.waiting(), 1);
+    assert_eq!(memory.succeeded, 0);
+    // What was taken over stays, and only the new passage is left to ask for.
+    memory.reopen();
+    let (mut model, journal) = session([own()]);
+    run(&mut memory, Some(&mut model)).unwrap();
+    assert_eq!(journal.borrow().requests[0].2.len(), 1);
+}
+
+#[test]
+fn without_a_missing_group_nobody_looks_for_earlier_versions() {
+    let mut memory = Memory::default();
+    let labels = distinct(3);
+    changed(&mut memory, b"one", &labels);
+    let asked = memory.earlier_asked;
+    memory.add(b"copy", b"one", Some(&text_for(&labels)));
+    memory.reopen();
+    let (mut model, _) = session([own()]);
+    run(&mut memory, Some(&mut model)).unwrap();
+    assert_eq!(memory.earlier_asked, asked);
+}

@@ -264,6 +264,29 @@ fn the_system_reader_comes_before_the_programs_own() -> io::Result<()> {
 }
 
 #[test]
+fn photographed_pages_are_for_the_own_reader_beside_the_systems() {
+    let own = || jsr_engine::SecondReader {
+        models: "models".into(),
+        runtime: "runtime".into(),
+        runner: "runner".into(),
+    };
+    let handed = |system, own| {
+        let mut options = jsr_engine::Options::default();
+        hand_reader(system, own, &mut options);
+        (
+            options.route,
+            options.models.is_some(),
+            options.second.is_some(),
+        )
+    };
+    use jsr_scans::Route::{Cheap, Heavy};
+    assert_eq!(handed(true, Some(own())), (Cheap, false, true));
+    assert_eq!(handed(true, None), (Cheap, false, false));
+    assert_eq!(handed(false, Some(own())), (Heavy, true, false));
+    assert_eq!(handed(false, None), (Heavy, false, false));
+}
+
+#[test]
 fn missing_windows_runtime_files_are_named_before_a_download() -> io::Result<()> {
     let scratch = Scratch::new("msvc")?;
     let root = scratch.0.data.with_file_name("msvc");
@@ -390,5 +413,43 @@ fn the_speech_model_is_used_only_once_it_was_checked() -> Result<(), Box<dyn std
         jsr_settings::edit(mine.places(), change, Edit::Recordings(recordings))?;
         assert_eq!(mine.listen_options().is_some(), used, "{recordings:?}");
     }
+    Ok(())
+}
+
+/// Of about 120 downloads nearly all have no note, and each look at how things stand asked for
+/// several files of every one. What isn't in the folder isn't asked for; what is said stays.
+#[test]
+fn notes_that_are_not_there_are_not_asked_for() -> io::Result<()> {
+    let scratch = Scratch::new("absent-notes")?;
+    let (places, entry) = (&scratch.0, sample());
+    let said = |quick: bool| {
+        let mut view = Observation::new(places);
+        if !quick {
+            view.there = None;
+        }
+        let (status, bytes) = view.status(&entry);
+        (serde_json::json!(status).to_string(), bytes)
+    };
+    let view = Observation::new(places);
+    assert!(!view.may_hold(&entry.note(&places.models)), "no folder yet");
+    assert_eq!(said(true), said(false));
+    ensure_place(places)?;
+    assert_eq!(said(true), said(false));
+    fs::write(places.models.join("other.json"), "{}")?;
+    let view = Observation::new(places);
+    assert!(!view.may_hold(&entry.note(&places.models)));
+    assert!(view.may_hold(&places.models.join("other.json")));
+    let notes = [entry.note(&places.models), entry.fetch_note(&places.models)];
+    for note in &notes {
+        for text in ["{", r#"{"form":99}"#, r#"{"form":1,"digest":"old"}"#] {
+            fs::write(note, text)?;
+            assert!(Observation::new(places).may_hold(note));
+            assert_eq!(said(true), said(false), "{} {text}", note.display());
+        }
+        fs::remove_file(note)?;
+    }
+    write_note(&places.models, &entry, Phase::Failed { why: "no".into() })?;
+    assert_eq!(said(true), said(false));
+    assert!(said(true).0.contains("failed"), "{:?}", said(true));
     Ok(())
 }

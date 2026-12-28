@@ -169,17 +169,14 @@ fn describe(b: &[u8]) -> Result<(Coding, usize, u32), Unread> {
 /// The samples of one minute (from 0): none after the end.
 pub fn minute(file: &mut (impl Read + Seek), minute: u32) -> Result<Vec<i16>, Unread> {
     let shape = shape(file)?;
-    let (rate, ours) = (u64::from(shape.rate), u64::from(RATE));
     let first = u64::from(minute) * MINUTE as u64;
-    // Of the whole sound, counted in our samples.
-    let count = (shape.frames * ours).div_ceil(rate);
-    let count = (count.saturating_sub(first) as usize).min(MINUTE);
+    let curve = Curve::new(shape.rate);
+    let count = curve.count(shape.frames, first);
     if count == 0 {
         return Ok(Vec::new());
     }
-    let curve = Curve::new(shape.rate);
-    let from = (first * rate / ours).saturating_sub(curve.reach);
-    let to = ((first + count as u64) * rate / ours + curve.reach + 1).min(shape.frames);
+    let (from, to) = curve.span(first, count);
+    let to = to.min(shape.frames);
     let frame = shape.frame();
     file.seek(SeekFrom::Start(shape.start + from * frame as u64))?;
     let mut file = file.take((to - from) * frame as u64);
@@ -204,17 +201,12 @@ pub fn minute(file: &mut (impl Read + Seek), minute: u32) -> Result<Vec<i16>, Un
             break;
         }
     }
-    Ok((first..first + count as u64)
-        .map(|n| {
-            let value = curve.at(&mono, from, n);
-            (value * 32_768.0).round().clamp(-32_768.0, 32_767.0) as i16
-        })
-        .collect())
+    Ok(curve.samples(&mono, from, shape.frames, first))
 }
 
 /// Another number of samples a second: a windowed sinc that also takes away what the new
 /// number cannot hold.
-struct Curve {
+pub(crate) struct Curve {
     /// Of their samples and ours in one round, after which the shares repeat.
     theirs: u64,
     ours: u64,
@@ -228,7 +220,7 @@ impl Curve {
     /// Waves of the narrowest tone kept, to each side.
     const WAVES: f64 = 16.0;
 
-    fn new(rate: u32) -> Self {
+    pub(crate) fn new(rate: u32) -> Self {
         let (mut a, mut b) = (rate, RATE);
         while b != 0 {
             (a, b) = (b, a % b);
@@ -267,6 +259,31 @@ impl Curve {
             reach: reach as u64,
             shares,
         }
+    }
+
+    /// How many of our samples one minute has, from `first` on, in a sound of `frames` of theirs.
+    fn count(&self, frames: u64, first: u64) -> u64 {
+        let all = u128::from(frames) * u128::from(self.ours);
+        let all = all.div_ceil(u128::from(self.theirs)) as u64;
+        all.saturating_sub(first).min(MINUTE as u64)
+    }
+
+    /// Which of their samples `count` of ours are made from.
+    pub(crate) fn span(&self, first: u64, count: u64) -> (u64, u64) {
+        let of = |n: u64| n * self.theirs / self.ours;
+        let from = of(first).saturating_sub(self.reach);
+        (from, of(first + count) + self.reach + 1)
+    }
+
+    /// Our samples of one minute, from `first` on. `mono` begins at their sample `from`; the
+    /// whole sound has `frames`.
+    pub(crate) fn samples(&self, mono: &[f32], from: u64, frames: u64, first: u64) -> Vec<i16> {
+        (first..first + self.count(frames, first))
+            .map(|n| {
+                let value = self.at(mono, from, n);
+                (value * 32_768.0).round().clamp(-32_768.0, 32_767.0) as i16
+            })
+            .collect()
     }
 
     /// Our sample `n` of the whole sound. `mono` begins at their sample `from`.

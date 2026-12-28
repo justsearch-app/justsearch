@@ -1,7 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 //! Thunderbird keeps each mail folder as a mailbox without an extension ("Inbox", "Sent"),
 //! often far larger than the file bound, with deleted mails left in it until it is compacted.
-use jsr_extract::{Kind, Limits, extract, extract_stream, routing};
+use jsr_extract::{Kind, Limits, MailFile, extract, extract_stream, routing};
 use std::io::{Cursor, Write};
 use std::time::Instant;
 
@@ -123,4 +123,46 @@ fn a_file_without_an_extension_is_a_mailbox_only_when_it_begins_as_one() {
         extract(&note, &Limits::default()).unwrap().kind,
         Kind::Unlabelled
     );
+}
+
+#[test]
+fn one_mail_of_a_mailbox_is_given_as_it_was_sent_and_known_again_by_what_it_says() {
+    let quoting = "Anna wrote:\n\n>From here on: Subject: none\nX: y";
+    let inbox = [
+        mail(1, 1, "0001", "harbour lantern"),
+        mail(2, 2, "0009", "vanished walnut"),
+        mail(3, 3, "0000", quoting),
+        mail(4, 3, "0000", "orchard kettle"),
+    ]
+    .concat();
+    let mut file = Cursor::new(inbox.as_bytes());
+    let mails = MailFile::open(&mut file, || true).unwrap();
+    let mut given = |n, max| mails.mail(&mut file, n, max).unwrap();
+    let third = String::from_utf8(given(3, 1 << 20).unwrap()).unwrap();
+    assert!(third.starts_with("X-Mozilla-Status: 0000\n"), "{third}");
+    assert!(
+        third.ends_with("\n\nFrom here on: Subject: none\nX: y"),
+        "{third}"
+    );
+    assert!(!third.contains("lantern") && !third.contains("kettle"));
+    // Deleted, larger than allowed, or no such one.
+    for (number, max) in [(2, 1 << 20), (3, 10), (0, 1 << 20), (5, 1 << 20)] {
+        assert_eq!(given(number, max), None, "{number}");
+    }
+    let day = |day| mails.on(Some(day)).collect::<Vec<_>>();
+    assert_eq!(day("2016-03-03"), [3, 4]);
+    assert!(day("2016-03-02").is_empty());
+    // The same words as in the reading of the whole mailbox.
+    let limits = Limits::default();
+    let whole = read(inbox.as_bytes(), &limits);
+    let of = |line: &str| {
+        let mut parts = line.split(' ').map(|n| n.parse::<usize>());
+        let mut next = || parts.next().unwrap().unwrap();
+        let range = next()..next();
+        whole.text[range].trim().to_owned()
+    };
+    let known: Vec<_> = whole.messages.lines().map(of).collect();
+    let alone = [1, 3, 4].map(|n| mails.reading(&mut file, n, &limits).unwrap());
+    assert_eq!(alone.as_slice(), known);
+    assert!(MailFile::open(Cursor::new(b"Subject: x\n"), || true).is_err());
 }

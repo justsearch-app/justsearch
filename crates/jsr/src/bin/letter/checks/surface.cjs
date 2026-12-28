@@ -20,7 +20,7 @@ const plants={
  'surface-helper-kept':['empty(c);c.node.remove()','c.node.remove()'],
  'surface-trouble-unasked':["c.asked=true;host.check(f.handle)","c.asked=true"],
  'surface-locked-unsaid':["told(why?.message)||",""],
- 'surface-locked-and-empty':["toggle('bare',!!c.failed)","toggle('bare',false)"],
+ 'surface-locked-and-empty':["toggle('bare',bare(c))","toggle('bare',false)"],
  'surface-counts-tries-too':["if(no)return failed(","if(no&&!no.classList.contains('slow')&&(c.tries=(c.tries||0)+1)<3){mine.close();waiting.push(c);return next()}if(no)return failed("],
  'surface-too-heavy-takes-the-picture':["if(c.pic?.v===mine.v&&mine.v)empty(c);else mine.close();","empty(c);"],
  'surface-white-while-drawn':["box=make('div','cardPage coming')","box=make('div','cardPage')"],
@@ -103,7 +103,7 @@ const plants={
  'made-name-said-twice':['&&!f.said.note.startsWith(nameOf(f,label))',''],
  'made-name-of-the-file-lost':["if(noted(f,label))t.append(make('small','cardMore',nameOf(f,label)));",""],
  'made-day-not-aloud':["(f.said?.day?', '+Made.day(f.said):'')","''"],
- 'made-old-heading-stays':["host.pictures(),f.said,f.group]","host.pictures(),f.said]"],
+ 'made-old-heading-stays':["host.pictures(),f.said,f.group,","host.pictures(),f.said,"],
  'made-arranged-as-any':["if(!fresh.length&&dated()){","if(false){"],
  'made-cards-grow-with-pictures':["c.f.said&&c.face?Made.LIMIT*","false?Made.LIMIT*"],
  'made-hand-overruled':['c.f.said&&!c.spot.own?Made','c.f.said?Made'],
@@ -120,10 +120,10 @@ const plants={
  "surface-view-left-open":["box.replaceChildren(s.image);mine.v.close();","box.replaceChildren(s.image);"],
  'surface-page-as-high-as-a-photo':["own:Math.min(all,w*FULL)","own:all>2*w?all:Math.min(all,w*FULL)"],
  'surface-photo-cut-by-itself':["high:wide*ratio,all:high,own:high}","high:wide*ratio,all:high,own:Math.min(high,w*2)}"],
- 'surface-old-height-is-a-hands':["high=c.spot.own?","high=c.spot.own||c.spot.h>600?"],
+ 'surface-old-height-is-a-hands':["high=c.spot.own&&!c.f.film?","high=(c.spot.own||c.spot.h>600)&&!c.f.film?"],
  "surface-only-wider":["if(Math.abs(dy)>=ACROSS){","if(false){"],
  "surface-wider-is-higher-too":["Math.abs(dy)>=ACROSS","true"],
- "surface-higher-than-there-is":["c.spot.own?Math.min(c.spot.h,all)","c.spot.own?c.spot.h"],
+ "surface-higher-than-there-is":["c.spot.own&&!c.f.film?Math.min(c.spot.h,all)","c.spot.own&&!c.f.film?c.spot.h"],
  'surface-note-in-the-margin-cut':["lie=drawn.length?","lie=false?"],
  'surface-every-note-widens':["seen=lie.filter(m=>m[3]>t&&m[1]<till)","seen=lie"],
  'surface-note-of-another-page':["one.page===(c.f.face?.page||c.pic?.paper?.page)","true"],
@@ -137,6 +137,25 @@ const plants={
  "surface-page-last-read":["f.face?.page||f.found?.page||1","f.face?.page||f.found?.page||f.view?.page||1"],
  "surface-view-asked-after-each-picture":["&&!there(fitted()))follow()",")follow()"],
  "surface-lone-name-fades":["c.inner.children.length<2?'named':'more'","'more'"],
+ 'surface-play-as-a-hand':[".sign,.cardStart,.fvTime,",".sign,"],
+ 'surface-passage-plays':["!!f.plays&&!f.excerpt&&open(f)","!!f.plays&&open(f)"],
+ 'surface-player-goes-with-the-words':["  if(!c.over){\n","  if(true){\n"],
+ 'surface-long-reason-on-the-card':["words.match(/^(.+?)\\. (.+)$/su)||[,words,more]","[,words,more]"],
+ 'surface-plays-on-taken-out':["function drop(c){hush(c);","function drop(c){"],
+ 'surface-plays-on-left-out':["if(c.play&&!plays(f))hush(c);",""],
+ 'surface-unseen-video-stays-small':["c.f.film=ratio;host.anew(c)","host.anew(c)"],
+ 'surface-film-in-the-room-of-a-line':["if(c.f.film)return 1200;",""],
+ 'surface-film-as-low-as-its-line':["c.spot.own&&!c.f.film?","c.spot.own?"],
+ 'surface-film-covers-for-good':["tuck(e);\n","\n"],
+ 'surface-line-of-any-height':["c.over.style.setProperty('--named',c.name.offsetHeight+'px')","0"],
+ 'surface-playing-picture-stays-small':['for(const c of cards)c.play?.look();',''],
+ 'surface-film-gone-while-it-plays':["c.play?.resting()&&",""],
+ 'surface-stays-large-afterwards':["delete c.f.film;\n","\n"],
+ 'surface-player-over-the-name':["c.over.style.height=c.at?c.face.offsetHeight+'px':'';",""],
+ 'surface-words-under-the-player':["classList.contains('footed')&&c.over?.offsetHeight||0","classList.contains('footed')&&0"],
+ 'surface-place-of-the-card-lost':["kept(view){host.view(c.f,view)}","kept(view){}"],
+ 'surface-found-word-heard-for-ever':["c.f.at=null;",""],
+ 'surface-silent-why':["host.first(f.handle));box.append(c.no)","host.first(f.handle))"],
  "surface-picture-cut-for-room":["if(whole(c.f)&&!c.spot.own&&tall<c.at.all-1)","if(false)"],
 };
 if(process.env.JSR_SURFACE_PLANT){
@@ -311,6 +330,8 @@ test('a name with no room at this distance keeps its end, and is whole again nea
  {const g=ground(),bill={type:'text',about:{says:'For your meter. '.repeat(9)},parent:null,name:'Severn Energy 2025-10.pdf',said:{day:'2025-10-03'},group:'2025'};g.draw([text('a',0,{...bill,spot:{x:0,y:0,w:300,h:124,own:true}}),text('b',700,{...bill,said:undefined,spot:{x:700,y:0,w:300,h:124,own:true}})]);
  const tail=()=>g.card('a').querySelector('.nameTail')?.textContent;assert.equal(tail(),undefined);
  g.type.far=2.5;g.Surface.look();g.calm();assert.equal(tail(),' 2025-10')}
+ // Above the line that plays a recording.
+ {const g=ground();g.draw([talk('A very long name of a recording that needs many lines of its own card '.repeat(3),0,{about:null,spot:{x:0,y:0,w:300,h:100,own:true}})]);const says=g.els.canvasWorld.children[0].querySelector('.cardName');assert.equal(+says.style['--lines'],1,'two lines, not the four its card would have');}
  // What an assistant says of a file is a sentence, and ends where its room ends.
  {const g=ground(),said={day:'2025-10-03',note:'Offer for the reception, filed under another client by mistake, 2025-10'};g.draw([text('a',0,{type:'text',about:null,parent:null,name:'print.pdf',said,group:'2025',spot:{x:0,y:0,w:300,h:236}})]);const room=()=>g.card('a').querySelector('.cardName').style['--room'];assert.equal(room(),3);g.type.far=2;g.Surface.look();g.calm();assert.equal(room(),2,'no line is cut by the edge of its card');assert.equal(g.card('a').querySelector('.nameTail'),null);assert.equal(g.card('a').querySelector('.cardName').textContent,said.note);}
  // Nothing fades under a name that fills its card.
@@ -611,4 +632,61 @@ test('a press on bare ground is told, if it neither pulled nor put something els
  const field=new Node('input');field.className='nameField';field.matches=q=>q.includes('.nameField');g.els.canvasGround.append(field);field.focus();assert.equal(told(bare,P),0);field.blur?.();g.document.body.focus();assert.equal(told(bare,P),1);
  // Escape or a window that went away in the middle is no press.
  g.bared.length=0;bare.fire('pointerdown',{...g.hand,target:bare,clientX:800,clientY:600});g.all('pointercancel',{...g.hand,target:bare,clientX:800,clientY:600});assert.equal(g.bared.length,0);
+});
+
+// ---- playing on a card
+const video=(name,x=0,more={})=>f(name,x,{name:name+'.mp4',type:'video',plays:true,...more}),talk=(name,x=0,more={})=>f(name,x,{name:name+'.mp3',type:'sound',plays:true,about:{says:'Welcome to the talk.'},...more});
+function player(g){
+ const all=[];g.context.FileView.card=(box,file,on)=>{const line=new Node('div'),one={box,file,on,open:true,still:false,looked:0,look(){one.looked++},resting:()=>one.still,close(why=null){if(!one.open)return;one.open=false;line.remove();on.closed(why)}};line.classList.add('fvTime');box.append(line);all.push(one);return one};
+ return {all,press:h=>g.card(h).querySelector('.cardStart').click()};
+}
+test('a video has the sign that plays it over its picture, a recording in a line at its foot, and nothing else has one',()=>{
+ const g=ground(),p=player(g);g.draw([video('sea'),talk('talk',330),f('photo',660),text('note',990),video('part',1320,{excerpt:true,passage:{words:'Mine.'}}),video('gone',1650,{state:'gone'})]);
+ const of=h=>[!!g.card(h).querySelector('.cardStart'),g.card(h).classList.contains('footed')];
+ assert.deepEqual(['sea','talk','photo','note','part','gone'].map(of),[[true,false],[true,true],[false,false],[false,false],[false,false],[false,false]]);
+ assert.equal(g.card('sea').querySelector('.cardStart').attrs['aria-label'],'Play: sea.mp4');assert.equal(p.all.length,0,'nothing plays by itself, and nothing is there for it');
+ assert.equal(g.card('sea').querySelector('.cardPlays').style.height,g.card('sea').querySelector('.cardFace').style.height,'the name below stays free');
+ // Its line has the row of that name, as high as the row is, and nothing of the film lies under it.
+ assert.equal(g.card('sea').querySelector('.cardPlays').style['--named'],g.card('sea').querySelector('.spaceGrip').offsetHeight+'px');
+ assert.match(read('view/play.css'),/\.spaceCard:not\(\.footed\) \.cardPlayer>\.fvTime\{top:100%;bottom:auto;height:calc\(var\(--named/u);
+ assert.match(style,/var\(--foot,0px\)/u);
+});
+test('pressed it plays there, with the found words and place, and the card neither opens nor moves',()=>{
+ const g=ground(),p=player(g),at={page:null,line:4};g.draw([talk('talk',0,{at,words:['boat'],view:{v:1,form:'text',line:1,top:0,zoom:0}})]);
+ const sign=g.card('talk').querySelector('.cardStart');g.push(sign,[60,220]);g.push(sign,[60,220],[160,320]);assert.deepEqual(g.said().filter(d=>['open','moved'].includes(d[0])),[]);
+ p.press('talk');const one=p.all[0];assert.deepEqual([one.file.handle,one.file.kind,one.file.words,one.file.at,one.file.state],['s:talk','sound',['boat'],at,null]);
+ one.on.opened();assert.ok(g.card('talk').querySelector('.cardPlays').classList.contains('on'));
+ const place={v:1,form:'pages',page:1,top:.5,zoom:0};one.on.kept(place);assert.deepEqual(g.said().at(-1).slice(0,1).concat(g.said().at(-1).at(-1)),['view',place]);
+ one.close();p.press('talk');assert.equal(p.all[1].file.at,null,'the second time it goes on where it was left');
+});
+test('what plays goes on while its card is built anew, and ends once the file is taken out, left out or gone',()=>{
+ const g=ground(),p=player(g);g.draw([talk('talk',0,{about:null})]);p.press('talk');const one=p.all[0];one.looked=0;g.els.canvasPlus.onclick();g.calm();assert.ok(one.looked>0,'it hears that it may be seen larger');
+ g.draw([talk('talk')]);assert.ok(one.open);assert.ok(g.card('talk').contains(one.box),'it stands in the new card');assert.match(g.card('talk').textContent,/Welcome/u);
+ g.draw([talk('talk',0,{state:'left-out',name:null})]);assert.equal(one.open,false);
+ const n=ground(),q=player(n);n.draw([talk('talk')]);q.press('talk');n.draw([]);assert.equal(q.all[0].open,false);
+});
+test('a video nobody has looked at yet has room for its pictures while it plays, and is as small as before afterwards',()=>{
+ const g=ground(),p=player(g);g.draw([video('sea',0,{type:'unread-kind',about:null}),video('hill',660,{face:{page:1,ratio:.5,cut:[0,0,1,1],marks:[]}})]);
+ g.context.FileView.shows=k=>k==='video';const was=high(g,'sea');p.press('sea');p.all[0].on.shaped(1.5);assert.ok(g.card('sea').classList.contains('photo'));assert.ok(high(g,'sea')>450,String(high(g,'sea')));assert.ok(p.all[0].open);
+ p.all[0].close();assert.equal(high(g,'sea'),was);assert.ok(g.card('sea').classList.contains('footed'));
+ const hill=high(g,'hill');p.press('hill');p.all[1].on.shaped(.9);assert.equal(high(g,'hill'),hill,'one with a picture keeps its size');
+ // Over the cards below its line and in front of them, which are seen again at the next press once it rests.
+ const line={type:'unread-kind',about:null,face:null},low={x:0,y:0,w:300,h:60};
+ g.draw([]);g.draw([video('sea',0,{...line,spot:low}),text('below',0,{spot:{x:0,y:90,w:300,h:80}}),video('small',400,{...line,spot:{x:400,y:0,w:300,h:60,own:true}})]);
+ const flat=high(g,'sea');assert.ok(flat<=90);p.press('sea');const one=p.all.at(-1);one.on.shaped(1.5);assert.ok(high(g,'sea')>450,'whole, though a card lies below: '+high(g,'sea'));
+ assert.ok(+g.card('sea').style.zIndex>+(g.card('below').style.zIndex||0));
+ const press=(...a)=>g.push(...a);press(g.els.canvasSurface,[900,600]);assert.ok(one.open,'it plays on');
+ one.still=true;press(g.card('sea'),[20,30]);assert.ok(one.open,'a press on itself is no press beside it');
+ press(g.els.canvasSurface,[900,600]);assert.equal(one.open,false);assert.equal(high(g,'sea'),flat);
+ // With nothing under it, it stays. A line made lower by hand is still no measure for a film.
+ const small=high(g,'small');p.press('small');const two=p.all.at(-1);two.on.shaped(1.5);assert.ok(high(g,'small')>450);two.still=true;press(g.els.canvasSurface,[900,600]);assert.ok(two.open);two.close();assert.equal(high(g,'small'),small);
+});
+test('a card says why its file does not play, and has the way to its own program',()=>{
+ const g=ground(),p=player(g);g.draw([video('sea')]);p.press('sea');p.all[0].close({message:'This can’t be played here'});
+ const no=g.card('sea').querySelector('.cardNo');assert.match(no?.textContent||'',/This can’t be played here/u);assert.ok(g.said().some(d=>d[0]==='check'&&d[1]==='s:sea'));
+ no.querySelectorAll('button').find(b=>b.textContent==='Open original').click();assert.deepEqual(g.said().at(-1),['original','s:sea']);
+ p.press('sea');assert.equal(g.card('sea').querySelector('.cardNo'),null);
+ // The reason is too long for a small card: it stands in the tip, and is read aloud.
+ p.all[1].close({message:'This can’t be played here. this computer has no program that decodes this video'});const said=g.card('sea').querySelector('.cardNo').querySelector('p');
+ assert.equal(said.dataset.tip,'this computer has no program that decodes this video');assert.equal(said.textContent,'This can’t be played here. '+said.dataset.tip);assert.equal(said.kids.find(n=>n.className==='sr')?.textContent,'. '+said.dataset.tip);
 });

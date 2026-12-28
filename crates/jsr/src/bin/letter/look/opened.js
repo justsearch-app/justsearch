@@ -56,17 +56,22 @@ const Opened=(()=>{
    now==='away'?{name:t('Try again'),run(){became(o.row,null);fill(o)}}:now==='waiting'&&checks&&{name:t('Check now'),run(b){b.remove();send({kind:'refresh'})}}];
  }
  function said(host,o,text){
-  o.said=true;host.replaceChildren(unshown(make('div','openedSaid'),...(Item.STATES[o.row.now]?become(o):[...toldOf(text),o.row.file.plays?{name:t('Play'),run:()=>Layout.large(o.row)}:firstAct(o.row)])));
+  o.said=true;host.replaceChildren(unshown(make('div','openedSaid'),...(Item.STATES[o.row.now]?become(o):[...toldOf(text),Item.wordless(o.row,false)?.sign==='clock'&&Waiting.readNext(o.row),o.row.file.plays?{name:t('Play'),run:()=>Layout.large(o.row)}:firstAct(o.row)])));
+ }
+ // A mailbox found by its name under a filter by days unfolds a mail of those days, not its first one.
+ function daysOf(row){
+  const {start,end}=deskClues.applied();
+  return mailbox(row)&&!evidence(row).src?.mail&&(start||end)?[start||null,end||null]:null;
  }
  function askWords(o){
-  const src=o.ev.src,mail=src?.mail?.number??null,line=src?.line||o.ev.best?.line||1;
+  const src=o.ev.src,mail=src?.mail?.number??null,days=mail==null?daysOf(o.row):null,line=src?.line||o.ev.best?.line||1;
   o.line=line;o.read=++request;
   // A mail never shows its neighbours in the mailbox: it begins at its own line.
-  send({kind:'read',job:{id:o.read,ticket:o.row.ticket,line:mail==null?Math.max(1,line-BEFORE):line,jump:mail==null&&src?.jump||null,mail}});
+  send({kind:'read',job:{id:o.read,ticket:o.row.ticket,line:mail==null?Math.max(1,line-BEFORE):line,jump:mail==null&&src?.jump||null,mail,...(days?{days}:{})}});
  }
  function receive(data){
   const o=[waiting,list.opened].find(x=>x&&x.read===data.id&&x.row.ticket===data.ticket);if(!o)return;
-  o.read=0;o.limits=data.body?.limits;if(data.body?.since)became(o.row,data.body.since);const host=room(o);
+  o.read=0;o.limits=data.body?.limits;if(daysOf(o.row))o.row.within=data.body?.mail;if(data.body?.since)became(o.row,data.body.since);const host=room(o);
   if(data.error)said(host,o,data.error);
   else if(!words(host,o,data.body))said(host,o,nameOnly(o.row));
   ready(o,host);
@@ -85,7 +90,7 @@ const Opened=(()=>{
   // What was still on its way, or never had its turn, is overtaken.
   for(const n of [o.next,o.due])n?.remove();
   o.next=o.due=null;o.wide=o.panel.clientWidth||600;o.said=false;o.limits=null;o.aim=null;o.wants=null;o.read=0;o.part?.close();o.part=null;
-  if(!look.previews||!(drawable(row)||FileView.shows(row.kind))){other(o);return}
+  if(!look.previews||daysOf(row)||!(drawable(row)||FileView.shows(row.kind))){other(o);return}
   // Found by its name only, or a photo: the picture itself, from its top.
   if(drawable(row)&&(row.found_by==='name'||!compact(ev.best?.text))){askPicture(o);return}
   Covers.yields();const host=o.due=room(o);
@@ -122,9 +127,11 @@ const Opened=(()=>{
  const headOf=node=>{const was=node.style.height;node.style.height='auto';const h=node.offsetHeight||66;node.style.height=was;return h};
  const contentHigh=o=>(o.host?.offsetHeight||HIGH)+END;
  const gapFor=o=>Math.max(0,o.head+contentHigh(o)-list.rowHeight);
+ // The sign of what isn't read yet is reached with the keyboard while its row is open.
+ const reach=(node,on)=>{const s=node?.querySelector('.state[data-waits]');if(s)s.tabIndex=on?0:-1};
  function dress(node,i){
   const o=list.opened;if(o?.index!==i||o.row!==list.rows[i])return;
-  node.classList.add('open');node.style.height=list.rowHeight+o.gap+'px';node.style.setProperty('--head',o.head+'px');
+  node.classList.add('open');reach(node,true);node.style.height=list.rowHeight+o.gap+'px';node.style.setProperty('--head',o.head+'px');
  }
  const under=o=>{o.panel.style.top=rowTop(o.index)+FLOOR_TOP+o.head+'px'};
  // What is shown of the file, below a line on what was not read.
@@ -209,10 +216,10 @@ const Opened=(()=>{
   for(const x of all)x.before=standing(x.o===opening?{}:x.o,x.node);
   if(closing){
    list.shutting=closing;closing.full=closing.gap;list.opened=null;
-   const n=list.mounted.get(closing.index);n?.classList.remove('open');
+   const n=list.mounted.get(closing.index);n?.classList.remove('open');reach(n,false);
   }
   if(opening){
-   list.opened=opening;const n=all.at(-1).node;n.classList.add('open');opening.head=headOf(n);n.style.setProperty('--head',opening.head+'px');opening.gap=opening.full=gapFor(opening);
+   list.opened=opening;const n=all.at(-1).node;n.classList.add('open');reach(n,true);opening.head=headOf(n);n.style.setProperty('--head',opening.head+'px');opening.gap=opening.full=gapFor(opening);
    opening.panel.style.height='';opening.host.style.visibility='';aim(opening);corner(opening);
   }
   place();
@@ -314,10 +321,11 @@ const Opened=(()=>{
  }
  function drop(){
   Move.finish();const o=list.opened;list.opened=null;
-  if(o){const n=list.mounted.get(o.index);n?.classList.remove('open');if(n)n.style.height='';discard(o)}
+  if(o){const n=list.mounted.get(o.index);n?.classList.remove('open');reach(n,false);if(n)n.style.height='';discard(o)}
  if(waiting){discard(waiting);waiting=null}}
+ const sayAgain=()=>{const o=list.opened;if(o?.said)fill(o)};
  const job=()=>waiting?.wants||list.opened?.wants||null;
- return {open,close,toggle,holds,large,leave,comeBack,follow,fit,drop,dress,refit,picture,job,waiting:()=>waiting};
+ return {open,close,toggle,holds,large,leave,comeBack,follow,fit,sayAgain,drop,dress,refit,picture,job,waiting:()=>waiting};
 })();
 // Only authoritatively mapped cell values arrive here. The table gives positions, not
 // original formatting; missing intersections aren't claims about empty cells.

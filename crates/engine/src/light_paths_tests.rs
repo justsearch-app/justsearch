@@ -49,6 +49,7 @@ fn ledger<'a>(engine: &'a mut Engine, out: &'a mut dyn Write) -> Result<MeaningL
         turn: Turn::Listed,
         long: VecDeque::new(),
         summary_bytes: 0,
+        replaced: None,
     })
 }
 

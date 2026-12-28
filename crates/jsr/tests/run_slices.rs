@@ -2053,6 +2053,106 @@ printf 'level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidt
         assert_eq!(waiting, ["3", "0"]);
     }
 
+    /// The system's reader, slowed by `first` before it answers; every page it was given is noted.
+    fn own_run(home: &Home, first: &str) -> impl Fn() {
+        let bin = home.folder("bin");
+        let system = home.folder("system");
+        fs::write(system.join("eng.traineddata"), "one").unwrap();
+        let script = r#"#!/bin/sh
+root='__ROOT__'
+case "$1" in
+--list-langs) echo "List of available languages in \"$root/system\" (1):"; echo eng; exit 0;;
+-) echo "<meta name='ocr-system' content='tesseract 5.2.0' />"; exit 0;;
+esac
+page=$(/usr/bin/cksum)
+case "$*" in *tessedit_create_tsv*) ;; *) echo admission; exit 0;; esac
+case "$*" in *'--psm 3'*) echo "$page" >> "$root/read"; __FIRST__;; esac
+printf 'level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext\n5\t1\t1\t1\t1\t1\t10\t10\t90\t20\t95\tzebrafish\n'
+"#;
+        executable(
+            &bin.join("tesseract"),
+            &script
+                .replace("__FIRST__", first)
+                .replace("__ROOT__", name(&home.root)),
+        );
+        move || {
+            let args = ["run", "--bound", "ms=3000"];
+            let mut run = home.command(&args);
+            personal_support::success(run.env("PATH", &bin).output().unwrap(), &args);
+        }
+    }
+
+    /// #1325: on a slow computer every page ran out of time three times and was lost for good.
+    #[test]
+    fn a_slow_computer_loses_no_scan() {
+        let home = Home::new();
+        let folder = home.folder("notes");
+        scans(&folder, 5);
+        choose(&home, &folder);
+        let run = own_run(&home, "/bin/sleep 5");
+        run();
+        // Two pages told how slow it is, the others were read in the same run.
+        assert_eq!(field(&end(&home), "waiting_pages"), "2");
+        assert_eq!(zebrafish(&home), 3);
+        run();
+        assert_eq!(field(&end(&home), "waiting_pages"), "0");
+        assert_eq!(zebrafish(&home), 5);
+        home.ok(&["check", "mine"]);
+    }
+
+    /// The slowest scan would otherwise begin every run and take its time.
+    #[test]
+    fn a_scan_out_of_time_comes_after_the_new_ones() {
+        let home = Home::new();
+        let folder = home.folder("notes");
+        scans(&folder, 1);
+        let slow = folder.join("scan-00.tiff");
+        pin_mtime(&slow, 1_900_000_000);
+        choose(&home, &folder);
+        let first = "if [ $(/bin/grep -c . \"$root/read\") = 1 ]; then /bin/sleep 60; fi";
+        let run = own_run(&home, first);
+        run();
+        assert_eq!(field(&end(&home), "waiting_pages"), "1");
+        // The usual order takes the newest file first.
+        let kept = fs::read(&slow).unwrap();
+        scans(&folder, 3);
+        fs::write(&slow, kept).unwrap();
+        pin_mtime(&slow, 1_900_000_000);
+        for n in 1..3 {
+            pin_mtime(&folder.join(format!("scan-0{n}.tiff")), 1_700_000_000);
+        }
+        run();
+        let read = fs::read_to_string(home.root.join("read")).unwrap();
+        let read: Vec<&str> = read.lines().collect();
+        assert_eq!(read.len(), 4, "{read:?}");
+        assert_eq!(read[0], read[3], "{read:?}");
+        assert_eq!(zebrafish(&home), 3);
+    }
+
+    /// One page out of time hid the whole file until its last try was through.
+    #[test]
+    fn a_long_scan_is_found_while_one_page_waits() {
+        let home = Home::new();
+        let folder = home.folder("notes");
+        scanned_pdf(&folder.join("contract.pdf"), 3, 1, 1);
+        choose(&home, &folder);
+        let second = "if [ $(/bin/grep -c . \"$root/read\") = 2 ]; then /bin/sleep 60; fi";
+        let run = own_run(&home, second);
+        run();
+        assert_eq!(field(&end(&home), "waiting_pages"), "1");
+        assert_eq!(zebrafish(&home), 1);
+        home.ok(&["check", "mine"]);
+        let said = || home.ok(&["text", "mine", "contract.pdf"]);
+        assert_eq!(said().matches("zebrafish").count(), 2);
+        run();
+        assert_eq!(field(&end(&home), "waiting_pages"), "0");
+        assert_eq!(said().matches("zebrafish").count(), 3);
+        // No page was read again that had been read.
+        let read = fs::read_to_string(home.root.join("read")).unwrap();
+        assert_eq!(read.lines().count(), 4);
+        home.ok(&["check", "mine"]);
+    }
+
     /// The calls of the model and of the page reader in a first run, in order.
     fn first_calls(flags: &[&str]) -> Vec<String> {
         let home = Home::new();
@@ -2181,10 +2281,13 @@ printf 'level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidt
     /// Read seventeen scans and kill the run while it reads the last one. The readings of
     /// sixteen pages are committed together.
     fn killed_at_page_17(models: &Models, plant: Option<&str>) {
+        killed_at_page(17, models, plant);
+    }
+    fn killed_at_page(page: usize, models: &Models, plant: Option<&str>) {
         let usual = fs::read_to_string(&models.ocr).unwrap();
-        let at = models.path.join("page-17");
+        let at = models.path.join("page-reached");
         let hang = format!(
-            "/bin/cat >/dev/null\nif [ $(/bin/grep -c stdin '{}') = 17 ]; then echo > '{}'; exec /bin/sleep 30; fi\n",
+            "/bin/cat >/dev/null\nif [ $(/bin/grep -c stdin '{}') = {page} ]; then echo > '{}'; exec /bin/sleep 30; fi\n",
             models.path.join("ocr.log").display(),
             at.display()
         );
@@ -2206,8 +2309,234 @@ printf 'level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidt
         executable(&models.ocr, &usual);
     }
     fn zebrafish(home: &Home) -> usize {
-        let found = home.ok(&["search", "mine", "zebrafish", "--words", "-n", "40"]);
+        zebrafish_among(home, 40)
+    }
+    fn zebrafish_among(home: &Home, most: usize) -> usize {
+        let most = most.to_string();
+        let found = home.ok(&["search", "mine", "zebrafish", "--words", "-n", &most]);
         found.lines().count()
+    }
+
+    /// A PDF of scanned pages: on each only a small grey picture, a different one everywhere.
+    fn scanned_pdf(path: &Path, pages: usize, seed: usize, days_old: u64) {
+        // A page of more than one is larger, so that the reader's input tells them apart.
+        let side = if pages == 1 { 40 } else { 60 };
+        let mut objects = vec![
+            b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+            format!(
+                "<< /Type /Pages /Count {pages} /Kids [{}] >>",
+                (0..pages)
+                    .map(|p| format!("{} 0 R ", 3 + 3 * p))
+                    .collect::<String>()
+            )
+            .into_bytes(),
+        ];
+        for page in 0..pages {
+            let at = 3 + 3 * page;
+            objects.push(
+                format!(
+                    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {side} {side}] /Contents {} 0 R /Resources << /XObject << /I {} 0 R >> >> >>",
+                    at + 1,
+                    at + 2
+                )
+                .into_bytes(),
+            );
+            objects
+                .push(b"<< /Length 24 >>\nstream\nq 40 0 0 40 0 0 cm /I Do Q\nendstream".to_vec());
+            let mut picture = b"<< /Type /XObject /Subtype /Image /Width 40 /Height 40 /ColorSpace /DeviceGray /BitsPerComponent 8 /Length 1600 >>\nstream\n".to_vec();
+            let mark = 41 * seed + page;
+            picture.extend((0..1_600).map(|p| {
+                if p % 37 == mark % 37 && p / 37 % 23 <= mark / 37 {
+                    0
+                } else {
+                    255u8
+                }
+            }));
+            picture.extend(b"\nendstream");
+            objects.push(picture);
+        }
+        let mut file = b"%PDF-1.4\n".to_vec();
+        let mut places = Vec::new();
+        for (i, object) in objects.iter().enumerate() {
+            places.push(file.len());
+            file.extend(format!("{} 0 obj\n", i + 1).bytes());
+            file.extend(object);
+            file.extend(b"\nendobj\n");
+        }
+        let table = file.len();
+        file.extend(format!("xref\n0 {}\n0000000000 65535 f \n", places.len() + 1).bytes());
+        for place in &places {
+            file.extend(format!("{place:010} 00000 n \n").bytes());
+        }
+        file.extend(
+            format!(
+                "trailer << /Size {} /Root 1 0 R >>\nstartxref\n{table}\n%%EOF\n",
+                places.len() + 1
+            )
+            .bytes(),
+        );
+        fs::write(path, file).unwrap();
+        let time = SystemTime::now() - Duration::from_secs(days_old * 86_400);
+        fs::File::options()
+            .write(true)
+            .open(path)
+            .unwrap()
+            .set_modified(time)
+            .unwrap();
+    }
+
+    /// A first run of these files whose text is served after `files` of them, killed when the
+    /// recogniser is given its input number `input`. The sizes of the inputs before it.
+    fn killed_at_input(models: &Models, files: usize, input: usize) -> Vec<usize> {
+        let usual = fs::read_to_string(&models.ocr).unwrap();
+        let (sizes, at) = (models.path.join("sizes"), models.path.join("input-reached"));
+        let hang = format!(
+            "/usr/bin/wc -c >> '{}'\nif [ $(/usr/bin/wc -l < '{0}') = {input} ]; then echo > '{}'; exec /bin/sleep 30; fi\n",
+            sizes.display(),
+            at.display()
+        );
+        let counted = usual.replace("/bin/cat >/dev/null\n", &hang);
+        assert_ne!(usual, counted);
+        executable(&models.ocr, &counted);
+        let mut run = models.command(&["--bound", "publish-ms=600000"]);
+        run.env("JSR_TEST_PUBLISH_AFTER", files.to_string());
+        let mut run = run.spawn().unwrap();
+        let end = Instant::now() + Duration::from_secs(60);
+        while !at.exists() {
+            assert!(Instant::now() < end);
+            thread::sleep(Duration::from_millis(20));
+        }
+        run.kill().unwrap();
+        run.wait().unwrap();
+        executable(&models.ocr, &usual);
+        let sizes = fs::read_to_string(sizes).unwrap();
+        sizes.lines().map(|n| n.trim().parse().unwrap()).collect()
+    }
+    fn notes_found(home: &Home) -> usize {
+        let found = home.ok(&["search", "mine", "sunflower", "--words", "-n", "400"]);
+        found.lines().count()
+    }
+
+    #[test]
+    fn a_first_run_finds_words_and_reads_scans_while_files_still_wait() {
+        let home = Home::new();
+        let folder = home.folder("notes");
+        corpus(&folder, 300);
+        // Older than every note, so only its place among them brings it forward.
+        scanned_pdf(&folder.join("letter.pdf"), 1, 1, 400);
+        choose(&home, &folder);
+        let models = Models::new(&home);
+        killed_at_input(&models, 20, 1);
+        home.ok(&["check", "mine"]);
+        assert_eq!(notes_found(&home), 19);
+        // What the kill left is read by the next run, everything once.
+        models.run(&[]);
+        home.ok(&["check", "mine"]);
+        assert_eq!(field(&self::end(&home), "waiting_pages"), "0");
+        assert_eq!((notes_found(&home), zebrafish(&home)), (300, 1));
+    }
+
+    #[test]
+    fn a_new_scan_after_a_stop_is_read_in_the_next_run() {
+        let home = Home::new();
+        let folder = home.folder("notes");
+        corpus(&folder, 3);
+        scans(&folder, 21);
+        choose(&home, &folder);
+        let models = Models::new(&home);
+        let broken = models.path.join("ocr-broken");
+        fs::write(&broken, b"").unwrap();
+        models.run(&[]);
+        let stopped = || home.json(&["state", "--json"])["stopped"].to_string();
+        assert!(stopped().contains("recognition"), "{}", stopped());
+        // No scan waits when the next run begins.
+        for i in 0..21 {
+            fs::remove_file(folder.join(format!("scan-{i:02}.tiff"))).unwrap();
+        }
+        fs::remove_file(broken).unwrap();
+        home.ok(&["run", "--light"]);
+        scanned_pdf(&folder.join("letter.pdf"), 1, 1, 400);
+        models.run(&[]);
+        assert_eq!(zebrafish(&home), 1);
+        assert!(!stopped().contains("recognition"), "{}", stopped());
+    }
+
+    #[test]
+    fn a_letter_is_read_before_a_newer_long_scan_in_a_turn_during_the_reading() {
+        let home = Home::new();
+        let folder = home.folder("notes");
+        corpus(&folder, 100);
+        scanned_pdf(&folder.join("book.pdf"), 6, 1, 1);
+        scanned_pdf(&folder.join("letter.pdf"), 1, 9, 400);
+        choose(&home, &folder);
+        let models = Models::new(&home);
+        let sizes = killed_at_input(&models, 20, 5);
+        assert!(sizes[0] < sizes[4], "{sizes:?}");
+        models.run(&[]);
+        assert_eq!(zebrafish(&home), 2);
+        home.ok(&["check", "mine"]);
+    }
+
+    #[test]
+    fn a_large_file_does_not_keep_the_notes_waiting() {
+        let home = Home::new();
+        let folder = home.folder("notes");
+        corpus(&folder, 30);
+        scanned_pdf(&folder.join("letter.pdf"), 1, 1, 400);
+        fs::write(folder.join("log.txt"), "marigold\n".repeat(200_000)).unwrap();
+        choose(&home, &folder);
+        let models = Models::new(&home);
+        killed_at_input(&models, 31, 1);
+        assert_eq!(notes_found(&home), 30);
+        let found = home.ok(&["search", "mine", "marigold", "--words", "-n", "4"]);
+        assert_eq!(found.lines().count(), 0, "{found}");
+        models.run(&[]);
+        let found = home.ok(&["search", "mine", "marigold", "--words", "-n", "4"]);
+        assert_ne!(found.lines().count(), 0);
+    }
+
+    #[test]
+    fn a_reader_that_breaks_in_a_turn_during_the_reading_costs_no_scan() {
+        let home = Home::new();
+        let folder = home.folder("notes");
+        corpus(&folder, 100);
+        for i in 0..30 {
+            scanned_pdf(&folder.join(format!("{i:02}.pdf")), 1, i, 10 + i as u64);
+        }
+        choose(&home, &folder);
+        let models = Models::new(&home);
+        let broken = models.path.join("ocr-broken");
+        fs::write(&broken, b"").unwrap();
+        // Of forty files eight are PDFs. The turn ends on their failures, the stage after the
+        // reading on twenty others.
+        let mut run = models.command(&["--bound", "publish-ms=600000"]);
+        run.env("JSR_TEST_PUBLISH_AFTER", "40");
+        report(run, &[]);
+        let log = fs::read_to_string(models.path.join("ocr.log")).unwrap();
+        assert_eq!(log.lines().filter(|l| *l == "stdin").count(), 28);
+        assert_eq!(notes_found(&home), 100);
+        // A page is given up after two charged failures. These eight have had none yet: they
+        // stand another run, in which the reader recovers and breaks again after one page.
+        for i in 8..30 {
+            fs::remove_file(folder.join(format!("{i:02}.pdf"))).unwrap();
+        }
+        fs::remove_file(broken).unwrap();
+        let usual = fs::read_to_string(&models.ocr).unwrap();
+        let breaks = usual.replace(
+            "/bin/cat >/dev/null\n",
+            &format!(
+                "/bin/cat >/dev/null\nif [ $(/bin/grep -c stdin '{}') -gt 30 ]; then exit 7; fi\n",
+                models.path.join("ocr.log").display()
+            ),
+        );
+        assert_ne!(usual, breaks);
+        executable(&models.ocr, &breaks);
+        models.run(&[]);
+        assert_eq!(zebrafish(&home), 1);
+        executable(&models.ocr, &usual);
+        models.run(&[]);
+        assert_eq!(zebrafish(&home), 8);
+        home.ok(&["check", "mine"]);
     }
 
     #[test]
@@ -2222,6 +2551,153 @@ printf 'level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidt
         models.run(&[]);
         assert_eq!(field(&self::end(&home), "waiting_pages"), "0");
         assert_eq!(zebrafish(&home), 17);
+        home.ok(&["check", "mine"]);
+    }
+
+    /// An uncompressed grey TIFF with lines of little hooks.
+    fn letter(path: &Path, width: u32) {
+        let height = 400;
+        let mut image = b"II*\0\x08\0\0\0".to_vec();
+        let tags = [
+            (256u16, 4u16, width),
+            (257, 4, height),
+            (258, 3, 8),
+            (259, 3, 1),
+            (262, 3, 1),
+            (273, 4, 134),
+            (277, 3, 1),
+            (278, 4, height),
+            (279, 4, width * height),
+            (284, 3, 1),
+        ];
+        image.extend((tags.len() as u16).to_le_bytes());
+        for (tag, kind, value) in tags {
+            image.extend(tag.to_le_bytes());
+            image.extend(kind.to_le_bytes());
+            image.extend(1u32.to_le_bytes());
+            image.extend(value.to_le_bytes());
+        }
+        image.extend(0u32.to_le_bytes());
+        image.extend((0..width * height).map(|p| {
+            let (x, y) = (p % width % 13, p / width % 40);
+            let hook = (x < 2 && y < 10) || (x < 8 && (8..10).contains(&y));
+            if hook { 40 } else { 220 }
+        }));
+        fs::write(path, image).unwrap();
+    }
+    /// How many pictures were given to the reader before the one this wide.
+    fn read_before(models: &Models, width: u32) -> usize {
+        let log = fs::read_to_string(models.path.join("widths.log")).unwrap();
+        let place = log.lines().position(|line| line == width.to_string());
+        place.unwrap_or_else(|| panic!("{width} was never read: {log}"))
+    }
+    /// The reader notes the width of every picture (a PGM, or a PNG) it is given.
+    fn note_widths(models: &Models) {
+        let usual = fs::read_to_string(&models.ocr).unwrap();
+        let note = format!(
+            "/usr/bin/python3 -c 'import sys; d = sys.stdin.buffer.read(); print(int.from_bytes(d[16:20], \"big\") if d[1:4] == b\"PNG\" else d.split(None, 2)[1].decode())' >> '{}'\n",
+            models.path.join("widths.log").display()
+        );
+        let noting = usual.replace("/bin/cat >/dev/null\n", &note);
+        assert_ne!(usual, noting);
+        executable(&models.ocr, &noting);
+    }
+    /// A phone's folder: 100 small photos without writing, and older than all of them a letter.
+    fn phone(home: &Home) -> PathBuf {
+        let pictures = home.folder("pictures");
+        let folder = pictures.join("DCIM");
+        fs::create_dir(&folder).unwrap();
+        scans(&folder, 100);
+        letter(&folder.join("letter.tiff"), 601);
+        for i in 0..100 {
+            pin_mtime(&folder.join(format!("scan-{i:02}.tiff")), 5_000 - i);
+        }
+        pin_mtime(&folder.join("letter.tiff"), 1_000);
+        choose(home, &pictures);
+        // Helpers that read ahead keep to the order of time.
+        home.ok(&["settings", "pace", "gentle"]);
+        folder
+    }
+
+    #[test]
+    fn an_old_photographed_letter_is_read_before_the_photos_without_writing() {
+        let home = Home::new();
+        let folder = phone(&home);
+        // Neither one that cannot be drawn nor one that goes away stops the others.
+        fs::write(folder.join("broken.tiff"), b"II*\0\x08\0\0\0broken").unwrap();
+        pin_mtime(&folder.join("broken.tiff"), 1_001);
+        let models = Models::new(&home);
+        note_widths(&models);
+        models.run(&[]);
+        let before = read_before(&models, 601);
+        assert_eq!(before, 12, "right after the newest");
+        assert_eq!(models.calls("widths.log", "40"), 100, "each photo once");
+        assert_eq!(field(&self::end(&home), "waiting_pages"), "0");
+        assert_eq!(zebrafish_among(&home, 200), 101);
+        home.ok(&["check", "mine"]);
+    }
+
+    #[test]
+    fn photos_of_the_chosen_folder_come_before_letters_of_another() {
+        let home = Home::new();
+        let pictures = phone(&home);
+        let other = home.folder("other");
+        fs::create_dir(other.join("DCIM")).unwrap();
+        for i in 0..40 {
+            letter(&other.join(format!("DCIM/{i:02}.tiff")), 700 + i);
+        }
+        home.ok(&["folders", "add", name(&other)]);
+        home.ok(&["folders", "first", name(pictures.parent().unwrap())]);
+        home.ok(&["run", "--light"]);
+        let models = Models::new(&home);
+        note_widths(&models);
+        models.run(&[]);
+        let log = fs::read_to_string(models.path.join("widths.log")).unwrap();
+        let first = log.lines().position(|line| line.starts_with('7'));
+        assert_eq!(first, Some(101), "{log}");
+        assert_eq!(log.lines().count(), 141);
+    }
+
+    #[test]
+    fn the_newest_photos_are_kept_when_a_run_is_killed_during_the_looks() {
+        let home = Home::new();
+        phone(&home);
+        let models = Models::new(&home);
+        let mut run = models.command(&[]);
+        let mut run = run.env("JSR_TEST_LOOKS_HANG", "1").spawn().unwrap();
+        let end = Instant::now() + Duration::from_secs(30);
+        while models.calls("ocr.log", "stdin") < 12 {
+            assert!(Instant::now() < end);
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        while zebrafish_among(&home, 200) < 12 && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        run.kill().unwrap();
+        run.wait().unwrap();
+        assert_eq!(zebrafish_among(&home, 200), 12);
+        models.run(&[]);
+        assert_eq!(models.calls("ocr.log", "stdin"), 101, "nothing twice");
+        assert_eq!(zebrafish_among(&home, 200), 101);
+    }
+
+    #[test]
+    fn photos_already_looked_at_are_read_after_a_kill_and_a_changed_one_anew() {
+        let home = Home::new();
+        let folder = phone(&home);
+        let models = Models::new(&home);
+        // The newest 12, the letter and some others are read, the others looked at.
+        killed_at_page(40, &models, None);
+        letter(&folder.join("scan-90.tiff"), 603);
+        // Its date stays old, or the newest would hold it.
+        pin_mtime(&folder.join("scan-90.tiff"), 4_000);
+        fs::remove_file(folder.join("scan-91.tiff")).unwrap();
+        note_widths(&models);
+        models.run(&[]);
+        let before = read_before(&models, 603);
+        assert!(before < 40, "{before}");
+        assert_eq!(field(&self::end(&home), "waiting_pages"), "0");
+        assert_eq!(zebrafish_among(&home, 200), 100);
         home.ok(&["check", "mine"]);
     }
 

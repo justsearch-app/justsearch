@@ -30,9 +30,9 @@
 .words .lead mark{padding-block:0}
 .lead.mono{font:var(--text-note)/1.5 var(--mono)}
 /* Results of one name: the folder tells them apart. */
-.apart.day{flex:none;max-width:none;white-space:nowrap}
 .apart{font-size:var(--text-note);color:var(--accent);flex:0 99999 auto;min-width:5em;max-width:45%}
-.apart.own{flex:none;max-width:none;white-space:nowrap;color:var(--sub)}
+/* Every day looks alike, whichever it is. */
+.apart.own,.apart.day{flex:none;max-width:none;white-space:nowrap;color:var(--sub)}
 .row mark,.openedWords mark{border-radius:calc(var(--corner)/3);padding:1px 2px;margin:0 -2px}
 .state{flex:none;display:flex;gap:5px;align-items:center;align-self:center;font-size:var(--text-note);color:var(--muted)}.state svg{width:16px;height:16px}
 /* The pin of a kept one stands exactly where its button is. */
@@ -91,6 +91,7 @@
 /* A pressed pin looks as it does at rest. */
 .rowTools .sign[aria-pressed=true]:not(:hover){background:none}.rowTools .sign[aria-pressed=true] svg{fill:currentColor}
 .moreRows{display:inline-block;color:var(--ink);font-size:var(--text-note);font-weight:500;padding:8px 14px;margin:8px 0 0 4px;background:var(--mat)}.moreRows .many{color:var(--sub);font-weight:400;font-variant-numeric:tabular-nums;margin-left:3px}.moreRows:not([hidden])+.moreRows{margin-left:4px}
+#results>.partlyRead{margin:10px 8px 0;color:var(--sub);font-size:var(--text-note);line-height:1.45;overflow-wrap:anywhere}
 /* Earlier results while the next letter is searched: what was painted, no second set of results */
 #results.previous{opacity:.57;pointer-events:none}
 #results.previous .row[aria-selected=true]{background:var(--hover)}
@@ -111,7 +112,7 @@
 .none{max-width:570px;color:var(--sub)}
 .none h1{font:500 var(--text-head)/1.26 var(--serif);letter-spacing:-.03em;color:var(--ink);margin:0}
 .none p{font-size:var(--text-read);line-height:1.55;overflow-wrap:anywhere}
-.none .bar{flex-wrap:wrap}.none h1+.bar{margin-top:18px}
+.none .bar{flex-wrap:wrap}.none h1+.bar,.none h1+p[hidden]+.bar{margin-top:18px}
 /* Saved cells, where a table can't be shown as it looks */
 .cellExcerpt{margin:8px 0 18px;max-width:100%;color:var(--ink)}.cellViewport{overflow:auto;max-width:100%;border:1px solid var(--rule);border-radius:var(--corner)}
 .cellTable{border-collapse:separate;border-spacing:0;min-width:100%;font-size:.92em;line-height:1.35}

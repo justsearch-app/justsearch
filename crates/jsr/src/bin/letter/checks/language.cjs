@@ -134,7 +134,7 @@ test('a sentence of the native side is translated as it is written there',()=>{
 test('every sentence the native side says about a search, a file, the Space or feedback has its words',()=>{
  // Said to a developer, or to nobody: the page never asks for such a thing.
  const none=['Replaced request.','Missing file name.','The recorded folder is not an absolute path.','The saved name is not a single path component.','Invalid document request.','Unknown file type.'];
- const files=['clues','desk','feedback','guide','identity','original','play','preview','reading','search','shelf','shelf/drawn','shelf/lay','shelf/past','shelf/ties','views/found','views/why','preview/paper'];
+ const files=['clues','desk','feedback','guide','identity','original','play','preview','reading','search','collect','shelf','shelf/collect','shelf/drawn','shelf/folder','shelf/lay','shelf/past','shelf/ties','views/found','views/why','preview/paper'];
  const said=files.flatMap(f=>Array.from(named(read(f+'.rs').split('#[cfg(test)]\nmod ')[0]).replace(/\\\n\s*/gu,'').replace(/\\u\{2019\}/gu,'’').matchAll(/"((?:“|[A-Z])[^"\\]* [^"\\]*[.?!](?: \{(?:e|why)\})?)"/gu),m=>m[1]));
  assert.ok(said.length>90,String(said.length));
  for(const code of OTHERS){const {told}=wordsOf(code),ends=Object.keys(told).filter(k=>k.endsWith(' {why}')).map(k=>k.slice(0,-5)),has=s=>s in told||ends.some(k=>s.startsWith(k)&&s.slice(k.length) in told);assert.deepEqual([...new Set(said)].filter(s=>!has(s)&&!none.includes(s)),[],code)}
@@ -168,7 +168,7 @@ const GROUPS=[['keys',['id_rsa','*.pem']],['browser data',['Cookies']]];
 test('in another language nothing of the settings is left in English, however they stand',()=>{
  const seen=new Set(),clean=(s,what)=>{assert.deepEqual(left(s.panel),[],what);seen.add(s.panel.textContent)};
  const states=[{},{busy:true,run:{work:'reading'},chain:'reading',closing:'stops',files:{listed:900,waiting:{reading:30,recognition:4}}},{busy:true,run:{work:'recognition'},closing:'finishes',files:{listed:900,waiting:{reading:0,recognition:4}}},
-  {busy:true,run:{work:'vectors'},closing:'goes on',meaningReady:true,files:{listed:900,waiting:{reading:0,recognition:0,vectors:7}}},{busy:true,run:{work:'looks'}},{busy:true,run:{work:'listening'}},{busy:true,run:{work:'walking'}},{busy:true,run:{work:'removing'}},
+  {busy:true,run:{work:'vectors'},closing:'goes on',meaningReady:true,files:{listed:900,waiting:{reading:0,recognition:0,vectors:7}}},{busy:true,run:{work:'looks'}},{busy:true,run:{work:'listening'}},{busy:true,run:{work:'photos'}},{chain:'soon',files:{listed:9,waiting:{reading:0,recognition:0,photos:3}}},{busy:true,run:{work:'walking'}},{busy:true,run:{work:'removing'}},
   {busy:true,rebuilding:true,run:{work:'reading'}},{chain:'mains',files:{listed:9,waiting:{reading:3,recognition:0}}},{chain:'soon',files:{listed:9,waiting:{reading:3,recognition:0}}},{work:'paused',files:{listed:9,waiting:{reading:3,recognition:0}}},
   {last:{reason:'failed'}},{last:{reason:'failed',why:'The folder check stopped early. Check your folders and try again.'}},{last:{reason:'died'}},{notice:'Another folder check is running. You can keep searching.'},{index:{found:'damaged'}},{index:{found:'missing'}},
   {canContinueRebuild:true},{last:{reason:'done',rebuild:'published'}},{pending:true},{files:{listed:900,waiting:{reading:0,recognition:0},without_text:90,failed:{'Too large':2,'Took too long':1}}},{displayError:'Settings changed elsewhere. Check the saved choices and try again.'},
@@ -198,6 +198,13 @@ test('in another language nothing of the settings is left in English, however th
   s.window.letter({kind:'unread',id:s.sent.filter(m=>m.kind==='unread').at(-1).id,groups:{'Too large':{files:[{name:'tax-1.pdf',parent:'/h/Tax',full:'/h/Tax/tax-1.pdf',ticket:'q'}],more:2}}});clean(s,'its files')}
  for(const id of ['open-never','open-delete']){const s=board({folders:TWO,leftOutByDefault:GROUPS,global:['id_rsa','*.bak']});s.panel.querySelectorAll('button').find(b=>b.id===id)?.click();clean(s,id)}
  {const s=board({folders:TWO});assert.ok(s.menu(0).every(w=>/^⟦/u.test(w)),'the menu of a folder');s.run('card=setCard("help")');s.panel.querySelectorAll('button').find(b=>b.textContent==='⟦All keys⟧').click();clean(s,'the keys')}
+ // Newer versions of JustSearch, known before the settings open.
+ {
+  const s=pretend.laid({},null);s.panel=s.els.panel;const hears=(now,more={})=>s.window.letter({kind:'updates',id:0,now:{own:'0.9.1',on:true,news:null,unanswered:false,...now},error:null,...more});
+  hears({news:{version:'0.9.2',changes:{en:'x',ja:'ω'},again:true,hidden:false}});s.run("showPanel('help')");clean(s,'a newer version');assert.match(s.panel.textContent,/ω/u,'what changed, in this language');
+  hears({unanswered:true});clean(s,'no answer');s.run("panel.querySelectorAll('button').find(b=>b.textContent===t('Look for a new version')).click()");clean(s,'looking');
+  const said=s.panel.textContent;hears({},{id:s.sent.findLast(m=>m.kind==='updates').id,found:null});clean(s,'the newest');assert.notEqual(s.panel.textContent,said);
+ }
  assert.ok(seen.size>60,'that many looks were seen: '+seen.size);
 });
 
@@ -256,6 +263,12 @@ test('in another language nothing of the search, the files, the Space, the drawi
  {
   const s=laid({},null);s.run('Feedback.open()');clean(s,'feedback');
   for(const error of ['Not sent. Check your internet connection and try again.','Not sent. The inbox takes no more messages today. Try again tomorrow.'])for(const kind of ['feedback','problem']){s.window.letter({kind,error,message:error,text:'α'});clean(s,error)}
+ }
+ // Newer versions: the question and the line. The settings have them in the test before this one.
+ {
+  const told={own:'0.9.1',on:null,news:null,unanswered:false},news={version:'0.9.2',changes:{en:'x',ja:'ω'},again:true,hidden:false},s=laid({},null),hears=(now,more={})=>s.window.letter({kind:'updates',id:0,now:{...told,...now},error:null,...more});
+  hears();clean(s,'asked about versions');hears({on:true,news});clean(s,'a newer version');assert.match(s.els.updateLine.textContent,/ω/u,'what changed, in this language');
+  for(const error of ['Couldn’t look. Check your internet connection and try again.','Couldn’t look. JustSearch needs the program curl for this.','JustSearch is already looking. Try again shortly.','Not updated: there is not enough free space on the disk. Free some space, then try again.','Couldn’t open your browser. The page is github.com/justsearch-app/justsearch/releases']){hears({},{error});clean(s,error)}
  }
  assert.ok(seen.size>120,'that many looks were seen: '+seen.size);
 });

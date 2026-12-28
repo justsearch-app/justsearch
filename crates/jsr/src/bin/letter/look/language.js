@@ -37,6 +37,7 @@ const NUMBERS=LANGUAGE.code==='en'||globalThis.navigator?.language?.split('-')[0
 const num=n=>new Intl.NumberFormat(NUMBERS).format(n);
 // Names one after another: "a, b, and c".
 const listed=names=>new Intl.ListFormat(LANGUAGE.code).format(names);
+const oneOf=names=>new Intl.ListFormat(LANGUAGE.dates,{type:'disjunction'}).format(names);
 // The words that stand in index.html itself. Runs before anything else is put into the page.
 function translatePage(){
  if(LANGUAGE.code==='en')return;

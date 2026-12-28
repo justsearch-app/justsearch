@@ -113,6 +113,34 @@ impl Places {
             .then(|| root.join("files"))
     }
 
+    /// The folders where JustSearch keeps its data on this machine: these places, those of the
+    /// installed program or of the command beside them, what an installed program passes by, and
+    /// for the places of a guide the data place it lies in.
+    pub fn own_folders(&self) -> Vec<PathBuf> {
+        let mut own = Vec::new();
+        for places in [self.clone(), crate::installed::beside(self)] {
+            // Each index by itself too: it can be reached without the data place around it.
+            own.extend(
+                fs::read_dir(&places.data)
+                    .into_iter()
+                    .flatten()
+                    .flatten()
+                    .filter(|entry| {
+                        let name = entry.file_name();
+                        name.as_encoded_bytes().starts_with(b"index-")
+                            && !crate::installed::planted("own-indexes-forgotten")
+                    })
+                    .map(|entry| entry.path()),
+            );
+            own.extend([places.settings, places.data, places.models, places.run]);
+        }
+        own.extend_from_slice(crate::installed::private_folders());
+        if let Some(files) = self.guide_files() {
+            own.extend(files.ancestors().nth(2).map(Path::to_owned));
+        }
+        own
+    }
+
     /// The location of an index registered by a run.
     pub fn index(&self, number: u64) -> PathBuf {
         self.data.join(format!("index-{number}"))
@@ -267,6 +295,28 @@ pub fn path_within(path: &Path, root: &Path) -> bool {
     })
 }
 
+/// Whether `path` is one of these folders, by whatever name it is reached (another mount of
+/// the same disk, a link). A folder of the list that can't be looked at is none it could be.
+pub fn one_of(path: &Path, folders: &[PathBuf]) -> io::Result<bool> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let same = fs::metadata(path)?;
+        Ok(folders
+            .iter()
+            .filter_map(|folder| fs::metadata(folder).ok())
+            .any(|own| own.dev() == same.dev() && own.ino() == same.ino()))
+    }
+    #[cfg(not(unix))]
+    {
+        let same = path.canonicalize()?;
+        Ok(folders
+            .iter()
+            .filter_map(|folder| folder.canonicalize().ok())
+            .any(|own| path_within(&own, &same) && path_within(&same, &own)))
+    }
+}
+
 /// Read just enough of a regular marker to identify its first line. An inaccessible
 /// marker is an error, so a walk cannot enter it on the assumption it is unmarked.
 pub fn place_marker(path: &Path) -> io::Result<Option<PlaceKind>> {
@@ -325,6 +375,44 @@ pub fn place_marker(path: &Path) -> io::Result<Option<PlaceKind>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn each_index_of_both_programs_is_an_own_folder() -> io::Result<()> {
+        let root = env::temp_dir().join(format!("jsr-own-indexes-{}", std::process::id()));
+        let place = |name: &str| root.join(name).join(PLACE_NAMES.0);
+        let data = place("data");
+        let places = Places {
+            settings: place("config"),
+            models: data.join("models"),
+            run: place("state"),
+            data,
+        };
+        let installed = crate::installed::beside(&places);
+        let indexes = [places.index(3), installed.index(1)];
+        for index in &indexes {
+            fs::create_dir_all(index)?;
+        }
+        let own = places.own_folders();
+        fs::remove_dir_all(&root)?;
+        assert!(indexes.iter().all(|index| own.contains(index)), "{own:?}");
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_own_folder_is_known_by_another_name_and_a_strangers_is_not() -> io::Result<()> {
+        let root = env::temp_dir().join(format!("jsr-own-folders-{}", std::process::id()));
+        let (own, other) = (root.join("own"), root.join("other"));
+        fs::create_dir_all(&own)?;
+        fs::create_dir_all(&other)?;
+        std::os::unix::fs::symlink(&own, root.join("name"))?;
+        let list = [root.join("absent"), own];
+        let found = [root.join("name"), other].map(|path| one_of(&path, &list));
+        fs::remove_dir_all(&root)?;
+        let [name, other] = found;
+        assert!(name? && !other?);
+        Ok(())
+    }
+
     #[test]
     fn windows_places_use_roaming_and_local() -> io::Result<()> {
         let places = windows_places(Some(r"Q:\Roaming".into()), Some(r"R:\Local\".into()))?;

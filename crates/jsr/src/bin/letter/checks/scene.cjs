@@ -67,7 +67,9 @@ function scene({wide=1200,before=[],told={}}={}){
   file:{name:full.slice(at+1),full,parent:full.slice(0,at),identity:'i'+id++,version:'v',opens:true},...more}};
  // A key as the search field gets it: at the end of the typed words, unless the caret is elsewhere.
  const key=(name,more={})=>{input.selectionStart=input.selectionEnd=more.caret??input.value.length;for(const f of window.on.keydown)f({key:name,target:input,preventDefault(){},stopPropagation(){},...more})};
- return {els,sent,clock,window,status,ask,answer,row,key,input,run:t=>vm.runInContext(t,c),
+ // The page's own clock moves on by its shortest step, and no status comes.
+ const turn=()=>window.every.filter(e=>e[1]===2000).forEach(e=>e[0]());
+ return {els,sent,clock,window,status,turn,ask,answer,row,key,input,run:t=>vm.runInContext(t,c),
   rows:()=>els.results.querySelectorAll('.row').map(n=>({name:n.querySelector('.topic'),lead:n.querySelector('.lead').textContent,aside:n.querySelector('.apart')?.textContent??null,
    tip:n.querySelector('.topic').dataset.tip,sign:n.querySelector('.state')?.dataset.tip??null,said:n.attrs['aria-label']})),
   // The buttons of the chosen result: on its row.

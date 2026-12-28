@@ -67,7 +67,7 @@ pub use win::ReaderChild;
 pub fn spawn_reader(command: &mut Command, file: Option<File>) -> io::Result<ReaderChild> {
     #[cfg(windows)]
     if command.get_args().next().is_some_and(|a| a == "helper") {
-        return win::spawn(command, file).map_err(|why| {
+        return win::spawn(command, file, jsr_confine::Rights::None).map_err(|why| {
             io::Error::new(
                 io::ErrorKind::PermissionDenied,
                 format!("cannot restrict the built-in document reader: {why}"),
@@ -89,6 +89,12 @@ pub fn spawn_reader(command: &mut Command, file: Option<File>) -> io::Result<Rea
     #[cfg(windows)]
     let child = ReaderChild::from(child);
     Ok(child)
+}
+
+/// As `spawn_reader`, for the helper that plays a file with the system's own media parts.
+#[cfg(windows)]
+pub fn spawn_player(command: &Command, file: File) -> io::Result<ReaderChild> {
+    win::spawn(command, Some(file), jsr_confine::Rights::Media)
 }
 
 #[cfg(windows)]
@@ -149,7 +155,11 @@ mod win {
         }
     }
 
-    pub(super) fn spawn(command: &Command, file: Option<File>) -> io::Result<ReaderChild> {
+    pub(super) fn spawn(
+        command: &Command,
+        file: Option<File>,
+        rights: jsr_confine::Rights,
+    ) -> io::Result<ReaderChild> {
         let (input, stdin) = if let Some(file) = file {
             (OwnedHandle::from(file), None)
         } else {
@@ -158,7 +168,7 @@ mod win {
         };
         let (r, w) = io::pipe()?;
         let err = File::options().write(true).open(r"\\.\NUL")?;
-        let process = jsr_confine::launch(command, [input, w.into(), err.into()])?;
+        let process = jsr_confine::launch(command, [input, w.into(), err.into()], rights)?;
         Ok(ReaderChild {
             owner: Owner::Reader(process),
             stdin,

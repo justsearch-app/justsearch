@@ -7,6 +7,8 @@ const deskClues=(()=>{
  const sub=$('clueSub'),without=$('clueWithout'),omit=$('clueOmit');
  const from=$('clueFrom'),to=$('clueTo'), custom=$('clueDates'),clear=$('clearClues');
  let onChange=()=>{}, off=()=>{}, signature='',last='',shown=[];
+ // The Space the person looks at, whichever that is: with another one in front, that one is searched.
+ const inSpace=()=>folder.value==='space',inFolder=()=>folder.value!==''&&!inSpace();
  const option=(value,text)=>{const o=document.createElement('option');o.value=value;o.textContent=text;return o};
  // Use precisely the same local calendar as the timestamp printed in a result.
  // Build *both* midnights: a local day can last 23, 24 or 25 hours.
@@ -28,7 +30,7 @@ const deskClues=(()=>{
  }
  function values(){
   const [start,end]=dates();
-  return {kind:kind.value||null,folder:folder.value===''?null:Number(folder.value),subfolder:folder.value!==''?sub.value||null:null,...(folder.value!==''&&omit.checked?{omitFolder:true}:{}),without:without.value.trim()||null,start,end,startSecond:midnight(start),afterSecond:midnight(end,true),newest:order.value==='newest',when:when.value||null};
+  return {kind:kind.value||null,folder:inFolder()?Number(folder.value):null,subfolder:inFolder()?sub.value||null:null,...(inFolder()&&omit.checked?{omitFolder:true}:{}),...(inSpace()?{space:Shelf.S.current}:{}),without:without.value.trim()||null,start,end,startSecond:midnight(start),afterSecond:midnight(end,true),newest:order.value==='newest',when:when.value||null};
  }
  // It stands above the results it changes and stays until the button or Escape closes it.
  function close(focus=false){drawer.hidden=true;off();off=()=>{};toggle.setAttribute('aria-expanded','false');if(focus)toggle.focus()}
@@ -46,7 +48,8 @@ const deskClues=(()=>{
   }
   return path;
  }
- function paint(ask=true){
+ // quiet: nobody asked for it here, so results that are closed stay closed.
+ function paint(ask=true,quiet=false){
   const clue=values(), {start,end,without:term,subfolder:child}=clue;
   custom.hidden=clue.when!=='custom';$('clueSubBox').hidden=clue.folder===null;$('clueOmitBox').hidden=clue.folder===null;
   const invalidDate=start&&end&&start>end;
@@ -64,6 +67,7 @@ const deskClues=(()=>{
   if(invalidPath){clue.subfolder=null;if(clue.omitFolder){clue.folder=null;delete clue.omitFolder}}
   const tags=[];
   for(const field of [kind,folder,when,order])if(field.value&&!(field===when&&invalidDate)){
+    if(field===folder&&inSpace()){const text=t('In “{space}”',{space:Shelf.nameOf(clue.space)});tags.push({text,full:text});continue}
     if(field===folder&&clue.folder===null)continue;
     const selected=field.selectedOptions[0];
     const inside=field===folder&&clue.subfolder?' / '+clue.subfolder:'';
@@ -82,19 +86,20 @@ const deskClues=(()=>{
   toggle.setAttribute('aria-label',tags.length?t('Filter (on: {tags})',{tags:tags.map(tag=>tag.full).join('; ')}):t('Filter'));
   clear.hidden=!tags.length&&!invalidDate&&!invalidWord&&!invalidPath;
   const now=JSON.stringify(clue),different=now!==last;
-  last=now;if(ask&&different)onChange();
+  last=now;if(ask&&different)onChange(quiet);
  }
  // A day in the form of the page's language; English shows it as the field of the browser hands it over.
  const daySaid=iso=>LANGUAGE.code==='en'?iso:dateLabel(iso+'T12:00:00');
  // What leaves files out of the present search: how the page without results names it, and the way out. names: only names
  // were searched.
  function narrowed(names){
-  const c=JSON.parse(last),day=c.start||c.end,set=[c.kind,c.folder!==null,day,c.without].filter(Boolean).length;
+  const c=JSON.parse(last),day=c.start||c.end,set=[c.kind,c.folder!==null||c.space,day,c.without].filter(Boolean).length;
   if(!set)return null;
   if(set===1&&c.kind){const place=kind.selectedOptions[0].textContent;return {title:names?t('No file or folder of that name in {place}',{place},'type'):t('Nothing found in {place}',{place},'type'),out:t('Search all types')}}
   if(set===1&&c.folder!==null&&!c.omitFolder){const place=folderCaption(folder.selectedOptions[0])+(c.subfolder?' / '+c.subfolder:'');return {title:names?t('No file or folder of that name in {place}',{place}):t('Nothing found in {place}',{place}),out:t('Search all folders')}}
-  // The rows of mails and photos show other days than this filter goes by.
-  const why=day?t('The filter goes by the day a file was last changed, not by a date in it.'):'';
+  if(set===1&&c.space){const place=t('“{words}”',{words:Shelf.nameOf(c.space)});return {title:names?t('No file or folder of that name in {place}',{place}):t('Nothing found in {place}',{place}),out:t('Search all folders')}}
+  // Other days written in a file don't count.
+  const why=day?t('The filter goes by the day of a document, mail or photo, or the day the file was last changed.'):'';
   return set===1?{title:names?t('No file or folder of that name with this filter'):t('Nothing found with this filter'),out:t('Search without the filter'),why}:
    {title:names?t('No file or folder of that name with these filters'):t('Nothing found with these filters'),out:t('Search without the filters'),why};
  }
@@ -107,7 +112,7 @@ const deskClues=(()=>{
   const root=folder.selectedOptions[0]?.textContent||'', sep=!root.startsWith('/')&&root.includes('\\')?'\\':'/';
   const prefix=root.endsWith(sep)?root:root+sep, typed=sub.value, leaf=typed.toLowerCase();
   const first=new Set(), exact=new Set();let literal='';
-  if(folder.value!=='') for(const row of shown){
+  if(inFolder()) for(const row of shown){
    const parent=row.file?.parent;
    if(typeof parent!=='string'||!parent.startsWith(prefix))continue;
    const rel=parent.slice(prefix.length);if(!rel)continue;
@@ -127,12 +132,12 @@ const deskClues=(()=>{
   const next=JSON.stringify(items.map(f=>[f.folder,f.name,!!f.excluded]));
   if(next===signature)return;signature=next;
   const prior=folder.value;
-  folder.replaceChildren(option('',t('All folders')),...items.filter(f=>!f.excluded).map(f=>option(String(f.folder),f.name)));
+  folder.replaceChildren(option('',t('All folders')),...(items.length?[option('space',t('This Space'))]:[]),...items.filter(f=>!f.excluded).map(f=>option(String(f.folder),f.name)));
   folder.value=prior;if(folder.selectedIndex<0)folder.value='';paint(false);
  }
  function restore(v){
   reset(false);if(!v)return;
-  kind.value=v.kind||'';folder.value=v.folder==null?'':String(v.folder);
+  kind.value=v.kind||'';folder.value=v.space?'space':v.folder==null?'':String(v.folder);
   sub.value=v.subfolder||'';omit.checked=v.omitFolder===true;without.value=v.without||'';
   when.value=v.when||((v.start||v.end)?'custom':'');
   if(when.value==='custom'){from.value=v.start||'';to.value=v.end||''}
@@ -144,6 +149,9 @@ const deskClues=(()=>{
  clear.addEventListener('click',()=>{reset();close(true)});
  sub.addEventListener('input',e=>{if(!e.isComposing)suggestions()});
  drawer.addEventListener('change',e=>{if(e.target===folder){sub.value='';omit.checked=false;suggestions()}paint()});
+ // WebKit tells of a typed day only once its field is left. The list follows as soon as the year stands there.
+ let typing;
+ for(const day of [from,to])day.addEventListener('input',()=>{clearTimeout(typing);if(!day.value||day.value>='1000')typing=setTimeout(paint,600)});
  // The native menu commits its highlighted path on Return. Remember an ordinary
  // keydown: an IME can finish composing between this keydown and its keyup.
  let submitSub=false;
@@ -157,9 +165,11 @@ const deskClues=(()=>{
   const submit=submitSub;submitSub=false;
   if(submit&&!e.isComposing){paint();close(true)}
  });
+ // Another Space is in front, or it has another name.
+ function follow(){if(inSpace())paint(true,true)}
  function applied(){return last?JSON.parse(last):{}}
  paint(false);
- return {applied,folders,restore,reset,narrowed,widen,close,matches:rows=>{shown=rows;suggestions()},bind:f=>{onChange=f}};
+ return {applied,folders,follow,restore,reset,narrowed,widen,close,matches:rows=>{shown=rows;suggestions()},bind:f=>{onChange=f}};
 })();
 // A deliberate, one-step alternate clue. No new query syntax or history.
 let clueTrial=null;

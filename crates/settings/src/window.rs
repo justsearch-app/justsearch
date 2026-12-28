@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use std::io::{self, Read};
 
 const FORM: u32 = 1;
-const NAME: &str = "window.json";
+pub const NAME: &str = "window.json";
 const MAX_BYTES: u64 = 4096;
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]

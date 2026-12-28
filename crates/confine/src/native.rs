@@ -1,5 +1,6 @@
 //! One native boundary. No parser, document content or path lookup here.
 #![allow(unsafe_code)]
+use crate::reader::{Parameters, parameters};
 use std::{
     ffi::OsStr,
     io,
@@ -30,7 +31,109 @@ fn wide(s: impl AsRef<OsStr>) -> Vec<u16> {
     s.as_ref().encode_wide().chain([0]).collect()
 }
 
-struct Sid(PSID);
+/// What a closed-off process may use besides its own memory and the handles it was given. No choice
+/// here lets it open a file or a folder of the person, or reach a network.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Rights {
+    None,
+    /// The system's own media parts, which it finds through its registry and its services.
+    Media,
+}
+impl Rights {
+    /// The profile of such a process. Those of one profile can open each other: a player that a film
+    /// took over must reach no document that is being read, and none of its readers borrows rights.
+    pub(crate) fn profile(self) -> &'static str {
+        match self {
+            Self::None => "JustSearch.DocumentReader.1",
+            Self::Media => "JustSearch.Player.1",
+        }
+    }
+    /// No process of this kind started although it was tried for a second.
+    fn hopeless(self) -> &'static AtomicBool {
+        static READER: AtomicBool = AtomicBool::new(false);
+        static PLAYER: AtomicBool = AtomicBool::new(false);
+        match self {
+            Self::None => &READER,
+            Self::Media => &PLAYER,
+        }
+    }
+    /// Without any one of these iPhone videos, VP9 or Theora do not play, or H.264 takes seconds to
+    /// begin (measured on Windows 11, 27 December 2026).
+    fn names(self) -> &'static [&'static str] {
+        match self {
+            Self::None => &[],
+            Self::Media => &[
+                "registryRead",
+                "lpacCom",
+                "lpacMedia",
+                "lpacAppExperience",
+                "lpacIdentityServices",
+            ],
+        }
+    }
+}
+
+/// SE_GROUP_ENABLED
+const ENABLED: u32 = 4;
+
+/// The identities of such rights. They follow from the names alone.
+struct Capabilities(Vec<SID_AND_ATTRIBUTES>);
+impl Capabilities {
+    fn of(rights: Rights) -> io::Result<Self> {
+        let mut all = Self(Vec::new());
+        for name in rights.names() {
+            let (mut groups, mut sids) = (null_mut::<PSID>(), null_mut::<PSID>());
+            let (mut group_count, mut count) = (0, 0);
+            // SAFETY: terminated name and initialized outputs. On success both arrays and every
+            // identity in them are ours; the first one of `sids` is kept until drop.
+            unsafe {
+                check(
+                    DeriveCapabilitySidsFromName(
+                        wide(name).as_ptr(),
+                        &mut groups,
+                        &mut group_count,
+                        &mut sids,
+                        &mut count,
+                    ),
+                    "capability",
+                )?;
+                for n in 0..group_count as usize {
+                    LocalFree(*groups.add(n));
+                }
+                LocalFree(groups.cast());
+                for n in 0..count as usize {
+                    let sid = *sids.add(n);
+                    if n == 0 {
+                        all.0.push(SID_AND_ATTRIBUTES {
+                            Sid: sid,
+                            Attributes: ENABLED,
+                        });
+                    } else {
+                        LocalFree(sid);
+                    }
+                }
+                LocalFree(sids.cast());
+            }
+        }
+        if all.0.len() == rights.names().len() {
+            Ok(all)
+        } else {
+            Err(io::Error::other("capability without identity"))
+        }
+    }
+}
+impl Drop for Capabilities {
+    fn drop(&mut self) {
+        for one in &self.0 {
+            // SAFETY: each was handed to us once by DeriveCapabilitySidsFromName.
+            unsafe {
+                LocalFree(one.Sid);
+            }
+        }
+    }
+}
+
+pub(crate) struct Sid(pub(crate) PSID);
 impl Drop for Sid {
     fn drop(&mut self) {
         // SAFETY: exactly one successful creation or derivation owns this SID.
@@ -40,15 +143,13 @@ impl Drop for Sid {
     }
 }
 
-const PROFILE: &str = "JustSearch.DocumentReader.1";
-/// No reader started although it was tried for a second.
-static HOPELESS: AtomicBool = AtomicBool::new(false);
+const MEDIA_BYTES: usize = 4 << 30;
 
-/// The identity the reader runs under. It follows from the name alone.
-fn identity() -> io::Result<Sid> {
+/// The identity a closed-off process runs under. It follows from the name alone.
+pub(crate) fn identity(profile: &str) -> io::Result<Sid> {
     let mut sid = null_mut();
     // SAFETY: terminated and live profile name, initialized output pointer that is ours on S_OK.
-    let hr = unsafe { DeriveAppContainerSidFromAppContainerName(wide(PROFILE).as_ptr(), &mut sid) };
+    let hr = unsafe { DeriveAppContainerSidFromAppContainerName(wide(profile).as_ptr(), &mut sid) };
     if hr != 0 {
         return Err(io::Error::other(format!("derive profile SID {hr:#x}")));
     }
@@ -57,8 +158,8 @@ fn identity() -> io::Result<Sid> {
 
 /// Only where it is missing: while Windows creates a profile, also one that exists, it is gone for
 /// a moment for every other program that starts a reader. Says what failed.
-fn create_profile() -> Option<String> {
-    let name = wide(PROFILE);
+fn create_profile(profile: &str) -> Option<String> {
+    let name = wide(profile);
     let p = name.as_ptr();
     let mut sid = null_mut();
     // SAFETY: terminated and live profile strings, empty capability list,
@@ -71,7 +172,7 @@ fn create_profile() -> Option<String> {
     (!matches!(hr as u32, 0 | 0x800700b7)).then(|| format!("CreateAppContainerProfile {hr:#x}"))
 }
 
-fn job() -> io::Result<OwnedHandle> {
+fn job(rights: Rights) -> io::Result<OwnedHandle> {
     // SAFETY: unnamed private job, owned once on success. Pass a fully initialized
     // limits record with its exact size.
     unsafe {
@@ -84,6 +185,11 @@ fn job() -> io::Result<OwnedHandle> {
         limits.BasicLimitInformation.ActiveProcessLimit = 1;
         limits.BasicLimitInformation.LimitFlags =
             JOB_OBJECT_LIMIT_ACTIVE_PROCESS | JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        // The readers bound their own memory; the system's media parts know no such bound.
+        if rights == Rights::Media {
+            limits.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_PROCESS_MEMORY;
+            limits.ProcessMemoryLimit = MEDIA_BYTES;
+        }
         check(
             SetInformationJobObject(
                 h,
@@ -281,19 +387,25 @@ pub fn confined() -> io::Result<bool> {
 }
 
 /// All three handles must be dedicated to this launch and are consumed here.
-pub fn launch(command: &Command, stdio: [OwnedHandle; 3]) -> io::Result<Process> {
-    let super::Parameters {
+pub fn launch(command: &Command, stdio: [OwnedHandle; 3], rights: Rights) -> io::Result<Process> {
+    let Parameters {
         app,
         mut cmd,
         env,
         cwd,
-    } = super::parameters(command)?;
-    let sid = identity()?;
-    let owner = job()?;
+    } = parameters(command)?;
+    let sid = identity(rights.profile())?;
+    let mut granted = Capabilities::of(rights)?;
+    let owner = job(rights)?;
     let job_handle = owner.as_raw_handle();
     let handles = stdio.each_ref().map(AsRawHandle::as_raw_handle);
     let caps = SECURITY_CAPABILITIES {
         AppContainerSid: sid.0,
+        Capabilities: match granted.0.as_mut_slice() {
+            [] => null_mut(),
+            some => some.as_mut_ptr(),
+        },
+        CapabilityCount: granted.0.len() as u32,
         ..Default::default()
     };
     let opt_out = PROCESS_CREATION_ALL_APPLICATION_PACKAGES_OPT_OUT;
@@ -348,7 +460,11 @@ pub fn launch(command: &Command, stdio: [OwnedHandle; 3]) -> io::Result<Process>
         // (203). Another program may be creating it at this moment, so this is tried for about a
         // second, creating it now and then. Where a whole second did not help, the next files do
         // not wait for it either, until a reader starts again.
-        let most = if HOPELESS.load(Relaxed) { 1 } else { 50 };
+        let most = if rights.hopeless().load(Relaxed) {
+            1
+        } else {
+            50
+        };
         let mut tries = 0;
         while CreateProcessW(
             app.as_ptr(),
@@ -369,20 +485,20 @@ pub fn launch(command: &Command, stdio: [OwnedHandle; 3]) -> io::Result<Process>
             let why = io::Error::last_os_error();
             if !matches!(why.raw_os_error(), Some(2 | 203)) || tries == most {
                 if tries == most {
-                    HOPELESS.store(true, Relaxed);
+                    rights.hopeless().store(true, Relaxed);
                 }
                 let profile = no_profile.map_or_else(String::new, |p| format!(", {p}"));
                 return Err(io::Error::other(format!("CreateProcessW: {why}{profile}")));
             }
             if tries % 10 == 2 || most == 1 {
-                no_profile = create_profile();
+                no_profile = create_profile(rights.profile());
             }
             tries += 1;
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
     }
 
-    HOPELESS.store(false, Relaxed);
+    rights.hopeless().store(false, Relaxed);
     drop(attrs);
     drop(stdio);
     // SAFETY: CreateProcessW transferred both handles on success. No child
@@ -414,173 +530,28 @@ pub fn launch(command: &Command, stdio: [OwnedHandle; 3]) -> io::Result<Process>
     }
 }
 
-/// What the window has to know of the web view's own processes, and ending the one that draws.
-#[cfg(feature = "page")]
-pub mod page {
+/// How long a process has worked: its processor time, all its threads together.
+pub mod time {
     use std::{
         os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle},
         time::Duration,
     };
-    use webview2_com::{
-        Microsoft::Web::WebView2::Win32::{
-            COREWEBVIEW2_PROCESS_FAILED_KIND,
-            COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED,
-            COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE,
-            COREWEBVIEW2_PROCESS_KIND, COREWEBVIEW2_PROCESS_KIND_RENDERER, ICoreWebView2,
-            ICoreWebView2Environment, ICoreWebView2Environment8,
-        },
-        ProcessFailedEventHandler,
-    };
-    use windows::core::Interface;
     use windows_sys::Win32::{
         Foundation::FILETIME,
-        System::{
-            ProcessStatus::{
-                K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX,
-            },
-            SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX},
-            Threading::{
-                GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE,
-                TerminateProcess,
-            },
-        },
+        System::Threading::{GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION},
     };
 
-    /// Brings the window of another start of this program to the front, if it still is that
-    /// process's, can be seen and answers. The person asked for this start, so it may do that.
-    pub fn come_forward(window: isize, process: u32) -> bool {
-        use windows::Win32::{
-            Foundation::HWND,
-            UI::WindowsAndMessaging::{
-                GetLastActivePopup, GetWindowThreadProcessId, IsHungAppWindow, IsIconic,
-                IsWindowVisible, SW_RESTORE, SetForegroundWindow, ShowWindowAsync,
-            },
-        };
-        let window = HWND(window as *mut _);
-        let mut owner = 0;
-        // SAFETY: each call takes any value for a window and says no for one that isn't there;
-        // `owner` outlives the call that writes it.
-        unsafe {
-            GetWindowThreadProcessId(window, Some(&mut owner));
-            if owner != process
-                || !IsWindowVisible(window).as_bool()
-                || IsHungAppWindow(window).as_bool()
-            {
-                return false;
-            }
-            if IsIconic(window).as_bool() {
-                let _ = ShowWindowAsync(window, SW_RESTORE);
-            }
-            // A question of the window, such as the choice of folders, stands before it.
-            let _ = SetForegroundWindow(GetLastActivePopup(window));
-        }
-        true
-    }
-
-    /// Whether this window has the person's attention, itself or through the page in it.
-    pub fn in_front(window: isize) -> bool {
-        // SAFETY: asks for one value and takes none.
-        let front = unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() };
-        front.0 as isize == window
-    }
-
-    /// Tells when the process that draws the page is gone (true), or a key got no answer from it (false).
-    pub fn watch(view: &ICoreWebView2, tell: impl Fn(bool) + 'static) {
-        let handler = ProcessFailedEventHandler::create(Box::new(move |_, args| {
-            let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
-            if let Some(args) = args {
-                // SAFETY: a live argument of this call, and a place for one value.
-                unsafe { args.ProcessFailedKind(&mut kind)? };
-            }
-            match kind {
-                COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED => tell(true),
-                COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE => tell(false),
-                _ => {}
-            }
-            Ok(())
-        }));
-        let mut token = 0;
-        // SAFETY: a live web view on its own thread; it keeps the handler.
-        let _ = unsafe { view.add_ProcessFailed(&handler, &mut token) };
-    }
-
-    /// The processes of the web view, and whether each one draws the page.
-    fn processes(all: &ICoreWebView2Environment) -> Option<Vec<(u32, bool)>> {
-        // Web views from before 2022 do not say which processes are theirs.
-        let all: ICoreWebView2Environment8 = all.cast().ok()?;
-        let (mut count, mut found) = (0, Vec::new());
-        // SAFETY: live objects of the web view, asked on its own thread; each place holds one value.
-        unsafe {
-            let list = all.GetProcessInfos().ok()?;
-            list.Count(&mut count).ok()?;
-            for n in 0..count {
-                let one = list.GetValueAtIndex(n).ok()?;
-                let (mut id, mut kind) = (0, COREWEBVIEW2_PROCESS_KIND::default());
-                one.ProcessId(&mut id).ok()?;
-                one.Kind(&mut kind).ok()?;
-                found.push((
-                    u32::try_from(id).ok()?,
-                    kind == COREWEBVIEW2_PROCESS_KIND_RENDERER,
-                ));
-            }
-        }
-        found.iter().any(|(_, draws)| *draws).then_some(found)
-    }
-
-    fn opened(id: u32, right: u32) -> Option<OwnedHandle> {
+    /// Asked from any thread. The caller holds the process, so its number is not given away.
+    pub fn worked(id: u32) -> Option<Duration> {
         // SAFETY: no pointers; a handle that is not null is owned from here on.
-        unsafe {
-            let handle = OpenProcess(right, 0, id);
+        let process = unsafe {
+            let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, id);
             (!handle.is_null()).then(|| OwnedHandle::from_raw_handle(handle))
-        }
+        }?;
+        times(&process)
     }
 
-    /// How long the drawing processes have worked, how much memory is theirs alone, and how much
-    /// this program and the other processes of the web view have.
-    pub fn used(all: &ICoreWebView2Environment) -> Option<(Duration, u64, u64)> {
-        let (mut worked, mut memory, mut others) = (Duration::ZERO, 0, 0);
-        let mut every = processes(all)?;
-        every.push((std::process::id(), false));
-        for (id, draws) in every {
-            let process = match opened(id, PROCESS_QUERY_LIMITED_INFORMATION) {
-                Some(process) => process,
-                None if draws => return None,
-                // One of the helpers has just ended.
-                None => continue,
-            };
-            let mut counters = PROCESS_MEMORY_COUNTERS_EX::default();
-            let size = u32::try_from(size_of::<PROCESS_MEMORY_COUNTERS_EX>()).ok()?;
-            // SAFETY: an open process, and counters of the size that is told.
-            let told = unsafe {
-                K32GetProcessMemoryInfo(
-                    process.as_raw_handle(),
-                    (&raw mut counters).cast::<PROCESS_MEMORY_COUNTERS>(),
-                    size,
-                )
-            } != 0;
-            let Some(time) = times(&process).filter(|_| told) else {
-                if draws {
-                    return None;
-                }
-                continue;
-            };
-            if !draws {
-                others += counters.PrivateUsage as u64;
-                continue;
-            }
-            worked += time;
-            memory += counters.PrivateUsage as u64;
-        }
-        Some((worked, memory, others))
-    }
-
-    /// The processes that draw the page.
-    pub fn ids(all: &ICoreWebView2Environment) -> Vec<u32> {
-        let all = processes(all).unwrap_or_default();
-        all.iter().filter(|one| one.1).map(|one| one.0).collect()
-    }
-
-    fn times(process: &OwnedHandle) -> Option<Duration> {
+    pub(crate) fn times(process: &OwnedHandle) -> Option<Duration> {
         let mut times = [FILETIME::default(); 4];
         let [made, ended, system, user] = &mut times;
         // SAFETY: an open process, and places for four times.
@@ -595,31 +566,6 @@ pub mod page {
                 .map(|t| Duration::from_micros(steps(t) / 10))
                 .sum(),
         )
-    }
-
-    /// How long a process has worked, asked from any thread.
-    pub fn worked(id: u32) -> Option<Duration> {
-        times(&opened(id, PROCESS_QUERY_LIMITED_INFORMATION)?)
-    }
-
-    /// Ends the drawing processes. The web view stays and can show a page again.
-    pub fn end(all: &ICoreWebView2Environment) {
-        for (id, draws) in processes(all).unwrap_or_default() {
-            if let Some(process) = draws.then(|| opened(id, PROCESS_TERMINATE)).flatten() {
-                // SAFETY: an open process of this program's own web view.
-                unsafe { TerminateProcess(process.as_raw_handle(), 1) };
-            }
-        }
-    }
-
-    /// All memory of the computer.
-    pub fn computer() -> Option<u64> {
-        let mut all = MEMORYSTATUSEX {
-            dwLength: u32::try_from(size_of::<MEMORYSTATUSEX>()).ok()?,
-            ..Default::default()
-        };
-        // SAFETY: a place of the size that is told.
-        (unsafe { GlobalMemoryStatusEx(&mut all) } != 0).then_some(all.ullTotalPhys)
     }
 }
 
@@ -649,7 +595,7 @@ fn a_reader_starts_while_others_ask_for_its_profile() -> io::Result<()> {
                 command.env(name, std::env::var_os(name).unwrap_or_default());
             }
             let stdio = [null()?.into(), null()?.into(), null()?.into()];
-            launch(command.args(["--list"]), stdio)?.kill()?;
+            launch(command.args(["--list"]), stdio, Rights::None)?.kill()?;
         }
         Ok(())
     };
@@ -657,7 +603,7 @@ fn a_reader_starts_while_others_ask_for_its_profile() -> io::Result<()> {
         for _ in 0..2 {
             threads.spawn(|| {
                 while !over.load(Relaxed) {
-                    create_profile();
+                    create_profile(Rights::None.profile());
                 }
             });
         }
@@ -693,7 +639,8 @@ fn a_missing_program_is_waited_for_once() -> io::Result<()> {
         assert!(
             launch(
                 command.args(["helper"]),
-                [null()?.into(), null()?.into(), null()?.into()]
+                [null()?.into(), null()?.into(), null()?.into()],
+                Rights::None,
             )
             .is_err()
         );

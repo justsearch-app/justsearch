@@ -65,7 +65,7 @@ window.Layout=(()=>{
   if(all.length)s.setProperty('--sheetY',sheet().y+'px');
   s.setProperty('--dockX',(r.l+innerWidth-r.r)/2+'px');document.documentElement.style.setProperty('--dockB',r.low+12+'px');s.setProperty('--free',innerWidth-r.l-r.r+'px');
   slim();work().classList.toggle('covered',r.covered);
-  $('canvasGround').inert=r.covered;Feedback.place();
+  $('canvasGround').inert=r.covered;if(r.covered)FileView.hush?.();Feedback.place();
  }
  // The bar of the Space in the room that is left: what has a second way goes before words lie over each other,
  // sorting (in the menu) first, then the size (the wheel). Of the chosen cards' bar what a key and the menu do too.
@@ -113,13 +113,15 @@ window.Layout=(()=>{
  // What the opened file is told of a row: its place in the file and the words to mark.
  function wish(row){
   const {best,src}=evidence(row),named=row.found_by==='name';
-  const at=named||!src?.page&&!src?.slide&&!best?null:{page:src?.page||src?.slide||null,line:best?.line||null,byte:best?.offset||0,jump:best?.sourceJump||null,
+  const at=row.within?{page:null,line:row.within.line,byte:0,jump:null,lines:[]}:named||!src?.page&&!src?.slide&&!best?null:{page:src?.page||src?.slide||null,line:best?.line||null,byte:best?.offset||0,jump:best?.sourceJump||null,
    // Files without pages find the passage by its words.
    lines:[best?.text,...(row.lines||[]).map(l=>l.text)].filter(Boolean).slice(0,4)};
   const words=row.found_by==='meaning'?[]:wordsShown(row).split(/\s+/u).filter(w=>w&&!row.little?.has(w.toLocaleLowerCase())).slice(0,16);
   const mail=foundMail(row);
   // apart: its folder, where the results hold another of its name.
-  return {ticket:row.ticket,identity:identityOf(row),at,words,...(!mail&&sameName(row)?{apart:folderTail(row)}:{}),...(mail?{mail:{print:mail.print}}:{})};
+  // Its own day, where it says one and no other: that of the mail is known with the mail.
+  const day=row.taken||(row.dated?.days.length===1?row.dated.days[0]:null);
+  return {ticket:row.ticket,identity:identityOf(row),at,words,...(day&&!mail?{day}:{}),...(!mail&&sameName(row)?{apart:folderTail(row)}:{}),...(mail?{mail:{print:mail.print}}:{})};
  }
  // Every file opens in the Space, which says of a kind it can't show what else can be done (look/files.js).
  function large(row){

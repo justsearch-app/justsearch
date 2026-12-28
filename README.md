@@ -7,8 +7,8 @@
 <p align="center">Free and open source, for Windows 11 and Ubuntu. Your files stay on your computer.</p>
 
 <p align="center">
-  <a href="https://github.com/justsearch-app/justsearch/releases/download/v0.9.0/JustSearch-0.9.0-x64-setup.exe"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/windows-dark.png"><img src="docs/pictures/windows-light.png" width="246" alt="Download for Windows 11, 52 MB"></picture></a>
-  <a href="https://github.com/justsearch-app/justsearch/releases/download/v0.9.0/justsearch-desktop_0.9.0_amd64.deb"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/ubuntu-dark.png"><img src="docs/pictures/ubuntu-light.png" width="246" alt="Download for Ubuntu 24.04 or newer, 40 MB"></picture></a>
+  <a href="https://github.com/justsearch-app/justsearch/releases/download/v0.10.0/JustSearch-0.10.0-x64-setup.exe"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/windows-dark.png"><img src="docs/pictures/windows-light.png" width="246" alt="Download for Windows 11, 55 MB"></picture></a>
+  <a href="https://github.com/justsearch-app/justsearch/releases/download/v0.10.0/justsearch-desktop_0.10.0_amd64.deb"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/ubuntu-dark.png"><img src="docs/pictures/ubuntu-light.png" width="246" alt="Download for Ubuntu 24.04 or newer, 44 MB"></picture></a>
 </p>
 
 <p align="center"><a href="#install">How to install</a></p>
@@ -41,8 +41,8 @@ Five searches in invented files:
 | lighthouse | a photo of one, as in the picture above | 316 MB |
 | forty centimetres | the voice note in which somebody says it | 554 MB |
 
-You choose which of these downloads you want. On Windows, recordings must be WAV files for now:
-[what works where](docs/using.md#what-can-be-found).
+You choose which of these downloads you want. What works on Windows and what on Ubuntu stands in
+[the guide](docs/using.md#what-can-be-found).
 
 ## Organize it
 
@@ -73,8 +73,10 @@ has been tried on Linux only.
   browsers are [left out from the start](docs/using.md#what-is-left-out).
 - **The index is not encrypted.** It is a copy of the words in your files, about half their size. Other
   ordinary accounts on the computer can't read it, but whoever can read your disk can.
-- **It goes online only when you ask it to:** for a download, or to
-  [send feedback](docs/using.md#the-window). It does not look for updates.
+- **It goes online only when you ask it to:** for a download, to
+  [send feedback](docs/using.md#the-window), or to look for a new version. If you say yes to keeping it up to
+  date, it asks GitHub once a week while its window is open and once more before it installs, and downloads and
+  installs what is newer. Nothing about you or your files is sent; GitHub sees your internet address, as with any download.
 - **An assistant you connect can pass things on:** the passages, file paths and contents of a
   Space it asks for can reach its provider.
 

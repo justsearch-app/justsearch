@@ -8,6 +8,10 @@ interface is the boundary for switching runtimes. `tools/check.sh` checks the wo
 both standalone programs on Linux and compiles them for Windows. `tools/rules.sh` enforces
 the runtime boundary and the lower transport layer.
 
+- `ed25519-dalek` (`update`): checks that the maintainer signed a release's list before anything of it is
+  downloaded or installed. Neither the standard library nor what was here can check a signature. Brings
+  `curve25519-dalek`, `subtle`, `signature` and `zeroize`; `pkcs8`, `der`, `spki` and `rand_core` are vendored
+  only because Cargo wants every optional part present, and are not built.
 - Optional desktop only: `tao` for the native window and event loop, `wry` for the local
   WebKitGTK or WebView2 surface, `gtk` and `rfd` for native folder dialogs on
   Linux and Windows respectively. These keep native
@@ -15,13 +19,16 @@ the runtime boundary and the lower transport layer.
   previews as data, not file links. `dirs` finds the person's Documents, Desktop, Downloads and home
   folders. `webkit2gtk` (Linux) and `webview2-com` (Windows) report when the window's page has
   stopped or no longer answers. `windows` opens a found file or shows its folder through Windows' own
-  launcher, and tells which languages the person wants programs in. None is needed by the ordinary command-line build.
+  launcher, and tells which languages the person wants programs in; in `confine` it calls the media parts of Windows that play a video or recording. `windows-core`,
+  which it brings along, is named itself for the open file that those parts read. Apart from these two on Windows, none is needed by the ordinary command-line build.
 - `nix` (Linux): atomically exchange a staged assistant settings file and the exact displaced file, so an unrelated edit is never blindly deleted; the process feature also lets drawing helpers request termination when their parent thread exits, and `sys` hands a photo to a sealed-off system program as a file in memory only. Already-vendored `getrandom` supplies independent per-connection generations so reconnecting does not renew access for a previous session. `toml_edit` (already used in the build) edits the selected Codex section without rewriting other settings or comments.
 - `windows-sys` (Windows built-in readers) provides the AppContainer, job and process creation calls missing from the standard library. Already vendored.
 - `seccompiler` (Linux built-in readers): install a kernel system-call allowlist after acquiring the input and watchdog, without privileges, a second program or unsafe workspace code. `libc` supplies target-specific constant numbers only; it was already vendored. Source: Rust-VMM, Apache-2.0 OR BSD-3-Clause, default features off.
 - `unicode-normalization`: NFKC for words (ligatures, full-width forms from PDFs); hard to get
   right, small.
-- `quick-xml`, `zip` (deflate only): Office OOXML is zip + XML.
+- `quick-xml`, `zip` (inflating only, through the already vendored `flate2`): Office OOXML is zip + XML.
+  `zip` always brings `typed-path` for the names inside, and `constant_time_eq`, `getrandom` and `zeroize` for
+  passwords, which nothing here uses. AES, the other methods and the date features stay off.
 - `flate2`, `crc32fast`: bounded ZIP-container inflation and entry CRC validation (already vendored).
 - `miniz_oxide` (deflate), `aes`, `md-5`, `sha2`: PDF filters and encryption;
   `sha2` also checksums the lasting record form and store files, and fingerprints container reader closures.
@@ -61,6 +68,11 @@ the runtime boundary and the lower transport layer.
   before pixel allocation. TIFF's defaults include Deflate, LZW, JPEG and CCITT fax compression,
   multipage TIFF and BigTIFF. PNG expansion handles palettes and low-bit samples. No external
   tools or native codecs are used; JPEG's raw EXIF and TIFF tags supply the orientation.
+- `symphonia`, `symphonia-opus` (sound in `listen`): decode MP3, AAC, ALAC, Vorbis, Opus, FLAC, AIFF and coded WAV
+  without a program of the system, so recordings are heard on Windows and on any Linux. Pure Rust, linked by `jsr`, run
+  only in the bounded helper on a stranger's file. Off are Matroska and CAF, and `opt-simd`, which would bring `rustfft`
+  and its `unsafe` code for a gain nobody notices beside the speech model. They bring `extended`, `lazy_static`,
+  `num-complex` and `regex-lite`. Licence MPL-2.0: the vendored sources are unchanged and `packaging/notices.py` names where they are.
 - `serde`, `serde_json`: read B8's bounded tokenizer JSON into typed tables in `embed`.
 - No direct workspace dependency on ICU or `memmap2`. File locking uses the standard
   library.

@@ -11,6 +11,8 @@ planted = []
 [dependencies]
 jsr-runner-transport.workspace = true
 jsr-sys.workspace = true
+symphonia.workspace = true
+symphonia-opus.workspace = true
 
 [lints]
 workspace = true

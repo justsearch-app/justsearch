@@ -32,6 +32,7 @@ main{background:var(--desk)}
 .squares rect{fill:var(--rule)}.squares .read{fill:var(--read)}.squares .wait{fill:var(--wait)}.squares .named{fill:var(--named)}.squares .bad{fill:var(--bad)}
 .key{display:flex;flex-wrap:wrap;gap:2px 20px;font-size:var(--text-note);color:var(--sub)}.key>*{display:flex;align-items:center;gap:7px;min-height:28px}
 .key span:empty{display:none}.key i{width:9px;height:9px;border-radius:25%;flex:none;background:var(--read)}.key .wait i{background:var(--wait)}.key .named i{background:var(--named)}.key .bad i{background:var(--bad)}
+.coverage~.waitRows{margin-bottom:12px}
 .coverage{display:flex;flex-wrap:wrap;align-items:center;gap:0 10px;min-height:32px}.coverage strong{font-weight:600}.coverage .soft{color:var(--sub);font-size:var(--text-note)}.coverage .soft:empty,.readCount:empty{display:none}
 .readCount{font-variant-numeric:tabular-nums}.coverage.warning{margin:0}.coverage.warning strong{font-weight:500;flex:0 1 auto}
 .c-files,.c-finds{container:card/inline-size}

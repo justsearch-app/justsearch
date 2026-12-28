@@ -1,25 +1,34 @@
 //! The person's own index, settings, state and schedule, and "look now". Nothing here prints,
 //! reads the command line or ends the process; the environment is read only for the places' own variables.
+pub mod ahead;
 pub mod erase;
+pub mod forgetting;
 pub mod guide;
 pub mod journal;
 mod models;
+pub mod newest;
+pub mod next;
 pub mod one_window;
 pub mod rebuild;
 mod registry;
 mod schedule;
+mod standing;
 mod state;
+pub mod update;
 pub mod window_log;
 
-pub use models::{ModelCheck, ModelEntry, ModelFile, ModelListing, ModelStatus, curl};
+pub use models::{
+    ModelCheck, ModelEntry, ModelFile, ModelListing, ModelStatus, allowed, curl, stop_download,
+};
 pub use registry::*;
 pub use schedule::{ScheduleView, Scheduled};
+pub use standing::{Standing, Stands, WindowKept};
 pub use state::{FullLook, StateView, failed_reason};
 
 use crate::{SearchError, SearchIndex, SearchSession};
 use jsr_engine::{Error, Kind, Result};
 use jsr_settings::{Edit, Settings, WorkingFolder, path_fields, utc_time, working_set};
-use jsr_sys::{PlaceKind, Places, owned};
+use jsr_sys::{PlaceKind, Places, met, owned};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
@@ -173,6 +182,15 @@ impl Mine {
             settings: Settings::read(&self.places)?,
             warning: None,
         })
+    }
+
+    /// The settings as they are saved this moment, for one who asked a short while ago whether a
+    /// newer program wrote here. A deletion of everything that began since is still refused.
+    pub fn choices_now(&self) -> Result<Settings> {
+        if erase::unfinished(&self.places) && !jsr_engine::plant("choices-during-a-deletion") {
+            return Err(Error::new(Kind::Refused, erase::UNFINISHED));
+        }
+        Settings::read(&self.places)
     }
 
     /// Change the settings; `change` is the change number the caller last saw (step 3).
@@ -382,6 +400,9 @@ fn folder_values(settings: &Settings) -> (Vec<Value>, Vec<Value>) {
                 folder["prepare_first"] = Value::Bool(true);
             }
             folder["left_out"] = json!(choice.left_out);
+            if !choice.homes_without_programs().is_empty() {
+                folder["without_programs"] = Value::Bool(true);
+            }
             if let Some(entry) = exclusions.get(choice.path.as_path()) {
                 folder["left_out_as_a_whole_by"] = json!(entry);
             }
@@ -410,7 +431,7 @@ pub fn no_index() -> Error {
 
 /// Whether the index folder is there; a file or link in its place is refused.
 pub fn safe_index(path: &Path) -> Result<bool> {
-    match fs::symlink_metadata(path) {
+    match met::noted(fs::symlink_metadata(path)) {
         Ok(meta) if state::physical_directory(&meta) => Ok(true),
         Ok(_) => Err(Error::new(
             Kind::Refused,

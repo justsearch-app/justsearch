@@ -8,12 +8,14 @@ window.Cards=(()=>{
  const LOST=['gone','away','waiting','left-out'],open=f=>f.state==='same'||f.state==='changed',{FULL}=FileView.kit;
  const SLIDES=['pptx','ppt','odp'],PAGED=['pdf','docx',...SLIDES],HEAVY=['docx',...SLIDES],SHEETS=()=>FileView.kit.sheets||[];
  const waiting=[],standing=[],silent=new Set();let late=null,busy=0,host=null,resized=()=>{};
- const photo=f=>f.type==='picture'||f.type==='video',whole=f=>photo(f)||SLIDES.includes(f.type),sheet=f=>SHEETS().includes(f.type);
- const pictured=f=>!f.excerpt&&open(f)&&host.pictures()&&(sheet(f)?FileView.covers(f.type):FileView.shows(f.type)&&(photo(f)||PAGED.includes(f.type)));
+ // `f.film`: how high the pictures are of a video that plays on its card though nobody looked at it before.
+ const photo=f=>f.type==='picture'||f.type==='video'||!!f.film,whole=f=>photo(f)||SLIDES.includes(f.type),sheet=f=>SHEETS().includes(f.type);
+ const plays=f=>!!f.plays&&!f.excerpt&&open(f);
+ const pictured=f=>!f.excerpt&&open(f)&&!f.film&&host.pictures()&&(sheet(f)?FileView.covers(f.type):FileView.shows(f.type)&&(photo(f)||PAGED.includes(f.type)));
  const tabled=f=>!f.excerpt&&!!f.about?.rows?.length;
  // Read before and changed since: its last words stand there until it is read again.
  const worded=f=>!!(f.about?.head||f.about?.says||f.about?.rows?.[0]),speaks=f=>worded(f)&&!f.said?.note,waits=f=>f.state==='waiting'&&worded(f);
- const kindOf=f=>f.excerpt?'slip':!open(f)&&LOST.includes(f.state)&&!waits(f)?'lost':pictured(f)?photo(f)?'photo':'look':tabled(f)?'table':'text';
+ const kindOf=f=>f.excerpt?'slip':!open(f)&&LOST.includes(f.state)&&!waits(f)?'lost':f.film?'photo':pictured(f)?photo(f)?'photo':'look':tabled(f)?'table':'text';
  const size=f=>({w:!f.said&&tabled(f)&&f.about.rows[0].length>3?WIDER:WIDE,h:HIGH});
 
  // ---- names: the ending says only what kind it is
@@ -58,9 +60,10 @@ window.Cards=(()=>{
  const called=(f,label)=>f.excerpt?t('“{words}” from {file}',{words:(f.passage?.words||t('Passage')).slice(0,160),file:f.passage?.page?t('{file}, page {page}',{file:label.name,page:f.passage.page}):label.name}):(f.said?.note?f.said.note:'')+(noted(f,label)?', ':'')+(noted(f,label)||!f.said?.note?nameOf(f,label):'')+(label.more?', '+label.more:'')+(mailIn(f)?', '+mailOf(f):'')+(f.said?.day?', '+Made.day(f.said):'')+(f.state==='changed'||!f.excerpt&&waits(f)?', '+t('changed'):'');
 
  // Only what it shows decides whether a card is built anew.
- const sign=(f,label)=>JSON.stringify([kindOf(f),f.state,label.name,label.more,f.about,f.passage,f.mail,f.read,f.state==='changed',host.pictures(),f.said,f.group]);
+ const sign=(f,label)=>JSON.stringify([kindOf(f),f.state,label.name,label.more,f.about,f.passage,f.mail,f.read,f.state==='changed',host.pictures(),f.said,f.group,f.elsewhere,plays(f),f.film]);
  function fill(c,label){
-  const f=c.f,now=sign(f,label);if(c.sign===now)return false;
+  const f=c.f;if(c.play&&!plays(f))hush(c);
+  const now=sign(f,label);if(c.sign===now)return false;
   c.sign=now;c.face=null;c.cut=false;empty(c);
   const kind=c.kind=kindOf(f),inner=make('div','cardIn');
   c.node.className='spaceCard '+kind+(f.state==='changed'?' changed':'')+(c.node.classList.contains('picked')?' picked':'');
@@ -84,7 +87,35 @@ window.Cards=(()=>{
   out.onclick=e=>{e.stopPropagation();host.out(f.handle)};
   const corner=make('span','cardCorner');corner.dataset.tip=t('Drag to resize');corner.setAttribute('aria-hidden','true');
   if((f.state==='changed'||waits(f))&&!f.excerpt){const word=make('small','cardNew',t('Changed'));word.dataset.tip=waits(f)?Item.STATES.waiting[1]:t('The file has new contents since you last read it here.');c.name.append(word)}
-  c.node.replaceChildren(inner,out,corner);c.inner=inner;c.old=true;return true;
+  const over=player(c,words),held=over?.contains(document.activeElement)?document.activeElement:null;
+  c.node.replaceChildren(inner,...(over?[over]:[]),out,corner);held?.focus({preventScroll:true});c.inner=inner;c.old=true;return true;
+ }
+
+ // ---- a video or a recording plays on its card (view/play.js). Over a picture lies the sign that plays it; any other card has
+ // that sign in a line at its foot. What plays stays as it is while the card around it is built anew.
+ function player(c,words){
+  if(!plays(c.f)){c.over=null;return null}
+  if(!c.over){
+   c.over=make('div','cardPlays');const b=c.start=make('button','cardStart');b.type='button';b.append(host.icon('play'));b.dataset.tip=t('Play');b.onclick=()=>start(c);
+   c.over.append(b,make('div','cardTrack'));
+  }
+  c.start.setAttribute('aria-label',t('Play')+': '+words);return c.over;
+ }
+ const hush=c=>{const one=c.play;c.play=null;delete c.f.film;one?.close()},bare=c=>!!c.failed&&!c.f.film;
+ function start(c){
+  const f=c.f,box=c.over,held=()=>box.contains(document.activeElement);
+  c.no?.remove();c.no=null;
+  c.play=FileView.card(box,{handle:f.handle,identity:f.identity,name:f.name,kind:f.type,words:f.words||f.found?.words||[],at:f.at||null,state:f.at?null:f.view||null},{
+   // From now on it goes on where it was left, no longer where it was found.
+   opened(){const on=held();c.f.at=null;box.classList.add('on');if(on)box.querySelector('.fvTime button')?.focus({preventScroll:true})},
+   shaped(ratio){if(c.pic||c.kind==='photo'&&!bare(c))return;c.f.film=ratio;host.anew(c)},
+   kept(view){host.view(c.f,view)},
+   closed(why){
+    if(!c.play)return;const on=held(),shown=c.f.film;c.play=null;box.classList.remove('on');delete c.f.film;
+    // A card has room for what is wrong. The reason stands in its tip, and in the opened file.
+    if(why){const [words,more]=toldOf(why.message),[,short,rest]=words.match(/^(.+?)\. (.+)$/su)||[,words,more];c.no=make('div','cardNo');unshown(c.no,short,rest,host.first(f.handle));box.append(c.no);host.check(f.handle)}
+    if(on)c.start.focus({preventScroll:true});if(shown||why)host.anew(c);
+   }});
  }
  function said(f){if(tabled(f))return table(f.about.rows);const says=make('div','cardSays'+(f.type==='code'?' lines':''));if(f.about.head)says.append(make('b','',f.about.head));if(f.about.says)says.append(make('span','',f.about.says));return says}
  function note(f,short){const box=host.lost(f.handle);if(short)box.classList.add('short');return box}
@@ -93,7 +124,7 @@ window.Cards=(()=>{
  // up to all there is. A photo and a slide are whole by themselves.
  // Of a page only that part shows on which something stands, in line with the name above it.
  function place(c){
-  const f=c.f,w=c.spot.w,s=f.face;
+  const f=c.f,w=c.spot.w,s=f.film?{ratio:f.film}:f.face;
   if(sheet(f)){const high=w*(s?.ratio||.7);return {wide:w,x:0,y:0,high,all:high,own:high}}
   if(whole(f)){
    // One that is very high stands whole in the middle, and a small one is not blown up.
@@ -139,17 +170,17 @@ window.Cards=(()=>{
  // `free`: how high the card of a picture may get for the cards below it.
  function measure(list,free){
   // The names grow with the distance: measured is what stands at full size.
-  for(const c of list){uncut(c);c.node.classList.add('measured');c.face?.classList.toggle('bare',!!c.failed);c.node.classList.toggle('noFace',!!c.face&&!!c.failed);if(c.face)c.face.style.height=c.failed?'':'0px'}
+  for(const c of list){uncut(c);c.node.classList.add('measured');c.node.classList.toggle('footed',!!c.over&&(!c.face||bare(c)));c.face?.classList.toggle('bare',bare(c));c.node.classList.toggle('noFace',!!c.face&&bare(c));if(c.face)c.face.style.height=bare(c)?'':'0px'}
   // Larger type takes no room from the cards below: a name gets what it needs, the words after it end sooner.
   const larger=look.larger?new Map(list.filter(c=>c.kind==='text'||c.kind==='table').map(c=>[c,c.name.offsetHeight+12])):new Map();
   for(const c of larger.keys())c.node.classList.add('plain');
   const inner=list.map(c=>c.inner.offsetHeight);
   list.forEach((c,i)=>{
-   const drawn=!!c.face&&!c.failed;c.at=drawn?place(c):null;c.face0=JSON.stringify(c.f.face||null);
+   const drawn=!!c.face&&!bare(c);c.at=drawn?place(c):null;c.face0=JSON.stringify(c.f.face||null);
    const all=inner[i]+(c.at?.all||0),own=drawn?inner[i]+c.at.own:c.kind==='slip'?all:Math.min(all,HIGH);
    // What says that its file is gone or changed says it above the next card, not under it.
    // A picture an assistant put there stays as high as it was laid out for, whatever comes to be known of it.
-   const most=c.f.said&&c.face?Made.LIMIT*Math.max(1,c.spot.w/Made.WIDE):MOST,room=Math.min(most,(c.face||c.kind==='lost'||!c.f.excerpt&&waits(c.f))&&free?.(c)||most),high=c.spot.own?Math.min(c.spot.h,all):Math.min(Math.max(own,larger.get(c)||0),room);
+   const most=c.f.said&&c.face?Made.LIMIT*Math.max(1,c.spot.w/Made.WIDE):MOST,room=Math.min(most,(c.face||c.kind==='lost'||!c.f.excerpt&&waits(c.f))&&free?.(c)||most),high=c.spot.own&&!c.f.film?Math.min(c.spot.h,all):Math.min(Math.max(own,larger.get(c)||0),room);
    c.node.classList.remove('measured','plain');c.high=Math.max(c.f.said&&!c.spot.own?Made.low(c.f.said):LEAST,Math.round(high));c.old=false;c.whole=all;c.self=Math.min(own,most);
    c.tight=!c.spot.own&&c.self>room;
    if(c.at){const tall=Math.max(0,c.high-inner[i]);if(whole(c.f)&&!c.spot.own&&tall<c.at.all-1)c.at=smaller(c.at,tall,c.spot.w);c.face.style.height=tall+'px';lay(c)}
@@ -157,11 +188,13 @@ window.Cards=(()=>{
  }
 
  // ---- a name with no room for all of it keeps its end, by which it differs from the next one
+ // The line at the foot is no room for words.
+ const below=c=>c.high-(c.node.classList.contains('footed')&&c.over?.offsetHeight||0);
  const says=c=>c.name.querySelector('.cardName'),end=name=>{const last=nameEnd(name),more=last.length<5?nameEnd(name.slice(0,-last.length)):'';return more.length+last.length<=12?more+last:last};
  // In how many lines it has to be told, or 0 where all of it is there.
  function lines(c){
   const s=says(c);c.full=false;if(!s)return 0;if(c.name.classList.contains('small'))return !c.f.said?.note&&s.scrollWidth>s.clientWidth+1?1:0;
-  const {lineHeight,paddingTop}=getComputedStyle(c.name),line=parseFloat(lineHeight),day=c.name.querySelector('.cardDay')?.offsetHeight||0,room=Math.floor((c.high-parseFloat(paddingTop)-day)/line+.1),fit=clamp(room,1,parseInt(getComputedStyle(s).webkitLineClamp)||4);
+  const {lineHeight,paddingTop}=getComputedStyle(c.name),line=parseFloat(lineHeight),day=c.name.querySelector('.cardDay')?.offsetHeight||0,room=Math.floor((below(c)-parseFloat(paddingTop)-day)/line+.1),fit=clamp(room,1,parseInt(getComputedStyle(s).webkitLineClamp)||4);
   // Near by the name of its file stands below it, and is not pushed out.
   const more=c.name.querySelector('.cardMore')?.offsetHeight;if(more)s.style.setProperty('--above',clamp(Math.floor((c.high-parseFloat(paddingTop)-day-more-3)/line+.1),1,4));
   // From afar a note has as many lines as its card has room for, and none that its edge cuts through.
@@ -179,6 +212,8 @@ window.Cards=(()=>{
 
  // What no longer fits at this distance fades away below.
  function fade(cards){
+  // From afar a name is larger, and the picture it stands below smaller.
+  for(const c of cards)if(c.over){c.over.style.height=c.at?c.face.offsetHeight+'px':'';if(c.at)c.over.style.setProperty('--named',c.name.offsetHeight+'px')}
   const all=cards.filter(c=>c.inner),list=all.filter(c=>!c.face);all.forEach(uncut);
   for(const c of list)c.node.classList.remove('more','named');
   // A page simply ends where its card does: only words fade, and a name alone does not.
@@ -191,8 +226,8 @@ window.Cards=(()=>{
  // ---- pictures of the cards in sight, two at a time, the nearest to the middle first. `c.pic` is the one that stands,
  // `c.next` the one being drawn: it is seen only once it is there. Until then there stands what the card has.
  function want(cards){
-  waiting.length=0;
-  for(const c of cards)if(c.face&&(!c.pic||c.shown!==shows(c.f)||needs(c)>c.sharp*SHARP)&&!c.failed&&!c.next)waiting.push(c);
+  waiting.length=0;for(const c of cards)c.play?.look();
+  for(const c of cards)if(c.face&&!c.f.film&&(!c.pic||c.shown!==shows(c.f)||needs(c)>c.sharp*SHARP)&&!c.failed&&!c.next)waiting.push(c);
   next();
  }
  const shows=f=>JSON.stringify([f.read,f.face?.page||null]);
@@ -272,6 +307,6 @@ window.Cards=(()=>{
   const c={f,node:make('article','spaceCard'),spot:{...f.spot},high:f.spot.h,sign:null,pic:null,next:null};
   c.node.dataset.handle=f.handle;return c;
  }
- function drop(c){const i=waiting.indexOf(c);if(i>=0)waiting.splice(i,1);empty(c);c.node.remove()}
+ function drop(c){hush(c);const i=waiting.indexOf(c);if(i>=0)waiting.splice(i,1);empty(c);c.node.remove()}
  return {init(given,changed){host=given;resized=changed},make:card,fill,measure,fade,want,drop,size,faceOf,ink,stale(c){c.sign=null;c.failed=c.asked=c.again=false}};
 })();

@@ -5,11 +5,13 @@ mod facts;
 mod fax;
 mod formats;
 mod heif;
+mod jpeg_out;
 mod plain_pixels;
 mod shown;
 mod webp;
 
 pub use facts::{Shot, Taken, shot};
+pub use jpeg_out::jpeg_of;
 pub use shown::{Shown, bitmap, shown};
 use std::fmt;
 

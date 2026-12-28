@@ -649,7 +649,10 @@ fn a_changed_format_starts_a_new_index_from_the_files() {
         assert!(output.contains("new index: its format changed"), "{output}");
         assert!(output.contains(r#""readers_run":2"#), "{output}");
         assert!(
-            output.contains(&format!("you can delete {}", name(&old))),
+            output.contains(&format!(
+                "is removed once the new one is a week old and has everything: {}",
+                name(&old)
+            )),
             "{output}"
         );
         assert_eq!(tree(&old), kept);

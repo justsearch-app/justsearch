@@ -83,6 +83,8 @@ pub struct SearchIndex {
     mine: Option<Mine>,
     /// Resolve tool arguments against the index without following their paths on disk.
     recorded_names: bool,
+    /// Whether a newer program wrote here was asked when it was opened, and is not asked again.
+    one_round: bool,
     vectors: OnceLock<usize>,
     #[cfg(feature = "planted")]
     path: std::path::PathBuf,
@@ -118,6 +120,7 @@ impl SearchIndex {
             at,
             mine: None,
             recorded_names: false,
+            one_round: false,
             vectors: OnceLock::new(),
             #[cfg(feature = "planted")]
             path: name,
@@ -140,6 +143,13 @@ impl SearchIndex {
     /// The engine's index, pinned at the commit it was opened at.
     pub fn index(&self) -> &Index {
         &self.index
+    }
+
+    /// For one round of reads right after it was opened: opening it asked whether a newer program
+    /// wrote here, and none of the reads asks that again. Never for an index kept open for longer.
+    pub fn for_one_round(mut self) -> Self {
+        self.one_round = true;
+        self
     }
 
     /// For clients returning text citations only. This snapshot skips
@@ -467,11 +477,15 @@ pub fn search_with_word_evidence(
         let words = typed
             .as_ref()
             .map_or(request.question.as_str(), |t| &t.base);
+        let mails = filter.mails();
         answer.metadata.named = names.named(&request.question, &filter, |keys| {
-            let found =
-                index
-                    .index
-                    .rank_words(words, Some(keys), SearchOrder::Relevance, keys.len())?;
+            let among = jsr_engine::Within {
+                allowed: Some(keys),
+                mails: mails.as_ref(),
+            };
+            let found = index
+                .index
+                .rank_words(words, among, SearchOrder::Relevance, keys.len())?;
             Ok::<_, SearchError>(
                 (0..found.locations().count())
                     .map(|rank| found.place_key(rank).to_vec())
@@ -747,7 +761,15 @@ fn rank_using<'a>(
             if let Some(allowed) = &scope.allowed {
                 places.retain(|key| allowed.contains(key));
             }
-            let words = index.rank_words(words_query, Some(&places), order, keep)?;
+            let words = index.rank_words(
+                words_query,
+                jsr_engine::Within {
+                    allowed: Some(&places),
+                    ..scope.within()
+                },
+                order,
+                keep,
+            )?;
             (scope, Some(words))
         }
         (Mode::Words, None) => {
@@ -758,7 +780,7 @@ fn rank_using<'a>(
             let scope = index.search_scope(&filter, Some(query))?;
             let words = index.rank_words(
                 words_query,
-                scope.allowed.as_ref(),
+                scope.within(),
                 SearchOrder::Relevance,
                 if order == SearchOrder::Relevance {
                     keep.max(COMBINED_LIST)
@@ -778,7 +800,7 @@ fn rank_using<'a>(
         } else {
             keep
         };
-        let expanded = index.rank_words(wider, scope.allowed.as_ref(), order, keep)?;
+        let expanded = index.rank_words(wider, scope.within(), order, keep)?;
         words = Some(expanded.whole_matches_first(whole, keep)?);
     }
     // Other spellings of a word some file holds as typed: their files come
@@ -796,7 +818,7 @@ fn rank_using<'a>(
             .below
             .iter()
             .fold(question.to_owned(), |q, (_, other)| q + " " + other);
-        let expanded = index.rank_words(&wider, scope.allowed.as_ref(), order, keep)?;
+        let expanded = index.rank_words(&wider, scope.within(), order, keep)?;
         words = Some(expanded.below_typed(whole, &typed.below, &typed.foreign, keep)?);
     }
     // A word found through an other spelling, form or correction counts as
@@ -856,7 +878,7 @@ fn rank_using<'a>(
                 query,
                 limit,
                 exact,
-                allowed,
+                scope.within(),
             )?;
             if let Some(code) = code
                 && allowed.is_some()
@@ -884,7 +906,10 @@ fn rank_using<'a>(
                             query,
                             limit,
                             false,
-                            Some(&others),
+                            jsr_engine::Within {
+                                allowed: Some(&others),
+                                ..scope.within()
+                            },
                         )?
                         .0;
                 }
@@ -937,7 +962,7 @@ fn rank_using<'a>(
                     .1,
             );
         } else if words.is_none() || (asked == Mode::Both && order != SearchOrder::Relevance) {
-            words = Some(index.rank_words(words_query, allowed, order, keep)?);
+            words = Some(index.rank_words(words_query, scope.within(), order, keep)?);
         }
         let list = words
             .as_ref()
@@ -1076,7 +1101,7 @@ fn rank_using<'a>(
             more: end < count,
             covers: Coverage {
                 listed: index.summary.places,
-                text: index.summary.documents,
+                text: index.summary.findable(),
                 // Ranking can use a verified prefix, but it is not full coverage.
                 vectors: if plant("meaning-counts-partial-as-complete") {
                     vectors as u64
