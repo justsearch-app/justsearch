@@ -1,6 +1,5 @@
-//! Compressed sound (MP3, M4A, Ogg, Opus, FLAC, WMA): its samples come from a program the
-//! person's system has, sealed off (`jsr_sys::sealed`). Nothing here decodes, ships or fetches a
-//! decoder.
+//! Sound our own readers (`wav`, `packed`) cannot decode, as WMA, AMR and rare kinds of AAC: its
+//! samples come from a program the person's system has, sealed off (`jsr_sys::sealed`).
 use crate::{MINUTE, RATE, plant, sound::collect};
 use jsr_sys::Held;
 use std::{
@@ -70,11 +69,6 @@ fn ask() -> Result<(), String> {
 /// Whether this system can decode compressed recordings now.
 pub fn available() -> bool {
     decoder().is_ok()
-}
-
-/// Why it cannot.
-pub fn lacks() -> Option<String> {
-    decoder().err()
 }
 
 /// The samples of one minute (from 0) of the recording: none after its end.

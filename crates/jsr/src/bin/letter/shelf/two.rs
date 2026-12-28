@@ -2105,8 +2105,9 @@ fn a_space_with_anything_of_the_persons_in_it_is_theirs_whichever_window_steps_b
     Ok(())
 }
 
-/// The files that are there, by their contents: the first three are files, the others mails.
-struct Files([String; 6], Mails, Option<jsr_api::Settings>);
+/// The files that are there, by their contents: the first three are files, the others mails. And
+/// how often each of the files was written to.
+struct Files([String; 6], Mails, Option<jsr_api::Settings>, [u8; 3]);
 
 /// The mails of the mailbox as it is now, all of one name, and who reads it in which wording.
 struct Mails {
@@ -2124,11 +2125,7 @@ impl Files {
             reader: 0,
             wording: 0,
         };
-        Self(paths, mails, None)
-    }
-
-    fn print(what: usize) -> String {
-        format!("{what}f").repeat(32)
+        Self(paths, mails, None, [0; 3])
     }
 
     /// The first letter says which it is, whatever the reader makes of its words.
@@ -2139,7 +2136,7 @@ impl Files {
 
     fn contents(&self, what: usize) -> String {
         match what {
-            0..=2 => Self::print(what),
+            0..=2 => format!("{what}{:x}", 15 - self.3[what] % 16).repeat(32),
             // The mailbox has the same bytes for all of them.
             _ => format!("{:02x}", 160 + self.1.bytes % 90).repeat(32),
         }
@@ -2201,6 +2198,7 @@ impl Files {
             () if hidden && path.starts_with("Private/") => State::LeftOut,
             () if self.0[what] != path => State::Gone,
             () if kept.mail.is_some() && mail.is_none() => State::Gone,
+            () if what < 3 && kept.fingerprint != Some(self.contents(what)) => State::Changed,
             () => State::Same,
         };
         board.look(n);
@@ -2209,14 +2207,18 @@ impl Files {
             mail,
             lines: (1, 2),
         });
-        let print = match &kept.mail {
-            Some(_) => Some(self.contents(what)),
-            None => kept.fingerprint.clone(),
+        let print = match (&kept.mail, what) {
+            (None, 3..) => kept.fingerprint.clone(),
+            _ => Some(self.contents(what)),
+        };
+        let time = match state {
+            State::Changed => 100 + i64::from(self.3[what]),
+            _ => kept.mtime,
         };
         let now = Now {
             fingerprint: print,
             mail,
-            ..super::tests::now(None, kept.size, kept.mtime)
+            ..super::tests::now(None, kept.size, time)
         };
         let place = self.2.as_ref().and_then(|chosen| admitted(&kept, chosen));
         let looked = Looked {
@@ -2281,7 +2283,7 @@ fn contents(shelf: &Shelf) -> Vec<Vec<String>> {
 
 #[test]
 fn whatever_two_windows_do_with_moved_files_and_mails_no_card_is_lost_or_there_twice() -> Done {
-    let mut mended = 0;
+    let (mut mended, mut written) = (0, 0);
     for seed in 500..500 + games() * 4 {
         let mut dice = Dice(0x9E37_79B9_7F4A_7C15 ^ seed);
         let home = Home::new(&format!("moved{seed}"))?;
@@ -2316,7 +2318,7 @@ fn whatever_two_windows_do_with_moved_files_and_mails_no_card_is_lost_or_there_t
                 kept.map(|(n, file)| (*n, file.state, file.space, file.kept.clone()))
                     .collect()
             };
-            match dice.throw(12) {
+            match dice.throw(13) {
                 0 | 1 => {
                     let folder = ["", "Old/", "Private/"][dice.throw(3)];
                     files.0[what] = match what {
@@ -2373,6 +2375,19 @@ fn whatever_two_windows_do_with_moved_files_and_mails_no_card_is_lost_or_there_t
                     files.mailbox(&mut dice);
                     files.looks(shelf, hidden);
                 }
+                // Also one that was given a new place is written to afterwards. A window only
+                // notices that, or the person uses what is in it now.
+                11 => {
+                    files.3[what % 3] += 1;
+                    files.looks(shelf, hidden);
+                    let changed = |(n, ..): &&(u64, _, _, _)| {
+                        shelf.board().files[n].state == State::Changed && what > 2
+                    };
+                    for (n, ..) in cards.iter().filter(changed) {
+                        written += 1;
+                        act(Action::Seen { handle: handle(*n) });
+                    }
+                }
                 _ if dice.throw(2) == 0 => shelf.news(&home.1),
                 _ => assert!(shelf.write(&home.1), "seed {seed}, step {step}"),
             }
@@ -2401,7 +2416,7 @@ fn whatever_two_windows_do_with_moved_files_and_mails_no_card_is_lost_or_there_t
         assert_eq!(contents(&windows[0]), contents(&windows[1]), "seed {seed}");
         assert_eq!(lies(&windows[0]), lies(&windows[1]), "seed {seed}");
     }
-    assert!(mended > 0);
+    assert!(mended > 0 && written > 0);
     Ok(())
 }
 

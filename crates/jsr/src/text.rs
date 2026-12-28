@@ -7,7 +7,7 @@ use jsr_api::{
 use jsr_engine::{Folder, Index, Result, format_path, plant};
 use std::{
     ffi::{OsStr, OsString},
-    io::Write,
+    io::{IsTerminal, Write},
 };
 
 pub(super) const USAGE: &str = "text [--jump PASSAGE | --around LINE | --lines START:END] [--json [--from-byte N] [--version V]] [--hex] <index> [<folder>] <path>";
@@ -207,16 +207,13 @@ fn text_one(dir: &OsStr, folder: Option<&OsStr>, path: &OsStr, asked: &Asked) ->
             )?;
             let mut out = std::io::stdout().lock();
             if asked.json {
-                writeln!(
-                    out,
-                    "{}",
-                    jsr_engine::json::Obj::new()
-                        .str("jump", token)
-                        .str("text", &passage)
-                        .finish()
-                )?;
+                let row = jsr_engine::json::Obj::new()
+                    .str("jump", token)
+                    .str("text", &passage)
+                    .finish();
+                writeln!(out, "{}", row_for_reader(row, out.is_terminal()))?;
             } else {
-                out.write_all(passage.as_bytes())?;
+                out.write_all(for_reader(&passage, out.is_terminal()).as_bytes())?;
             }
             out.flush()?;
             Ok::<_, jsr_api::Error>(0)
@@ -251,7 +248,8 @@ fn text_json(
     let index = open(dir)?;
     let reading = read(&index, &request)?;
     let mut out = std::io::stdout().lock();
-    writeln!(out, "{}", reading.json())?;
+    let row = row_for_reader(reading.json(), out.is_terminal());
+    writeln!(out, "{row}")?;
     out.flush()?;
     Ok(if reading.text.is_none() { 5 } else { 0 })
 }
@@ -287,7 +285,10 @@ fn text_plain(dir: &OsStr, folder: Option<&OsStr>, path: &OsStr, asked: &Asked) 
         }
         Err(error) => return Err(error.into_engine()),
     };
-    eprintln!("{}", reading.row);
+    eprintln!(
+        "{}",
+        row_for_reader(reading.row.clone(), std::io::stderr().is_terminal())
+    );
     if let Some(m) = &reading.mails_from {
         // A mailbox with more text than the bound keeps its newest mails.
         match &m.since {
@@ -321,12 +322,38 @@ fn text_plain(dir: &OsStr, folder: Option<&OsStr>, path: &OsStr, asked: &Asked) 
                 slice.total,
                 slice.text.len()
             );
-            out.write_all(slice.text.as_bytes())?;
+            out.write_all(for_reader(&slice.text, out.is_terminal()).as_bytes())?;
         }
-        None => out.write_all(text.as_bytes())?,
+        None => out.write_all(for_reader(text, out.is_terminal()).as_bytes())?,
     }
     out.flush()?;
     Ok(0)
+}
+
+/// The text as it is for a program or a file. A terminal acts on control characters, so there
+/// they are shown instead.
+fn for_reader(text: &str, terminal: bool) -> std::borrow::Cow<'_, str> {
+    let acts = |ch| crate::mcp::output::control(ch) && !matches!(ch, '\n' | '\t');
+    if !terminal || !text.contains(acts) || plant("text-acts-on-the-terminal") {
+        return text.into();
+    }
+    let mut shown = String::with_capacity(text.len());
+    for ch in text.chars() {
+        if acts(ch) {
+            shown.extend(ch.escape_default());
+        } else {
+            shown.push(ch);
+        }
+    }
+    shown.into()
+}
+
+/// The same for a row of JSON, which stays the same JSON.
+fn row_for_reader(row: String, terminal: bool) -> String {
+    if !terminal || plant("text-acts-on-the-terminal") {
+        return row;
+    }
+    crate::mcp::output::json_shown(&row)
 }
 
 fn only_folder(index: &Index) -> Result<&Folder> {
@@ -406,5 +433,28 @@ fn append_recorded_folders(index: &Index, message: &mut String) {
     let count = index.folders.len();
     if count > 10 {
         message.push_str(&format!("\n  ({} more)", count - 10));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_terminal_is_shown_control_characters_and_a_file_gets_them_as_they_are() {
+        let text = "one\ttab\n\u{1b}]0;x\u{7}two\u{9b}2J\u{202e}drei é";
+        assert_eq!(for_reader(text, false), text);
+        let shown = for_reader(text, true);
+        assert_eq!(
+            shown,
+            "one\ttab\n\\u{1b}]0;x\\u{7}two\\u{9b}2J\\u{202e}drei é"
+        );
+        assert_eq!(for_reader("plain\n", true), "plain\n");
+        let row = "{\"why\":\"a\u{7f}b\u{9b}c\u{202e}é\"}";
+        assert_eq!(row_for_reader(row.into(), false), row);
+        let shown = row_for_reader(row.into(), true);
+        assert_eq!(shown, r#"{"why":"a\u007fb\u009bc\u202eé"}"#);
+        let same = |text| serde_json::from_str::<serde_json::Value>(text).unwrap();
+        assert_eq!(same(&shown), same(row));
     }
 }

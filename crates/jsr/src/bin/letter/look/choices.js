@@ -48,11 +48,39 @@ function rebuildControl(){
  }
  keepUp(sync);return gate;
 }
+// Beside it: what was read from files that are gone goes now instead of a week later.
+function forgetControl(){
+ const gate=make('section','forgetControl'),open=button(t('Forget deleted files…'),()=>{editing.confirmForget=true;sync();ask.ask()},'act quiet');
+ const ask=askFirst([t('JustSearch forgets the text of deleted files and earlier versions by itself after one to two weeks, or about a month when many files go at once. Forget now doesn’t wait.'),
+   t('Files on a drive that isn’t connected stay searchable. Backups and what an assistant has already received are not changed.')],
+  [t('Cancel'),()=>{editing.confirmForget=false;sync();open.focus()}],
+  [t('Forget now'),()=>{
+   if(!editing.confirmForget)return;
+   editing.confirmForget=false;editing.forgetSent=true;status.forgetting='going';sync();note.focus({preventScroll:true});
+   send({kind:'forget'});
+  }]);
+ const note=make('p');note.tabIndex=-1;note.setAttribute('role','status');
+ gate.append(open,ask,note);
+ const said={going:t('Forgetting…'),done:t('Forgotten.'),later:t('Not everything could go yet. The next checks try again.'),
+  room:t('There is not enough free space on the disk to do this.'),failed:t('That didn’t work. The next check tries again.')};
+ function sync(){
+  if(!editing)return;
+  const going=status.forgetting==='going';
+  gate.hidden=status.index?.found!=='ok'||!status.folders?.length;
+  open.disabled=going;open.hidden=!!editing.confirmForget;ask.hidden=!editing.confirmForget;
+  // What the last time ended with says nothing about the question that is open now.
+  const text=!editing.confirmForget&&(going||editing.forgetSent)?said[status.forgetting]||'':'';
+  if(note.textContent!==text)note.textContent=text;
+ }
+ keepUp(sync);return gate;
+}
 // What settings leave out until told otherwise, by what it guards: [['passwords',[…]],…], from crates/settings.
 const leftOutByDefault=()=>status?.leftOutByDefault||[],knownNames=()=>leftOutByDefault().flatMap(([,all])=>all);
+// All that programs store in a home folder stands there as one (desk.rs PROGRAMS).
+const PROGRAM_FILES='/programs',nameLeftOut=v=>v===PROGRAM_FILES?t('What programs store'):v;
 // The same in a few words, one for each group: it is named only while all of its names are left out.
 function leftOutParts(entries){
- const known=knownNames(),own=entries.filter(v=>!known.includes(v)),big=w=>w[0].toUpperCase()+w.slice(1);
+ const known=knownNames(),own=entries.filter(v=>!known.includes(v)).map(nameLeftOut),big=w=>w[0].toUpperCase()+w.slice(1);
  const words=leftOutByDefault().flatMap(([name,all])=>{const n=all.filter(v=>entries.includes(v)).length;return n?[big(told(n<all.length?'some '+name:name))]:[]});
  // A few of their own by their names, more of them as a number.
  return [...words,...own.length>3?[words.length?t('{n} more',{n:num(own.length)}):many(own.length,'{n} name','{n} names')]:own];
@@ -91,7 +119,7 @@ function omissionFields({entries,was,folder=null,name=''},example,changed=()=>{}
       if(name)box.append(make('span','',told(name).replace(/^./u,c=>c.toUpperCase())));
       for(const v of names){
          const on=entries.includes(v),b=button('',e=>{if(!slipped(e))press(v,b)},'chip'+(on?'':' out'));
-         b.append(make('bdi','',v),icon(on?'clear':'undo'));b.setAttribute('aria-label',t(on?'Include {name} again':'Leave out {name} again',{name:v}));
+         b.append(make('bdi','',nameLeftOut(v)),icon(on?'clear':'undo'));b.setAttribute('aria-label',t(on?'Include {name} again':'Leave out {name} again',{name:nameLeftOut(v)}));
          box.append(b);
       }
    };
@@ -107,7 +135,7 @@ function folderNote(f){
      f.inside?t('Another folder you chose holds it too, so it is still searched when you remove it here.'):
      f.excluded?t('Left out by {name}',{name:f.excluded}):f.choice?t('New folder.'):
      ({complete:f.last?t('Last checked {when}',{when:localMoment(f.last)}):'',incomplete:t('Not every file in it could be reached.'),
-       'leaving':t('No longer searched. {stays}',{stays:READ_STAYS}),
+       'leaving':t('No longer searched. {read}',{read:READ_GOES}),
        'not-seen':f.last?t('This folder can’t be reached. Connect its drive, then choose Check now. Its files can still be found.'):
           t('Nothing was found in it yet. If it is on a drive, connect the drive, then choose Check now.'),
        never:t('Not checked yet'),'left-out':t('Left out')})[f.look];

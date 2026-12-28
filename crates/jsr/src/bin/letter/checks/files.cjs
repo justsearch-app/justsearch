@@ -21,12 +21,13 @@ const plants={
  'chosen-bar-stays-short':["for(const n of spare)n.hidden=false;","",'look/layout.js'],
  'space-bar-unmeasured-after-choosing':["if(was!==stood())host.slim?.();return","return",'workspace.js'],
  'larger-type-not-measured':["Surface.retype();Layout.sheets()","Surface.retype()",'look/choices.js'],
+ 'covered-cards-play-on':["if(r.covered)FileView.hush?.();","",'look/layout.js'],
  'covered-cards-in-reach':["$('canvasGround').inert=r.covered","$('canvasGround').inert=false",'look/layout.js'],
  'properties-of-a-later-search':["Properties.open(row,()=>list.rows.includes(row))","Properties.open(row)",'look/menu.js'],
  'properties-offered-always':["['docx','mail'].includes(row.kind)","['docx','mail','xlsx'].includes(row.kind)",'look/properties.js'],
  'other-file-begins-at-itself':["if(list.holdNext.always)passOver();","",'look/files.js'],
  'other-file-left-unfolded':[" Opened.close(true);select(at);\n"," select(at);\n",'look/files.js'],
- 'other-file-found-first':["list.ranked.find(r=>!isHeld(r))||","",'look/results.js'],
+ 'other-file-found-first':["ranked.find(r=>!isHeld(r))||","",'look/results.js'],
  'mail-held-as-its-mailbox':["identityOf(row)===identityOf(list.held)","same(row,list.held)",'look/results.js'],
  'mail-compared-as-its-mailbox':["words:[],mail,come:","words:[],come:",'look/files.js'],
  'mail-held-without-its-name':["foundMail(row)?mailSubject(row):row.file.name","row.file.name",'look/results.js'],
@@ -39,6 +40,8 @@ const plants={
 const {scene,Node,tipOf,homeSpace,keptFile,paperRow,NONE,laid}=require('./scene.cjs')(plants);
 const spacePlants={
  'space-leaving-on-pointing':["words+(f.state==='left-out'&&f.space!=null?'. '+(f.marked?t('It leaves the Space when JustSearch closes, with its drawings.'):t('It leaves the Space when JustSearch closes.')):''),more,","words,more+' It leaves the Space when JustSearch closes.',",'look/files.js'],
+ 'copied-texts-as-files':["files=count-mails-passages","files=count",'look/space.js'],
+ 'copied-missing-unsaid':["capital(t('{what} copied',{what}))]:[]),...left(rest)]","capital(t('{what} copied',{what}))]:[])]",'look/space.js'],
  'copy-files-beside-a-passage-as-names':["passages=list=>list.every(","passages=list=>list.some(",'look/space.js'],
  'copy-loses-one-unsaid':["...Object.entries(lost).map(","...[].map(",'look/space.js'],
  'copy-by-the-cards-alone':["Surface.picked().length?Surface.picked():card?[card]:[]","card?[card]:[]",'look/space.js'],
@@ -204,6 +207,9 @@ test('a file opened with nothing kept stands in the middle, and keeping it moves
 test('in a small window an open file has all of it, and the cards behind it are out of reach',()=>{
  const s=laid({wide:640});s.run("Space.openFile('s:1')");assert.deepEqual([s.pane().x,s.pane().w,s.els.canvasGround.inert],[8,624,true]);
  s.press();s.run("Space.closePassing()");s.els.spaceBody.children[0]?.children[0].querySelectorAll('button').at(-1).click();assert.equal(s.els.canvasGround.inert,false);
+});
+test('what plays on a card that an open file covers stops, and beside the file it plays on',()=>{
+ for(const [wide,stops] of [[640,true],[1500,false]]){let hushed=0;const s=laid({wide});s.run('FileView').hush=()=>hushed++;s.run("Space.openFile('s:1')");assert.equal(hushed>0,stops)}
 });
 test('where the words of the Space\'s bar do not fit beside an open file, it keeps those without another way',()=>{
  const s=laid(),bar=s.els.canvasDock,tight=()=>s.els.work.classList.contains('tight');s.run("Space.openFile('s:1')");assert.equal(tight(),false);
@@ -535,9 +541,10 @@ test('cards with a file are copied as files by naming the cards, and what is not
  const asks=()=>JSON.parse(JSON.stringify(d.actions().filter(a=>a.op==='copy')));
  d.Space.copy(['s:1','s:3']);assert.deepEqual(asks(),[{op:'copy',cards:['s:1','s:3']}]);assert.deepEqual([boxes,d.told],[0,[]],'said once it is done');
  const menu=list=>{d.Space.cardMenu(list[0],list,1,1);return d.document.body.querySelectorAll('.spaceMenu').at(-1).querySelectorAll('button').map(b=>b.attrs['aria-label']||b.textContent).filter(n=>/^Copy/u.test(n))};
- assert.deepEqual([menu(['s:1','s:2']),menu(['s:3','s:3'])],[['Copy'],['Copy with sources']]);
- const come=copied=>{d.Space.received({copied:{ok:true,count:0,text:false,missing:[],leftOut:0,...copied}});return d.told.at(-1)};
- assert.equal(come({count:1}),'Copied');assert.equal(come({count:2}),'2 files copied');assert.equal(come({count:2,text:true}),'2 cards copied');
+ assert.deepEqual([menu(['s:1','s:2']),menu(['s:1','s:3']),menu(['s:3','s:3'])],[['Copy'],['Copy'],['Copy with sources']]);
+ const come=copied=>{d.Space.received({copied:{ok:true,count:0,missing:[],leftOut:0,...copied}});return d.told.at(-1)};
+ assert.equal(come({count:1}),'Copied');assert.equal(come({count:2}),'2 files copied');for(const [of,words] of [[[10,1,0],'9 files and the text of 1 mail copied'],[[2,1,0],'1 file and the text of 1 mail copied'],[[2,2,0],'The text of 2 mails copied'],
+  [[4,1,1],'2 files, the text of 1 mail and the text of 1 passage copied'],[[5,0,3],'2 files and the text of 3 passages copied']])assert.equal(come({count:of[0],mails:of[1],passages:of[2]}),words);
  assert.equal(come({count:1,missing:[['gone','a.pdf'],['away','b.pdf'],['gone','c.pdf']],leftOut:2}),'Copied. Moved or deleted: a.pdf, c.pdf. Its folder can’t be reached: b.pdf. Left out of Search: 2 files');
  assert.equal(come({missing:['a','b','c','d','e'].map(n=>['gone',n])}),'Moved or deleted: a, b, c and 2 more');
  assert.equal(come({ok:false,count:1}),'Copying didn’t work');

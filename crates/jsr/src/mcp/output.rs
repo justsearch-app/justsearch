@@ -25,7 +25,7 @@ pub(super) fn marked(out: &mut String, marker: &str) {
     }
 }
 
-fn control(ch: char) -> bool {
+pub(crate) fn control(ch: char) -> bool {
     ch.is_control()
         || matches!(ch, '\u{2028}' | '\u{2029}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
 }
@@ -42,20 +42,27 @@ pub(super) fn safe_line(text: &str) -> String {
     line
 }
 
+/// As a JSON string, with every character escaped that could move or turn what is around it.
+pub(crate) fn as_json(text: &str) -> String {
+    json_shown(&serde_json::Value::String(text.into()).to_string())
+}
+
+/// JSON on one line, with the same characters escaped: they only stand inside its strings.
+pub(crate) fn json_shown(json: &str) -> String {
+    let mut shown = String::with_capacity(json.len());
+    for ch in json.chars() {
+        if control(ch) {
+            let _ = write!(shown, "\\u{:04x}", ch as u32);
+        } else {
+            shown.push(ch);
+        }
+    }
+    shown
+}
+
 pub(super) fn name(label: &str, bytes: &[u8]) -> String {
     match std::str::from_utf8(bytes) {
-        Ok(text) => {
-            let quoted = serde_json::Value::String(text.into()).to_string();
-            let mut shown = String::new();
-            for ch in quoted.chars() {
-                if control(ch) {
-                    let _ = write!(shown, "\\u{:04x}", ch as u32);
-                } else {
-                    shown.push(ch);
-                }
-            }
-            format!("{label}={shown}")
-        }
+        Ok(text) => format!("{label}={}", as_json(text)),
         Err(_) => format!("{label}_hex={}", jsr_engine::hex(bytes)),
     }
 }
@@ -92,17 +99,31 @@ pub(super) fn gap(
             Some(day) => format!("only mails from {} on were read", safe_line(day)),
             None => format!("only {} of its mails were read", m.count),
         },
-        None if outcome.starts_with("cut") => "only part was read".into(),
-        None if outcome.starts_with("over ") => {
-            "reading limit reached before any text was saved".into()
-        }
-        None if outcome == "died" || outcome == "failed" || outcome.starts_with("failed ") => {
-            "could not be read".into()
-        }
-        None if outcome.starts_with("unopened") => "not opened yet".into(),
-        None => "reading incomplete".into(),
+        None => in_words(outcome).into(),
     };
     format!("{} {}: {why}", name("folder", folder), name("path", path))
+}
+
+/// An outcome as an assistant is told it: a reader's own reason only in fixed words.
+fn told(outcome: &str) -> String {
+    if outcome.starts_with("failed ") && !plant("mcp-tells-reader-words") {
+        in_words(outcome).into()
+    } else {
+        safe_line(outcome)
+    }
+}
+
+/// What became of a reading, never with the reader's own words: those can hold text from the file.
+fn in_words(outcome: &str) -> &'static str {
+    match () {
+        () if outcome.starts_with("cut") => "only part was read",
+        () if outcome.starts_with("over ") => "reading limit reached before any text was saved",
+        () if outcome == "died" || outcome == "failed" || outcome.starts_with("failed ") => {
+            "could not be read"
+        }
+        () if outcome.starts_with("unopened") => "not opened yet",
+        () => "reading incomplete",
+    }
 }
 
 fn yes_no(yes: bool) -> &'static str {
@@ -740,12 +761,8 @@ pub(super) fn read(answer: &Reading, request: &ReadRequest) -> String {
         text.push_str("The file changed since the search.\n");
     }
     let Some(piece) = &answer.piece else {
-        let _ = writeln!(
-            text,
-            "Commit {} | No stored text: {}",
-            answer.commit,
-            safe_line(&answer.outcome),
-        );
+        let why = told(&answer.outcome);
+        let _ = writeln!(text, "Commit {} | No stored text: {why}", answer.commit);
         return bounded(text, "Result cut. Run jsr text mine for the full answer.");
     };
     if piece.text.is_empty() {
@@ -919,7 +936,7 @@ pub(super) fn glance(
         out.push_str(" | holds text hidden in normal view");
     }
     let Some(piece) = answer.piece.as_ref().filter(|piece| !piece.text.is_empty()) else {
-        let _ = writeln!(out, " | no text: {}", short(&answer.outcome, 60));
+        let _ = writeln!(out, " | no text: {}", short(&told(&answer.outcome), 60));
         return out;
     };
     out.push('\n');
@@ -1010,27 +1027,42 @@ pub(super) fn state(state: &StateView) -> String {
     }
     let footer = "Result cut. Run jsr state for the full state.";
     let room = limit() - footer.len() - 1;
-    crate::personal::state::lines(
-        &state.json,
-        state.mains_only,
-        &state.no_longer_here,
-        |line| {
-            if !cut {
-                let line = safe_line(&line.to_string());
-                if line.starts_with("  Model ")
-                    && line.ends_with(" not asked")
-                    && !plant("mcp-state-lists-unasked-models")
-                {
-                    unasked += 1;
-                    return;
-                }
-                cut = text.len() + line.len() + 1 > room;
-                if !cut {
-                    let _ = writeln!(text, "{line}");
-                }
+    // The reasons are counted under fixed words here, too; jsr state gives them as they are.
+    let mut json = state.json.clone();
+    if let Some(failed) = json["files"]["failed"].as_object_mut()
+        && !plant("mcp-tells-reader-words")
+    {
+        let mut counts: std::collections::BTreeMap<&str, u64> = Default::default();
+        for (reason, n) in std::mem::take(failed) {
+            let told = match reason.as_str() {
+                bound if bound.starts_with("over ") => in_words(bound),
+                unopened if unopened.starts_with("unopened ") => in_words(unopened),
+                _ => "could not be read",
+            };
+            *counts.entry(told).or_default() += n.as_u64().unwrap_or_default();
+        }
+        failed.extend(
+            counts
+                .into_iter()
+                .map(|(why, n)| (why.to_owned(), n.into())),
+        );
+    }
+    crate::personal::state::lines(&json, state.mains_only, &state.no_longer_here, |line| {
+        if !cut {
+            let line = safe_line(&line.to_string());
+            if line.starts_with("  Model ")
+                && line.ends_with(" not asked")
+                && !plant("mcp-state-lists-unasked-models")
+            {
+                unasked += 1;
+                return;
             }
-        },
-    );
+            cut = text.len() + line.len() + 1 > room;
+            if !cut {
+                let _ = writeln!(text, "{line}");
+            }
+        }
+    });
     let files = &state.json["files"];
     let some = |n: &serde_json::Value| n.as_u64().is_some_and(|n| n > 0);
     if !cut

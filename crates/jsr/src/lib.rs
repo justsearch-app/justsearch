@@ -33,6 +33,10 @@ fn usage(message: &str) -> Error {
 fn text(s: &OsStr) -> Result<&str> {
     s.to_str().ok_or_else(|| usage("expected text argument"))
 }
+#[cfg(all(feature = "planted", windows))]
+#[doc(hidden)]
+pub use reader_rights::walls;
+
 /// `jsr`: the command line.
 pub fn main() -> ExitCode {
     std::panic::set_hook(Box::new(|_| {}));
@@ -188,7 +192,7 @@ fn command_help(cmd: &str) -> Option<String> {
         ),
         "rebuild" => (
             "rebuild [--light] [options] | rebuild --keep-serving",
-            "Plain rebuild makes a damaged personal index again from your files, using the same slice and options as run; it refuses a sound index. With --keep-serving, prepare a separate index while the current one keeps answering. Your preceding index and original files are kept.",
+            "Plain rebuild makes a damaged personal index again from your files, using the same slice and options as run; it refuses a sound index. With --keep-serving, prepare a separate index while the current one keeps answering. Your original files are never touched. The preceding index is removed once the new one is a week old and has everything it had.",
         ),
         "state" => (
             "state [--json]",
@@ -226,7 +230,7 @@ fn command_help(cmd: &str) -> Option<String> {
         ),
         "folders" => (
             "folders [--json]",
-            "Show the chosen folders and working set. Change them with add <folder>, remove <folder>, leave-out <folder> <entry>, or take-in <folder> <entry>. Relocate a renamed folder with relocate <missing old folder> <existing new folder>; its own rules move with the choice, not the files. Use first <chosen folder> to prepare it first, or normal-order to clear that priority.",
+            "Show the chosen folders and working set. Change them with add <folder>, remove <folder>, leave-out <folder> <entry>, or take-in <folder> <entry>. Of a home folder, what programs store directly in it (AppData and names that begin with a dot) is left out; with-programs <folder> takes it in, without-programs <folder> leaves it out. Relocate a renamed folder with relocate <missing old folder> <existing new folder>; its own rules move with the choice, not the files. Use first <chosen folder> to prepare it first, or normal-order to clear that priority.",
         ),
         "settings" => (
             "settings [--json]",
@@ -237,7 +241,7 @@ fn command_help(cmd: &str) -> Option<String> {
         "dump" => ("dump <index>", "Dump index contents."),
         "forget" => (
             "forget <index>",
-            "Compact the index and remove unheld data.",
+            "Compact the index and remove unheld data. For your own index, forget mine: the text of files that are gone, now instead of a week later. Files on a drive that is not connected keep theirs.",
         ),
         "drop" => ("drop <folder> <index>", "Remove a recorded folder."),
         "read" => (
@@ -383,7 +387,9 @@ fn command(args: &[OsString]) -> Result<u8> {
             let [dir] = rest else {
                 return Err(usage("forget <index-dir>"));
             };
-            personal::refuse_mine(dir)?;
+            if dir == "mine" && !jsr_engine::plant("forget-mine-is-refused") {
+                return personal::forget();
+            }
             let (records, bytes, held) =
                 Engine::open(Path::new(dir), Options::default())?.forget()?;
             println!(
@@ -640,6 +646,18 @@ fn helper(args: &[OsString]) -> Result<u8> {
     }
     if kind == jsr_engine::SOUND {
         return sound::helper(rest);
+    }
+    #[cfg(all(feature = "planted", windows))]
+    if let [word, name, port] = rest
+        && kind == "media"
+        && word == "walls"
+    {
+        print!("{}", walls(text(name)?, text(port)?));
+        return Ok(0);
+    }
+    #[cfg(windows)]
+    if kind == "media" {
+        return Ok(jsr_scans::playing::helper(rest));
     }
     let native_only =
         jsr_scans::container(text(kind)?) && rest.last().is_some_and(|s| s == "native-only");

@@ -7,7 +7,7 @@ const isImage=row=>row?.kind==='video'||row?.kind==='picture'&&!row.opening?.rec
 // One that only the meaning of a few words on it brings is a row like any paper, unless the
 // person asked for pictures. Looking like the question too makes it certain.
 // A row in sight or in use when the line comes stays a row (`stays`).
-const isCertain=row=>isImage(row)&&!row.meant,isSure=row=>isCertain(row)&&!row.stays,isProven=row=>row.meant===false&&!row.stays;
+const isCertain=row=>isImage(row)&&!row.meant&&!row.less,isSure=row=>isCertain(row)&&!row.stays,isProven=row=>row.meant===false&&!row.stays;
 const rowHeight=()=>look.larger?160:136;
 // Decided once per search from its first dozen, so that nothing jumps when more arrive.
 function wayFor(ranked){
@@ -23,7 +23,8 @@ function placed(ranked){
  if(list.way==='rows'&&(list.alike.length||ranked.some(isProven))&&look.previews)list.way='line';
  if(list.way==='line'&&(!list.more||ranked.length>=PORTION)&&ranked.slice(0,PORTION).every(r=>isImage(r)&&!r.stays))list.way='page';
  list.beyond=0;
- if(list.way==='rows')return [[],[...ranked,...list.alike]];
+ const near=ranked.filter(r=>!r.less).length;
+ if(list.way==='rows')return [[],[...ranked.slice(0,near),...list.alike,...ranked.slice(near)]];
  const images=[...ranked.filter(isSure),...list.alike],others=ranked.filter(r=>!isSure(r));
  if(list.images)return [[...ranked.filter(isCertain),...list.alike],[]];
  if(list.way==='page'){
@@ -132,16 +133,28 @@ function arrange(){
  const before=list.rows,chosen=before[list.index];
  const pile=list.beyond?list.tiles-1:-1,beyond=list.beyond;
  list.alike=lookAlikes(list.alike);
- const [tiles,rows]=placed(list.ranked);
+ // In a list by days as well, what has little to do with the question comes last.
+ const ranked=[...list.ranked.filter(r=>!r.less),...list.ranked.filter(r=>r.less)];
+ const [tiles,rows]=placed(ranked);
  list.tiles=tiles.length;list.rows=[...tiles,...rows];
  const stale=i=>beyond!==list.beyond&&(i===pile||isPile(i));
  for(const [i,node] of list.mounted)if(list.rows[i]!==before[i]||stale(i)){node.remove();list.mounted.delete(i)}
  // The file that waits to be compared is no answer to what goes with it: the first other one is.
- list.index=Math.max(0,list.rows.indexOf(chosen||list.ranked.find(r=>!isHeld(r))||list.ranked[0]));
+ list.index=Math.max(0,list.rows.indexOf(chosen||ranked.find(r=>!isHeld(r))||ranked[0]));
+ // An image that has to do with the question folds away what hardly has: no row in there stays the
+ // chosen one unseen. The first that is seen is chosen instead, or all stay where a hand was on them.
+ const shown=shownRows();
+ if(shown&&list.index>=shown){const first=list.rows.findIndex(r=>!isHeld(r));if(list.handled||first<0||first>=shown)list.all=true;else list.index=first}
  Opened.follow();
  list.peek=null;
 }
-const shownRows=()=>list.all?list.rows.length:Math.min(list.rows.length,list.tiles+ROWS);
+// First the best few, then all that have to do with the question, then those that have little: each a press further.
+// Where nothing has more to do with it, the closest stand there at once.
+function shownRows(){
+ const n=list.rows.length;if(list.all===true)return n;
+ const less=list.rows.findIndex((r,i)=>i>=list.tiles&&r.less),near=less>0?less:n;
+ return list.all?near:Math.min(near,list.tiles+ROWS);
+}
 function redrawRows(){for(const n of list.mounted.values())n.remove();list.mounted.clear();commandState=[]}
 function columns(width){return Math.max(3,Math.floor((width+TILE_GAP)/(172+TILE_GAP)))}
 function layOut(){
@@ -232,6 +245,7 @@ function lostFace(row,data){
 // Why a file shows no words, as a small sign, with two words where the person can do something; its sentence stands in the tooltip.
 function stateSign(row,f){
  const why=Item.wordless(row,f.worded);if(!why)return null;
+ if(why.sign==='clock')return Waiting.sign(row);
  const sign=make('span','state');sign.append(icon(why.sign),why.words);sign.dataset.tip=why.more;return sign;
 }
 // A picture came, or none can be drawn: what its row says may change.
@@ -335,22 +349,28 @@ function shortName(name,room=Math.floor(rowRoom().name*1.8)){
  return name.slice(0,Math.max(4,room-end.length-2)).trimEnd()+' … '+end.replace(/^[\s_-]+/u,'');
 }
 const sameName=row=>list.rows.some(r=>r!==row&&r.file.name===row.file.name);
-// What tells results of one name apart, beside the name: the folder, or of a mail its sender and day.
-// The day also stands there when the search asked for it, but not beside the day a document says of itself.
+// What tells results of one name apart, beside the name: the folder, or of a mail its sender. A mail always says its
+// day. That of a file also stands there when the search asked for it, but not beside the day a document says of itself.
 function asideOf(row,f,folder,below){
  // The day a saved mail's file was changed is not the day it was sent.
- const date=!f.mail&&row.kind!=='mail'&&row.kind!=='msg'||f.mail?.date?f.date:'',day=askedDay(f.when)&&!ownDayOf(row,below)?date:'';
+ const date=!f.mail&&row.kind!=='mail'&&row.kind!=='msg'||f.mail?.date?f.date:'',own=ownDayOf(row,f,below),listed=listedDay(row);
+ const day=listed?listed.own?'':listed.said:askedDay(f.when)&&!own?saidDay(row,f,date):'';
  if(!f.mail)return [insideOf(f),sameName(row)&&folder,day].filter(Boolean).join(', ');
  const alike=list.rows.some(r=>r!==row&&mailSubject(r)===f.topic);
- return [alike&&!below.includes(f.mail.sender||'-')&&f.mail.sender,(alike||day)&&date].filter(Boolean).join(', ');
+ return [alike&&!below.includes(f.mail.sender||'-')&&f.mail.sender,date?!below.includes(date)&&date:!own&&day].filter(Boolean).join(', ');
 }
-// The day a document says of itself, unless its words below say it already. A filter by day goes by the day the file
-// was changed: then that one stands there.
-function ownDayOf(row,below){
- const clue=deskClues.applied(),own=clue.when||clue.newest?'':writtenDay(row);
- return own&&![own,compact(row.dated.line)].some(said=>below.includes(said))?own:'';
+// The day a file was changed is said as that, so that nobody takes it for the day of what is written in it.
+const saidDay=(row,f,date)=>date&&!f.mail&&!row.taken?t('Changed {day}',{day:date}):date;
+// The day a document says of itself, unless its words below say it already; in a list by days the one it is listed by.
+function ownDayOf(row,f,below){
+ const listed=listedDay(row),own=listed?listed.own&&!f.mail?.date?listed.said:'':writtenDay(row,f.mail);
+ return own&&![own,!listed&&compact(row.dated.line||'')].some(said=>said&&below.includes(said))?own:'';
 }
-function ownDayNode(row,own){const n=make('bdi','apart own',own);n.dataset.tip=t('In the file: “{words}”',{words:compact(row.dated.line)});return n}
+// Where it was taken from is said on pointing.
+function ownDayNode(row,own){
+ const n=make('bdi','apart own',own),line=compact(row.dated?.line);
+ n.dataset.tip=line?t('In the file: “{words}”',{words:line}):row.taken?t('Taken {day}',{day:own}):t('From {day}',{day:own},'a file');return n;
+}
 // The day the search asked for is never cut.
 function apartOf(text,day){const n=make('bdi',day?'apart day':'apart cut');n.append(paint(text));return n}
 function nameOf(row,f,folder,below=''){
@@ -358,13 +378,13 @@ function nameOf(row,f,folder,below=''){
  const write=text=>{const n=make('span');n.append(paint(text));return n};
  topic.append(...write(name).childNodes);if(!f.mail){topic.whole=f.topic;topic.write=write}
  topic.dataset.tip=[row.file.full,f.detail,f.phrase].filter(Boolean).join('\n');
- const box=make('span','naming'),aside=asideOf(row,f,folder,below),own=ownDayOf(row,below),sign=stateSign(row,f);
- box.append(topic,...(aside?[apartOf(aside,aside===f.date)]:[]),...(own?[ownDayNode(row,own)]:[]),...(sign?[sign]:[]));
+ const box=make('span','naming'),aside=asideOf(row,f,folder,below),own=ownDayOf(row,f,below),sign=stateSign(row,f);
+ box.append(topic,...(aside?[apartOf(aside,[f.date,saidDay(row,f,f.date),listedDay(row)?.said].includes(aside))]:[]),...(own?[ownDayNode(row,own)]:[]),...(sign?[sign]:[]));
  return box;
 }
 // The name of an image stands at its lower edge while it is chosen or pointed at, and what else is known of it.
 function captionOf(row,f,folder){
- const box=make('span','caption'),name=make('bdi','topic cut'),aside=asideOf(row,f,folder,''),lead=leadOf(row,f,Math.max(12,Math.floor(list.wide/list.cols/7)));
+ const box=make('span','caption'),name=make('bdi','topic cut'),aside=[asideOf(row,f,folder,''),ownDayOf(row,f,'')].filter(Boolean).join(', '),lead=leadOf(row,f,Math.max(12,Math.floor(list.wide/list.cols/7)));
  box.setAttribute('aria-hidden','true');name.append(paint(f.topic));keepNameEnd(name,f.topic);box.append(name);
  if(aside)lead.prepend(aside+(lead.textContent?', ':''));if(lead.textContent)box.append(lead);
  return box;
@@ -394,10 +414,12 @@ function rowNode(row,i){
  (cell.querySelector('.words')||cell).append(note);cell.append(pin);
  markRow(cell,row);
  const epoch=list.id,active=()=>epoch===list.id&&list.rows[i]===row&&!list.asking;
- let touched=false;
+ let touched=false,spent=false;
  // Rows and the images in the line alike can be dragged onto an open Space.
  cell.addEventListener('pointerdown',e=>{
    touched=e.pointerType==='touch';
+   // A press that closes a pop-up over the list does nothing more.
+   spent=Float.used(e);if(spent)return;
    if(!isPile(i))Surface.begin(e,row,()=>Layout.wish(row),active);
    if(e.button===0){
     e.preventDefault();
@@ -406,6 +428,7 @@ function rowNode(row,i){
    }
  });
  cell.addEventListener('click',ev=>{
+   if(spent){spent=false;return}
    if(!active())return;
    // A finger cannot point first: its first tap on an image shows the words, the second reads.
    if(isPile(i)){showImages();return}
@@ -460,20 +483,27 @@ function putRow(node,i){
 }
 // Below the rows: how many more there are. It opens the whole list.
 // The last word is the person's: what the list should have held.
-let moreRows,morePlaces,unmet;
+let moreRows,morePlaces,unmet,partlyEnd;
 const expectedButton=()=>button(t('Say what you expected'),()=>Feedback.expected(),'expected');
-function showAll(){if(list.all)return;list.all=true;list.handled=true;measure();draw();explain()}
+function showAll(){if(list.all===true)return;const n=shownRows();list.all='near';if(shownRows()===n)list.all=true;list.handled=true;measure();draw();explain()}
 function paintMore(){
  const known=list.rows.length-shownRows(),left=list.data?.withheld?known:Math.max(known,(list.data?.total||0)+list.alike.length-shownRows()-list.beyond);
  moreRows.hidden=!list.floor||known<=0;unmet.hidden=!list.floor||!(list.question||'').trim()||list.images||Guide.here();
- const some=num(left)+(list.data?.withheld&&list.more?'+':'');
- moreRows.replaceChildren(t('Show more')+' ',make('span','many',some));moreRows.setAttribute('aria-label',some==='1'?t('Show more, 1 result'):t('Show more, {n} results',{n:some}));
+ const less=(list.data?.less||0)-list.rows.slice(0,shownRows()).filter(r=>r.less).length,near=left-less,only=less>0&&near<=0;
+ const some=num(only?less:near)+(list.data?.withheld&&list.more?'+':''),number=make('span','many',some);
+ // Where the number stands in the sentence is the language's.
+ moreRows.replaceChildren(...only?t('Show {n} less related').split('{n}').flatMap((part,i)=>i?[number,part]:[part]):[t('Show more')+' ',number]);
+ moreRows.setAttribute('aria-label',only?some==='1'?t('Show 1 less related result'):t('Show {n} less related results',{n:some}):some==='1'?t('Show more, 1 result'):t('Show more, {n} results',{n:some}));
  if(list.told)moreRows.dataset.tip=list.told;else delete moreRows.dataset.tip;
  // Every place of copied files; once all rows stand there, the button above them says it.
  const places=list.data?.locations||0;
  morePlaces.hidden=!list.floor||list.route!=='files'||places<=(list.data?.total||0)||!$('callout').hidden;
  const copies=places-(list.data?.total||0);morePlaces.replaceChildren(t('Show copies')+' ',make('span','many',num(copies)));
  morePlaces.setAttribute('aria-label',t('Show copies, all {n} locations',{n:num(places)}));morePlaces.dataset.tip=t('Show the copies too, each at its place');
+ // Whoever has come to the end and not found it learns what was not searched.
+ const end=!unmet.hidden&&moreRows.hidden&&!list.more&&!searching()&&!missed(list.data).length&&partlyRead(list.data)||'';
+ // It can take two lines where one stood: the panel grows with it.
+ if(partlyEnd.textContent!==end){partlyEnd.textContent=end;Layout.later()}partlyEnd.hidden=!end;
 }
 
 function wireResults(){
@@ -482,7 +512,7 @@ function wireResults(){
   document.addEventListener(type,e=>{pressed=type==='pointerdown'||type==='pointerover'&&pressed&&e.buttons>0},{capture:true,passive:true});
  $('allResults').prepend(icon('back'));$('allResults').onclick=()=>showImages(false);
  moreRows=button('',()=>{showAll();input.focus({preventScroll:true})},'moreRows');
- morePlaces=button('',()=>setRoute('locations'),'moreRows');morePlaces.hidden=true;unmet=expectedButton();unmet.hidden=true;
+ morePlaces=button('',()=>setRoute('locations'),'moreRows');morePlaces.hidden=true;unmet=expectedButton();unmet.hidden=true;partlyEnd=make('p','partlyRead');partlyEnd.hidden=true;
  rowTools=make('div','rowTools');rowTools.setAttribute('role','toolbar');rowTools.setAttribute('aria-label',t('This result'));
  for(const type of ['pointerdown','click','contextmenu'])results.addEventListener(type,pressedBefore,true);
  // Only a hand that moves points. New results arriving under a resting pointer do not.

@@ -98,11 +98,18 @@ function cameBack(){
  }
 }
 window.addEventListener('focus',cameBack);
+// The ring stands still while somebody works in another window (look/shell.css).
+const elsewhere=on=>document.documentElement.classList.toggle('elsewhere',on);
+window.addEventListener('blur',()=>elsewhere(true));window.addEventListener('focus',()=>elsewhere(false));
 // A window left open in view looks by itself too. It asks each minute; the desk looks at
 // most every five, as the background schedule does. A hidden window waits for the return.
 // It says so in a word of its own: nobody was away, so the kept files are not looked at again.
 function stillOpen(){if(!document.hidden&&status&&!$('panel').open)send({kind:'status',still:true})}
 setInterval(stillOpen,60000);
+// What is left to do until it may be done goes on by this clock. A status says how things stand and comes only when
+// something is another: waiting for the next one could take for ever.
+const TURN=2000;
+setInterval(()=>{if(status)heard('turn',status)},TURN);
 // Tab past the last control would leave the page for a stop with nothing to see; it comes
 // back to the search field instead, and Shift+Tab before the first goes to the last.
 function tabbable(){
@@ -160,12 +167,13 @@ window.letter=data=>{
 hear('problem',data=>tell(told(data.message)));
 const [toBack,toForward]=[['back',t('Back'),0],['forward',t('Forward'),1]].map(([kind,name,n])=>sign(kind,name,Commands.tip('steps',name,n),()=>Steps[kind](),'stepSign'));
 $('narrowSearch').before(toBack,toForward);
-Surface.init({icon,face:(f,face)=>Space.face(f,face),sized:()=>Space.sized(),room:Layout.room,slim:Layout.slim,list:Layout.list,bare:Layout.bare,file:h=>Space.file(h),pictures:()=>look.previews,
+Surface.init({icon,face:(f,face)=>Space.face(f,face),view:(f,view)=>Space.stood(f,view),first:h=>Files.firstOf(Space.file(h)),sized:()=>Space.sized(),room:Layout.room,slim:Layout.slim,list:Layout.list,bare:Layout.bare,file:h=>Space.file(h),pictures:()=>look.previews,
  open:h=>Space.openCard(h),out:(...list)=>Space.out(...list),moved:(list,more)=>Space.moved(list,more),menu:(...a)=>Space.cardMenu(...a),elsewhere:(...a)=>Space.elsewhere(...a),both:list=>Files.both(list),copy:list=>Space.copy(list),bareGround:()=>Files.leaveOne()});
 Layout.init({send,marked(){for(const [i,n] of list.mounted)markRow(n,list.rows[i]);commands()},
  waiting:()=>list.waiting,unfolding:()=>(list.opened?.full||0)-gaps().reduce((sum,g)=>sum+(g.gap||0),0),wide:()=>requestAnimationFrame(resizeDesk),changed:()=>{commands();Surface.folded();requestAnimationFrame(resizeDesk)}});
 let paintSteps=()=>{};
 Ties.init({did:Space.did,typing:Shelf.typing,moved:Space.moved,offer:(text,more)=>Space.offer(text,Space.turnBack,undefined,more),announce,tell:m=>tell(m,'space')});Passages.init();Draw.init();for(const [id,kind] of [['canvasUndo','undo'],['canvasRedo','redo']])$(id).append(icon(kind));
-Space.init({icon,send,keepEnd:keepNameEnd,keeper:f=>keptMail({kind:f.type,file:f.mail?{...f,name:(f.full||'').split(/[\\/]/u).at(-1)}:f},f.mail?{mail:f.mail}:null),next:()=>++request,tell:m=>tell(m,'space'),field:()=>input.focus({preventScroll:true}),front:()=>rememberView(),announce,steps:()=>paintSteps(),leave:()=>{const over=panel.open;if(over)closePanel();return over}});
+Space.init({icon,send,keepEnd:keepNameEnd,keeper:f=>keptMail({kind:f.type,file:f.mail?{...f,name:(f.full||'').split(/[\\/]/u).at(-1)}:f},f.mail?{mail:f.mail}:null),next:()=>++request,tell:m=>tell(m,'space'),field:()=>input.focus({preventScroll:true}),front:()=>{deskClues.follow();rememberView()},announce,steps:()=>paintSteps(),leave:()=>{const over=panel.open;if(over)closePanel();return over}});
+Notes.init(()=>({question:list.question,little:list.little,here:!!list.question&&!Guide.here(),only:deskClues.applied().space}));hear('spaces',()=>{deskClues.follow();Notes.draw()});
 paintSteps=Steps.signs(toBack,toForward);paintSteps();
 send({kind:'start'});

@@ -1,10 +1,15 @@
 //! A lazy, run-owned recognition runner. Page exchanges use the shared process transport.
-use jsr_runner_transport::{Error, Faults, FrameLimit, Message, Process, Protocol, Reply};
+use jsr_runner_transport::{
+    Error, Faults, FrameLimit, Message, Patience, Process, Protocol, Reply,
+};
 #[cfg(all(test, target_os = "linux"))]
 use std::io::Write;
 use std::{
     ffi::OsString,
-    sync::mpsc::{Receiver, Sender},
+    sync::{
+        Arc,
+        mpsc::{Receiver, Sender},
+    },
     time::{Duration, Instant},
 };
 #[cfg(test)]
@@ -15,6 +20,11 @@ pub const MAX_PIXELS: usize = 50_000_000;
 pub const MAX_ANSWER_BYTES: usize = 13 + 3000 * (40 + 800 * 64);
 const MAX_ERROR_BYTES: usize = 65_536;
 const CLOSE_TIME: Duration = Duration::from_secs(1);
+/// A killed runner is gone once it gets the processor again, which a busy computer can put off.
+const REAP_TIME: Duration = Duration::from_secs(30);
+/// Longest one page is waited for by the clock, however little of the processor its reader got.
+const MOST: Duration = Duration::from_secs(900);
+pub(crate) type Stop = Arc<dyn Fn() -> bool + Send + Sync>;
 const ANSWER_LIMIT: FrameLimit = FrameLimit {
     total: MAX_ANSWER_BYTES,
     kind: None,
@@ -30,6 +40,8 @@ pub struct Line {
 pub enum PageResult {
     Lines(Vec<Line>),
     Timeout,
+    /// Ended before its time was up (`Runner::stop_when`).
+    Stopped,
     Died,
     Unavailable(String),
 }
@@ -38,6 +50,10 @@ pub enum PageResult {
 pub struct Runner {
     command: Vec<OsString>,
     deadline: Duration,
+    /// The processor time a page may take (README, "A page's time"), and what ends it earlier.
+    work: Duration,
+    most: Duration,
+    stop: Option<Stop>,
     ceiling: usize,
     running: Option<Process<Vec<Line>>>,
     previous_failure: bool,
@@ -53,6 +69,9 @@ impl Runner {
         Ok(Self {
             command,
             deadline,
+            work: deadline,
+            most: MOST,
+            stop: None,
             ceiling,
             running: None,
             previous_failure: false,
@@ -78,10 +97,12 @@ impl Runner {
         if let Some(result) = self.prepare_until(end)? {
             return Ok(result);
         }
+        let patience = self.patience();
         let running = self
             .running
             .as_mut()
             .ok_or("runner missing after successful start")?;
+        running.patient(patience);
         let mut request = Vec::with_capacity(28 + pixels.len());
         request.extend(b"P3RQ");
         request.extend(
@@ -105,9 +126,39 @@ impl Runner {
         match result {
             Ok(lines) => Ok(PageResult::Lines(lines)),
             Err(error) => {
-                self.close()?;
+                if let Err(reason) = self.close() {
+                    return Ok(PageResult::Unavailable(reason));
+                }
                 page_error(error)
             }
+        }
+    }
+
+    /// The pages from here on may take this much of the processor.
+    pub fn allow(&mut self, work: Duration) {
+        self.work = work;
+    }
+
+    pub fn stop_when(&mut self, stop: Stop) {
+        self.stop = Some(stop);
+    }
+
+    fn patience(&self) -> Patience {
+        let stop = self.stop.clone();
+        Patience {
+            work: self.work,
+            most: if crate::plant("clock-is-no-limit") {
+                Duration::MAX
+            } else {
+                self.most.max(self.deadline)
+            },
+            idle: self.deadline,
+            worked: if crate::plant("page-time-by-the-clock") {
+                |_| None
+            } else {
+                jsr_sys::worked
+            },
+            stopped: Arc::new(move || stop.as_ref().is_some_and(|stop| stop())),
         }
     }
 
@@ -123,8 +174,10 @@ impl Runner {
     }
 
     fn prepare_until(&mut self, end: Instant) -> Result<Option<PageResult>, String> {
+        // A runner that may still be there holds its memory: no second one beside it. That is
+        // nothing the index can be blamed for, so its pages wait for another run.
         if let Some(reason) = &self.cleanup_error {
-            return Err(reason.clone());
+            return Ok(Some(PageResult::Unavailable(reason.clone())));
         }
         if self.running.is_some() {
             return Ok(None);
@@ -155,7 +208,7 @@ impl Runner {
         } else {
             CLOSE_TIME
         };
-        let running = match Process::spawn(&self.command, protocol, close_time, faults) {
+        let mut running = match Process::spawn(&self.command, protocol, close_time, faults) {
             Ok(running) => running,
             Err(error) if error.closing.is_none() => {
                 return Ok(Some(PageResult::Unavailable(error.reason)));
@@ -166,9 +219,12 @@ impl Runner {
                 {
                     self.cleanup_error = closing.error;
                 }
-                return Err(self.cleanup_error.clone().unwrap_or(error.reason));
+                let reason = self.cleanup_error.clone().unwrap_or(error.reason);
+                return Ok(Some(PageResult::Unavailable(reason)));
             }
         };
+        running.reap_for(REAP_TIME);
+        running.patient(self.patience());
         let ready = running.ready(end);
         self.running = Some(running);
         let result = match ready {
@@ -182,7 +238,9 @@ impl Runner {
             Ok(_) => Ok(PageResult::Died),
             Err(error) => page_error(error),
         };
-        self.close()?;
+        if let Err(reason) = self.close() {
+            return Ok(Some(PageResult::Unavailable(reason)));
+        }
         result.map(Some)
     }
 
@@ -228,6 +286,7 @@ impl Runner {
 fn page_error(error: Error) -> Result<PageResult, String> {
     match error {
         Error::Timeout => Ok(PageResult::Timeout),
+        Error::Stopped => Ok(PageResult::Stopped),
         Error::Resource(_) => Err(error.to_string()),
         _ => Ok(PageResult::Died),
     }
@@ -357,6 +416,72 @@ frame(answer)
         );
         assert!(!runner.finish()?);
         assert!(runner.running.is_none());
+        Ok(())
+    }
+    /// #1324: a reader that may still be there ended the run as a damaged index.
+    #[test]
+    fn a_reader_that_will_not_go_is_not_available() -> Result<(), String> {
+        let mut runner = Runner::new(vec!["none".into()], Duration::from_secs(3), 64)?;
+        runner.cleanup_error = Some("was not reaped".into());
+        let gone = PageResult::Unavailable("was not reaped".into());
+        assert_eq!(runner.recognize(8, 8, &[0; 64])?, gone);
+        assert_eq!(runner.prepare()?, Some(gone));
+        Ok(())
+    }
+    /// A page's time is the reader's work: one that works on is waited for past the deadline by
+    /// the clock, one that does nothing is not, and the person can end both.
+    #[cfg(target_os = "linux")]
+    fn page_of(doing: &str, most: u64, stopped: bool) -> Result<PageResult, String> {
+        let script = format!(
+            r#"
+import struct,sys,time
+def frame(b):
+ sys.stdout.buffer.write(struct.pack('<Q',len(b))+b);sys.stdout.buffer.flush()
+frame(bytes([0]))
+h=sys.stdin.buffer.read(28)
+number,w,height,n=struct.unpack('<QIIQ',h[4:])
+sys.stdin.buffer.read(n)
+{doing}
+frame(bytes([2])+struct.pack('<QI',number,0))
+sys.stdin.buffer.read()
+"#
+        );
+        let mut runner = Runner::new(
+            vec![PYTHON.into(), "-c".into(), script.into()],
+            Duration::from_secs(3),
+            64,
+        )?;
+        runner.allow(Duration::from_secs(600));
+        runner.most = Duration::from_secs(most);
+        runner.stop_when(Arc::new(move || stopped));
+        runner.recognize(8, 8, &[0; 64])
+    }
+    #[cfg(target_os = "linux")]
+    const WORKS: &str = "while time.process_time()<5: pass";
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn a_reader_that_works_on_is_waited_for() -> Result<(), String> {
+        assert_eq!(page_of(WORKS, 300, false)?, PageResult::Lines(Vec::new()));
+        Ok(())
+    }
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn a_reader_that_does_nothing_is_given_up() -> Result<(), String> {
+        assert_eq!(page_of("time.sleep(60)", 300, false)?, PageResult::Timeout);
+        Ok(())
+    }
+    /// It had its time all the same: without counting that, the page would begin for ever.
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn a_reader_that_hardly_gets_the_processor_runs_out_of_time() -> Result<(), String> {
+        let slowly = "\nend=time.monotonic()+60\nwhile time.monotonic()<end:\n t=time.process_time()\n while time.process_time()<t+.01: pass\n time.sleep(.5)";
+        assert_eq!(page_of(slowly, 20, false)?, PageResult::Timeout);
+        Ok(())
+    }
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn a_long_page_ends_when_the_person_stops() -> Result<(), String> {
+        assert_eq!(page_of(WORKS, 300, true)?, PageResult::Stopped);
         Ok(())
     }
     #[cfg(target_os = "linux")]

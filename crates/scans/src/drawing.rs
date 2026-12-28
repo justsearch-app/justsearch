@@ -5,13 +5,13 @@ use crate::{
     Bounds, Result, damage,
     film::{self, Film},
     photo::{self, Unread},
-    usage,
+    trouble, usage,
 };
 use sha2::{Digest, Sha256};
 #[cfg(test)]
 use std::process::Stdio;
 use std::{
-    ffi::OsString,
+    ffi::{OsStr, OsString},
     fs::File,
     io::{self, Read, Write},
     sync::{
@@ -145,7 +145,7 @@ enum Photo {
     Refused(String),
 }
 impl Drawing {
-    /// A `video` has `film::FRAMES` pages. It is neither read here nor compared with its
+    /// A `video` has up to `film::MOST_FRAMES` pages. It is neither read here nor compared with its
     /// fingerprint, which would take all of its bytes: the caller answers for its size and time.
     pub fn open(
         mut file: File,
@@ -168,7 +168,7 @@ impl Drawing {
         let mut bytes = Vec::new();
         bytes
             .try_reserve_exact(hint as usize)
-            .map_err(|_| damage("cannot hold drawing input"))?;
+            .map_err(|_| trouble("cannot hold drawing input"))?;
         let mut chunk = [0; 65536];
         loop {
             let n = file.read(&mut chunk)?;
@@ -180,7 +180,7 @@ impl Drawing {
             }
             bytes
                 .try_reserve_exact(n)
-                .map_err(|_| damage("cannot hold drawing input"))?;
+                .map_err(|_| trouble("cannot hold drawing input"))?;
             bytes.extend_from_slice(&chunk[..n]);
         }
         Self::holding(bytes, fingerprint, kind, command, bounds, max_pixels).map(Ok)
@@ -237,8 +237,12 @@ impl Drawing {
         self.display_color = true;
         self
     }
-    /// How long the next helper may take for one thing. The one that runs keeps its own limit.
+    /// How long the helper may take for one thing. One that runs with less ends, since it keeps
+    /// to its own limit, and the next `start` begins another.
     pub fn allow(&mut self, ms: u64) {
+        if ms > self.bounds.ms && !crate::plant("running-helper-keeps-its-limit") {
+            self.session = None;
+        }
         self.bounds.ms = ms;
     }
     /// All pages of one PDF from one helper, for as long as it is kept (`view`, not `frame`).
@@ -314,12 +318,12 @@ impl Drawing {
             .child
             .stdin
             .take()
-            .ok_or_else(|| damage("drawing stdin missing"))?;
+            .ok_or_else(|| trouble("drawing stdin missing"))?;
         let mut output = session
             .child
             .stdout
             .take()
-            .ok_or_else(|| damage("drawing stdout missing"))?;
+            .ok_or_else(|| trouble("drawing stdout missing"))?;
         let bytes = Arc::clone(&self.bytes);
         let fingerprint = self.fingerprint;
         let max_pixels = self.max_pixels;
@@ -440,7 +444,8 @@ impl Drawing {
         let Some(file) = &self.source else {
             return Ok(());
         };
-        let opened = Film::open(file, &|_| self.stopped());
+        let reader = self.command.first().map_or(OsStr::new(""), |own| own);
+        let opened = Film::open(file, reader, &|_| self.stopped());
         match opened {
             Ok(film) => self.film = Some(film),
             Err(Unread::Refused(reason)) => self.photo = Photo::Refused(reason),
@@ -465,7 +470,7 @@ impl Drawing {
     fn film_frame(&self, film: &Film, number: u64) -> Result<DisplayFrame> {
         let n = u32::try_from(number)
             .ok()
-            .filter(|n| (1..=film::FRAMES).contains(n))
+            .filter(|n| (1..=film::MOST_FRAMES).contains(n))
             .ok_or_else(|| usage("a video has no such frame"))?;
         let time = Duration::from_millis(self.bounds.ms);
         let most = self.bounds.file_bytes;
@@ -913,6 +918,18 @@ mod tests {
             assert!(
                 matches!(error, Error::Damaged(m) if m == "drawing received page reply during setup")
             );
+        }
+        Ok(())
+    }
+    /// A helper ends itself at the limit it was begun with.
+    #[test]
+    fn a_helper_that_runs_with_less_time_is_begun_again() -> Result<()> {
+        let mut drawing = drawing();
+        for (ms, stays) in [(60_000, true), (240_000, false)] {
+            let (session, _requests) = session(Reply::Ready(Ok(true)))?;
+            drawing.session = Some(session);
+            drawing.allow(ms);
+            assert_eq!(drawing.session.is_some(), stays, "{ms}");
         }
         Ok(())
     }

@@ -50,6 +50,11 @@ fn no_photo_reader(place: &jsr_engine::Place, path: &[u8], reader: impl Fn() -> 
         && !jsr_engine::plant("desktop-photo-reader-unnamed")
 }
 
+/// Whether there is something to say: of its text, or that a recording was not heard yet.
+pub fn has(record: bool, path: &[u8]) -> bool {
+    record || jsr_listen::is_sound(path, 1) && !jsr_engine::plant("desktop-recording-passed-over")
+}
+
 pub fn of(index: &jsr_engine::Index, root: &[u8], path: &[u8], left: &mut u64) -> Result<Value> {
     let failed = |e: jsr_engine::Error| e.to_string();
     let (folder, place) = index.ranked_place(root, path).map_err(failed)?;
@@ -57,6 +62,9 @@ pub fn of(index: &jsr_engine::Index, root: &[u8], path: &[u8], left: &mut u64) -
     let mut about = json!({"outcome":place.outcome,
         "recognition":{"waiting":pages.waiting,"failed":pages.failed,
             "no_photo_reader":no_photo_reader(&place, path, jsr_scans::photo::available)}});
+    if jsr_engine::unheard(&place, path) && !jsr_engine::plant("desktop-recording-not-unheard") {
+        about["unheard"] = json!(true);
+    }
     let Some(served) = &place.served else {
         return Ok(about);
     };
@@ -83,7 +91,7 @@ pub fn of(index: &jsr_engine::Index, root: &[u8], path: &[u8], left: &mut u64) -
 /// typing on reads none of them again.
 #[derive(Default)]
 pub struct Dates {
-    known: HashMap<(Vec<u8>, String), Value>,
+    known: HashMap<(Vec<u8>, String, i128), Value>,
     /// Indexed words that may still be read for the page being answered.
     left: u64,
 }
@@ -99,32 +107,18 @@ impl Dates {
         self.left = Self::PAGE;
     }
 
-    /// `{"days":["2014-06-09"],"line":"…"}`, two days where it reads two ways, else null.
+    /// `{"days":["2014-06-09"],"line":"…","named":true}`, two days where it reads two ways, else null.
     pub fn of(
         &mut self,
         index: &jsr_engine::Index,
         (root, path): (&[u8], &[u8]),
         (name, kind): (&str, &str),
     ) -> Result<Value> {
-        let written = [
-            "pdf",
-            "doc",
-            "docx",
-            "odt",
-            "rtf",
-            "pages",
-            "ppt",
-            "pptx",
-            "odp",
-            "keynote",
-            "text",
-            "plain-note",
-            "html",
-            "mhtml",
-        ];
-        if !written.contains(&kind) {
-            return Ok(Value::Null);
-        }
+        // A mail says its day in a field of its own.
+        let list = match jsr_api::gather::days::list_of_days(kind) {
+            Some(list) if !matches!(kind, "mail" | "msg" | "mbox" | "pst") => list,
+            _ => return Ok(Value::Null),
+        };
         let failed = |e: jsr_engine::Error| e.to_string();
         let (folder, place) = index.ranked_place(root, path).map_err(failed)?;
         // As for the first words: only text that is this file's own.
@@ -135,7 +129,8 @@ impl Dates {
         else {
             return Ok(Value::Null);
         };
-        let key = (served.fingerprint.to_vec(), name.to_owned());
+        // The record, not the contents alone: a scan is shown before its pages are read.
+        let key = (served.record.clone(), name.to_owned(), served.mtime);
         if let Some(known) = self.known.get(&key) {
             return Ok(known.clone());
         }
@@ -149,11 +144,16 @@ impl Dates {
             index.text_for_reading(folder, path, None).map_err(failed)?
         {
             let text = String::from_utf8(text).map_err(|e| e.to_string())?;
-            let seen = visible(&text, &hidden);
-            if let Some((days, line)) = jsr_api::gather::dated(name, &seen, served.mtime) {
+            let seen = jsr_api::gather::visible(&text, &hidden);
+            if let Some(said) = jsr_api::gather::dated(name, &seen, list, served.mtime) {
                 let day = |(y, m, d): &(u16, u8, u8)| format!("{y:04}-{m:02}-{d:02}");
-                let line: String = line.chars().take(CHARS).collect();
-                found = json!({"days":days.iter().map(day).collect::<Vec<_>>(),"line":line});
+                found = json!({"days":said.days.iter().map(day).collect::<Vec<_>>()});
+                if !said.line.is_empty() {
+                    found["line"] = json!(said.line.chars().take(CHARS).collect::<String>());
+                }
+                if said.named {
+                    found["named"] = json!(true);
+                }
             }
         }
         if self.known.len() >= Self::KNOWN {
@@ -162,21 +162,6 @@ impl Dates {
         self.known.insert(key, found.clone());
         Ok(found)
     }
-}
-
-/// The text without its lines that hold hidden words.
-fn visible(text: &str, hidden: &[Hidden]) -> String {
-    if hidden.is_empty() || jsr_engine::plant("desktop-day-from-hidden-text") {
-        return text.to_owned();
-    }
-    let mut start = 0;
-    text.split_inclusive('\n')
-        .filter(|line| {
-            let span = start..start + line.len();
-            start = span.end;
-            jsr_engine::unseen(text, span, hidden).is_none()
-        })
-        .collect()
 }
 
 #[cfg(test)]
@@ -231,6 +216,45 @@ mod tests {
         let asked = std::cell::Cell::new(false);
         let reader = || !asked.replace(true);
         assert!(!no_photo_reader(&place, b"a/IMG_1.jpg", reader) && !asked.get());
+        Ok(())
+    }
+
+    #[test]
+    fn a_recording_says_that_nobody_heard_it_yet()
+    -> std::result::Result<(), Box<dyn std::error::Error>> {
+        use jsr_engine::{Engine, GeneratedSource, Index, Options, Place};
+        use jsr_store::{Reader, Writer, memory::MemoryDisk};
+        use std::sync::Arc;
+
+        let disk = Arc::new(MemoryDisk::new());
+        let source = GeneratedSource {
+            files: 1,
+            changed: 0,
+        };
+        Engine::on_disk(disk.clone(), Options::default())?.run(
+            &["root".into()],
+            &source,
+            &mut std::io::sink(),
+        )?;
+        let mut writer = Writer::open(disk.clone(), Options::default().store())?;
+        let row = writer.reader().range(Some(b"p"), Some(b"q"), 1)?.remove(0);
+        let mut place = Place::decode(&row.1)?;
+        (place.kind, place.size, place.served) = ("unread-kind".into(), 9, None);
+        let folder = row.0.len() - b"00000000/00000000.txt".len();
+        for name in ["talk.m4a", "talk.xyz"] {
+            let key = [&row.0[..folder], name.as_bytes()].concat();
+            writer.put(&key, &place.encode())?;
+        }
+        writer.commit()?;
+        drop(writer);
+        let index = Index::reader(Reader::open(disk, Options::default().store())?)?;
+        let unheard =
+            |name: &[u8]| Ok::<_, String>(of(&index, b"root", name, &mut 0)?["unheard"].clone());
+        // It has no record, and is asked about all the same.
+        assert!(has(false, b"talk.m4a") && !has(false, b"talk.xyz") && has(true, b"talk.xyz"));
+        assert_eq!(unheard(b"talk.m4a")?, true);
+        assert_eq!(unheard(b"talk.xyz")?, Value::Null);
+        assert_eq!(unheard(b"00000000/00000000.txt")?, Value::Null);
         Ok(())
     }
 
@@ -290,8 +314,11 @@ mod tests {
             end: 20,
             tokens: "small".into(),
         }];
-        assert_eq!(visible(text, &hidden), "Marienhafen, 24 April 2024\n");
-        assert_eq!(visible(text, &[]), text);
+        assert_eq!(
+            jsr_api::gather::visible(text, &hidden),
+            "Marienhafen, 24 April 2024\n"
+        );
+        assert_eq!(jsr_api::gather::visible(text, &[]), text);
     }
 
     #[test]

@@ -178,6 +178,13 @@ pub trait Ledger: Records {
         Ok(false)
     }
 
+    /// Keys of vector groups that may hold passages of this place as it was before, newest
+    /// version first. Only asked for where a group is missing. A key that leads nowhere any
+    /// more costs a request to the model and nothing else.
+    fn earlier_groups(&mut self, _place: &[u8]) -> Result<Vec<Vec<u8>>, Self::Error> {
+        Ok(Vec::new())
+    }
+
     fn interrupted(&self) -> bool {
         false
     }

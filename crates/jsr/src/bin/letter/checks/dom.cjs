@@ -21,7 +21,7 @@ class Node {
  click(){const e={currentTarget:this,target:this,preventDefault(){},stopPropagation(){}};this.onclick?.(e);this.fire('click',e)}
  all(){return this.kids.flatMap(k=>[k,...k.all()])}
  cloneNode(){const n=new Node(this.name,this.own);n.className=this.className;Object.assign(n.attrs,this.attrs);Object.assign(n.dataset,this.dataset);n.append(...this.kids.map(k=>k.cloneNode()));return n}
- matches(q){if(q==='*')return true;const act=q.match(/^\[data-act="(.*)"\]$/u);return act?this.dataset.act===act[1]:q[0]==='.'?this.classList.contains(q.slice(1)):this.name===q}
+ matches(q){if(q==='*')return true;if(q==='[inert]')return this.inert===true;const act=q.match(/^\[data-act="(.*)"\]$/u);return act?this.dataset.act===act[1]:q[0]==='.'?this.classList.contains(q.slice(1)):this.name===q}
  querySelectorAll(q){return this.all().filter(n=>n.matches(q))} querySelector(q){return this.querySelectorAll(q)[0]||null}
  closest(q){for(let n=this;n;n=n.up)if(q.split(',').some(s=>n.matches(s)))return n;return null}
  focus(){Node.document.activeElement=this} select(){} setPointerCapture(){} scrollIntoView(){}

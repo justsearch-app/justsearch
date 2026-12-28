@@ -66,6 +66,7 @@ pub(crate) fn options() -> Options {
         route: crate::Route::Heavy,
         cheap: None,
         default: false,
+        second: false,
     }
 }
 fn bare() -> Options {
@@ -317,15 +318,22 @@ impl Ledger for Mem {
 enum Draw {
     /// 8 by 8 pixels of this byte, with these notes.
     Pixels(u8, &'static str),
+    /// Pixels of this byte after so many seconds.
+    Slow(u8, u64),
     Over,
 }
 struct Script {
+    /// The seconds it may take for a page, and those the helper was begun with.
+    time: u64,
+    begun: u64,
     pages: Vec<Draw>,
     log: Log,
 }
 impl Script {
     fn new(pages: &[Draw], log: &Log) -> Self {
         Self {
+            time: 60,
+            begun: 0,
             pages: pages.to_vec(),
             log: log.clone(),
         }
@@ -340,7 +348,13 @@ impl Drawer<()> for Script {
 }
 impl Pages for Script {
     fn start(&mut self) -> crate::Result<std::result::Result<(), Refused>> {
+        if self.begun == 0 {
+            self.begun = self.time;
+        }
         Ok(Ok(()))
+    }
+    fn allow(&mut self, time: std::time::Duration) {
+        self.time = time.as_secs();
     }
     fn page(&mut self, number: u64) -> crate::Result<Page> {
         self.log.borrow_mut().push(Event::Draw(number));
@@ -349,6 +363,8 @@ impl Pages for Script {
                 notes: notes.into(),
                 ..pixels(fill)
             }),
+            Draw::Slow(fill, needs) if self.begun >= needs => Page::Pixels(pixels(fill)),
+            Draw::Slow(..) => Page::Timeout,
             Draw::Over => Page::OverPixels,
         })
     }
@@ -369,6 +385,14 @@ enum Mode {
     Text(&'static str),
     Columns,
     HangAbove(u8),
+    /// Every page needs so many seconds of the processor.
+    Needs(u64),
+    /// The person stops while a page is read.
+    Stopped,
+    /// The program will not end after its last answer.
+    Stuck,
+    /// The computer has no memory left for the page.
+    NoMemory,
     Unavailable,
 }
 struct Runner {
@@ -377,6 +401,7 @@ struct Runner {
     running: bool,
     exchanges: usize,
     rejected: bool,
+    work: std::time::Duration,
 }
 impl Runner {
     fn up(&mut self) {
@@ -401,6 +426,9 @@ impl Recognizer for Runner {
     ) -> std::result::Result<PageResult, String> {
         self.up();
         self.log.borrow_mut().push(Event::Recognize(gray[0]));
+        if self.mode == Mode::NoMemory {
+            return Err("cannot allocate runner answer".into());
+        }
         self.exchanges += 1;
         let result = match self.mode {
             Mode::Die => PageResult::Died,
@@ -410,6 +438,8 @@ impl Recognizer for Runner {
                 PageResult::Died
             }
             Mode::HangAbove(n) if gray[0] > n => PageResult::Timeout,
+            Mode::Needs(n) if self.work.as_secs() < n => PageResult::Timeout,
+            Mode::Stopped => PageResult::Stopped,
             Mode::Text(text) => PageResult::Lines(vec![line(text)]),
             Mode::Columns => PageResult::Lines(columns()),
             _ if gray[0] == 255 => PageResult::Lines(Vec::new()),
@@ -420,12 +450,18 @@ impl Recognizer for Runner {
         }
         Ok(result)
     }
+    fn allow(&mut self, work: std::time::Duration) {
+        self.work = work;
+    }
     fn previous_answer_failed(&self) -> bool {
         self.rejected
     }
     fn finish(&mut self) -> std::result::Result<bool, String> {
         self.log.borrow_mut().push(Event::Finish);
         self.running = false;
+        if self.mode == Mode::Stuck {
+            return Err("was not reaped".into());
+        }
         Ok(self.mode != Mode::Tail)
     }
     fn close(&mut self) -> std::result::Result<(), String> {
@@ -462,6 +498,7 @@ fn session(mode: Mode, log: &Log) -> Session<Runner> {
             running: false,
             exchanges: 0,
             rejected: false,
+            work: Default::default(),
         }))
     }))
 }
@@ -518,6 +555,35 @@ fn recognize_attempt(kind: &str, fill: u8, options: &Options) -> Vec<u8> {
 }
 
 // The eight cases of tests/CASES.md.
+
+#[test]
+fn a_composition_the_store_cannot_hold_leaves_the_reader_s_text() -> Result<()> {
+    let log = Log::default();
+    let reader = reader_bytes(
+        "picture",
+        BTreeMap::from([
+            ("outcome".into(), b"full".to_vec()),
+            ("text".into(), "cover\n".repeat(1000).into_bytes()),
+            ("marks".into(), b"6000 page 1\n".to_vec()),
+            ("to-recognize".into(), b"1\n".to_vec()),
+        ]),
+    );
+    let mut mem = Mem::with_reader("picture", reader, &log);
+    let drawer = Script::new(&[Draw::Pixels(1, "")], &log);
+    let small = Options {
+        max_item_bytes: 4096,
+        ..options()
+    };
+    run(&mut mem, &drawer, Mode::Normal, &small)?;
+    assert_eq!(mem.of_kind("recognized").len(), 1);
+    assert!(mem.of_kind("composed").is_empty());
+    assert!(mem.served.is_none());
+    // The same pages under the usual bound: composed from what is kept.
+    run(&mut mem, &drawer, Mode::Normal, &options())?;
+    assert_eq!(recognitions(&log), [1]);
+    assert!(mem.served_text().ends_with("cover\nword1\n"));
+    Ok(())
+}
 
 /// C1: a page drawn and recognised and the file composed and served; nothing again after.
 #[test]
@@ -1127,6 +1193,7 @@ fn compose_for(
         &pages,
         &request,
         &drawing_bounds(program),
+        &Default::default(),
     )
     .expect("every page decided");
     let reader = Record::read(reader, reader.len(), None).unwrap();
@@ -1852,7 +1919,10 @@ impl crate::cheap::Cheap for ScriptCheap {
                 line("one two three four five six"),
                 line("seven eight nine ten eleven twelve"),
             ]),
-            2 => crate::cheap::Reading::Read(vec![line("maybe a word")]),
+            2 => crate::cheap::Reading::Read(vec![Line {
+                confidence: 0.5,
+                ..line("maybe a word")
+            }]),
             6 => crate::cheap::Reading::Read(vec![line("another word")]),
             4 => crate::cheap::Reading::Died,
             5 => crate::cheap::Reading::Timeout,
@@ -2750,3 +2820,9 @@ fn an_own_text_from_before_the_further_readers_is_read_again() {
     assert!(crate::earlier_steps(&earlier));
     assert!(!crate::Route::Heavy.serves(CHEAP, Some("eng")));
 }
+
+#[path = "photo_pages_tests.rs"]
+mod photo_pages;
+
+#[path = "late_tests.rs"]
+mod late;

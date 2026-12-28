@@ -20,7 +20,7 @@ const POINTER_MOST: usize = 4 + 45 + 16;
 pub struct Upkeep {
     pub commit: u64,
     pub more: bool,
-    /// `none`, `level0`, `push`, `deletions`, `records` or `rewrite`.
+    /// `none`, `level0`, `push`, `deletions`, `records`, `join` or `rewrite`.
     pub step: &'static str,
     /// The source level for an upkeep table step.
     pub from: Option<u32>,
@@ -34,7 +34,7 @@ pub struct Upkeep {
     pub rewritten_records: usize,
 }
 /// The step that is due, the first of the four in the README's order.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 enum Step {
     None,
     /// A file of a level over its target, by its place in the list.
@@ -43,6 +43,8 @@ enum Step {
     /// A file whose entries are deletions by half or more.
     Deletions(usize),
     Records(usize),
+    /// Small record files, two or more, that fit one.
+    Join(Vec<usize>),
 }
 fn due(m: &Manifest, o: &Options, plant: &Plant, tables_only: bool) -> Step {
     let deepest = m.deepest();
@@ -94,6 +96,25 @@ fn due(m: &Manifest, o: &Options, plant: &Plant, tables_only: bool) -> Step {
         .or_else(|| m.records.iter().position(|r| fits(&r)))
     {
         return Step::Records(i);
+    }
+    // Every commit with a record makes a file, and a store holds only so many.
+    if m.records.len() >= o.join_files && !plant.is("record-files-never-joined") {
+        let small: Vec<usize> = (0..m.records.len())
+            .filter(|i| m.records[*i].file.length <= o.record_file_bytes as u64 / 2)
+            .collect();
+        if small.len() >= o.join_files {
+            let mut bytes = 0;
+            return Step::Join(
+                small
+                    .into_iter()
+                    .take(o.join_files)
+                    .take_while(|i| {
+                        bytes += m.records[*i].file.length;
+                        bytes <= o.record_file_bytes as u64
+                    })
+                    .collect(),
+            );
+        }
     }
     Step::None
 }
@@ -176,6 +197,22 @@ impl Writer {
             staged_sequence: 0,
             deferred: Vec::new(),
         })
+    }
+    /// Remove what only earlier commits name and nobody holds open any more. False while another
+    /// reader still holds one.
+    pub fn clean(&self) -> Result<bool> {
+        self.ready()?;
+        let disk = self.reader.disk.as_ref();
+        folder::clean(
+            disk,
+            &self.reader.manifest,
+            &self.reader.options,
+            true,
+            false,
+            &self.staged_files(),
+        )?;
+        let current = self.commit_number();
+        Ok(folder::commits(disk)?.iter().all(|n| *n == current))
     }
     fn staged_files(&self) -> BTreeSet<String> {
         self.pieces
@@ -835,35 +872,34 @@ impl Writer {
             }
             Step::Records(i) => {
                 work.step = "records";
-                self.rewrite_records(&mut m, i, &mut work)?;
+                self.rewrite_records(&mut m, &[i], &mut work)?;
+            }
+            Step::Join(files) => {
+                work.step = "join";
+                self.rewrite_records(&mut m, &files, &mut work)?;
             }
         }
         work.more = due(&m, &o, &self.reader.plant, tables_only) != Step::None;
         work.commit = self.publish(m)?.0;
         Ok(work)
     }
-    /// One record file written again without its removed records.
-    fn rewrite_records(&mut self, m: &mut Manifest, i: usize, work: &mut Upkeep) -> Result<()> {
+    /// Record files, by their places in order, written again as one row of files without their
+    /// removed records.
+    fn rewrite_records(
+        &mut self,
+        m: &mut Manifest,
+        files: &[usize],
+        work: &mut Upkeep,
+    ) -> Result<()> {
         let o = self.reader.options.clone();
         let mut rows = run::Rows::new();
-        let f = m.records[i].file.clone();
-        if self.reader.disk.length(&f.name)? != f.length {
-            return Err(Error::damage("record file length"));
-        }
-        let bytes = self.reader.disk.read(&f.name, 0, f.length as usize)?;
         let mut records = BTreeMap::new();
-        let mut offset = 8;
-        for r in jsr_record::RecordFile::read(&bytes, o.max_item_bytes)? {
-            let r = r?;
-            if let Some(p) = self.reader.raw_get(&namespaced(1, r.key))? {
-                let (name, at, len) = pointer(&p, &o)?;
-                if name == f.name && at == offset && len == r.bytes.len() as u64 {
-                    records.insert(r.key.to_vec(), r.bytes.to_vec());
-                }
-            }
-            offset += r.bytes.len() as u64;
+        for i in files {
+            self.live_records(&m.records[*i].file, &mut records)?;
         }
-        m.records.remove(i);
+        for i in files.iter().rev() {
+            m.records.remove(*i);
+        }
         work.rewritten_records = self.write_records(m, &mut rows, &records)?;
         if self.reader.plant.is("rewrite-misplaces-record")
             && let Some(value) = rows.values_mut().find_map(Option::as_mut)
@@ -872,5 +908,29 @@ impl Writer {
             *value = make_pointer(&name, at + 1, len)?;
         }
         self.write_run(m, &rows)
+    }
+    /// The records of one file that the table still points to.
+    fn live_records(
+        &self,
+        f: &manifest::FileSpec,
+        records: &mut BTreeMap<Vec<u8>, Vec<u8>>,
+    ) -> Result<()> {
+        let o = &self.reader.options;
+        if self.reader.disk.length(&f.name)? != f.length {
+            return Err(Error::damage("record file length"));
+        }
+        let bytes = self.reader.disk.read(&f.name, 0, f.length as usize)?;
+        let mut offset = 8;
+        for r in jsr_record::RecordFile::read(&bytes, o.max_item_bytes)? {
+            let r = r?;
+            if let Some(p) = self.reader.raw_get(&namespaced(1, r.key))? {
+                let (name, at, len) = pointer(&p, o)?;
+                if name == f.name && at == offset && len == r.bytes.len() as u64 {
+                    records.insert(r.key.to_vec(), r.bytes.to_vec());
+                }
+            }
+            offset += r.bytes.len() as u64;
+        }
+        Ok(())
     }
 }

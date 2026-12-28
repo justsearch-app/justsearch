@@ -69,3 +69,22 @@ fn observe_dummy_permissions(root: &std::path::Path) {
         std::env::var_os("JSR_DUMMY_UNRELATED_PARENT_MARKER").is_some()
     ));
 }
+
+/// Test builds only: what the process that calls it can reach beside its own file. `name` is an
+/// invented file of the test in the person's folder, `port` one that the test listens on.
+#[cfg(all(feature = "planted", windows))]
+#[doc(hidden)]
+pub fn walls(name: &str, port: &str) -> String {
+    let home = std::path::PathBuf::from(std::env::var_os("USERPROFILE").unwrap_or_default());
+    let address = std::net::SocketAddr::from(([127, 0, 0, 1], port.parse().unwrap_or(0)));
+    let wait = std::time::Duration::from_secs(2);
+    let read = std::fs::read(home.join(name)).is_ok();
+    let list = std::fs::read_dir(&home).is_ok();
+    let write = std::fs::write(home.join(format!("{name}-new")), "new").is_ok();
+    let connect = std::net::TcpStream::connect_timeout(&address, wait).is_ok();
+    let start = std::process::Command::new("cmd")
+        .args(["/c", "exit"])
+        .status()
+        .is_ok();
+    format!("read {read}, list {list}, write {write}, connect {connect}, start {start}")
+}

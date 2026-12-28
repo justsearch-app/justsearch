@@ -11,6 +11,8 @@ const plants={
  'hidden-window-asks':['if(!document.hidden&&status','if(status','letter.js'],
  'open-window-comes-back':["still:true","back:true",'letter.js'],
  'back-not-said':["send({kind:'status',back:true});","send({kind:'status'});",'letter.js'],
+ 'ring-turns-for-nobody':[".elsewhere .wheel.turns,.elsewhere .ring.turns::after{animation-play-state:paused}","",'look/shell.css'],
+ 'ring-stays-still':["window.addEventListener('focus',()=>elsewhere(false));","",'letter.js'],
  'tab-leaves-page':["$('tabEnd').addEventListener('focus',","$('tabEnd').addEventListener('blur',",'letter.js'],
  'first-start-tab-lost':["(all.includes(input)?input:all[0]||input)","input",'letter.js'],
  'dialog-tab-leaves':["if(go){e.preventDefault();go.focus()}","if(go&&!go){e.preventDefault();go.focus()}",'letter.js'],
@@ -161,9 +163,17 @@ test('coming back to the window asks the desk to look at the folders again, once
  s.clock.now=10500;s.run('cameBack()');assert.equal(backs(),1,'not twice for one return');
  s.clock.now=20000;s.run("$('panel').open=true;cameBack()");assert.equal(backs(),1,'not while settings are open');
 });
+test('the ring stands still while another window is in front, and turns again on coming back',()=>{
+ const s=scene(),still=()=>s.run("document.documentElement.classList.contains('elsewhere')"),tell=kind=>{for(const f of s.window.on?.[kind]||s.window.handlers?.[kind]||[])f({})};
+ assert.equal(still(),false,'a window just opened is in front');
+ tell('blur');assert.equal(still(),true);tell('focus');assert.equal(still(),false);
+ const css=text('look/shell.css'),rule=css.match(/^\.elsewhere (.*)\{animation-play-state:paused\}$/mu);
+ assert.ok(rule,'nothing stands still');
+ for(const turns of css.match(/^[^@\n{]*(?=\{[^}]*animation:goesRound)/gmu))assert.ok(rule[0].includes('.elsewhere '+turns),turns);
+});
 test('a window left open in view asks the desk each minute to look again; a hidden one does not',()=>{
  const s=scene(),asked=()=>s.sent.filter(m=>m.kind==='status').length,first=asked(),backs=()=>asked()-first;
- assert.deepEqual(Array.from(s.window.every||[],([,ms])=>ms),[60000]);
+ assert.deepEqual(Array.from(s.window.every||[],([,ms])=>ms).filter(ms=>ms!==2000),[60000]);
  const minute=()=>{s.clock.now+=60000;for(const [f] of s.window.every)f()};
  minute();minute();assert.equal(backs(),2);assert.deepEqual(s.sent.filter(m=>m.back||m.still).map(m=>[!!m.back,m.still]),[[false,true],[false,true]],'nobody came back');
  s.run('document.hidden=true');minute();assert.equal(backs(),2,'nobody is looking');

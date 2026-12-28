@@ -341,11 +341,12 @@ impl Source for Files {
         _: &Folder,
         _: &Options,
     ) -> jsr_engine::Result<Box<dyn Iterator<Item = jsr_engine::Result<SourceEvent>> + '_>> {
-        Ok(Box::new(self.0.iter().map(|(path, text)| {
+        // Each later one was changed later.
+        Ok(Box::new((1..).zip(&self.0).map(|(mtime, (path, text))| {
             Ok(SourceEvent::File(SourceFile {
                 path: path.as_bytes().to_vec(),
                 size: text.len() as u64,
-                mtime: 1,
+                mtime,
             }))
         })))
     }
@@ -927,6 +928,59 @@ fn files_with_too_little_to_do_with_the_question_are_left_out_when_asked()
     // Nor in a quoted question.
     let (paths, left_out, ..) = shown("\"repair at\" roof quote", true, true)?;
     assert_eq!((paths.len(), left_out), (1, Some(0)), "{paths:?}");
+    // The window lists every file and only puts those behind the others.
+    type Apart = (Vec<(String, bool)>, usize, Vec<String>);
+    let apart = |question: &str, order: Option<&str>| -> Result<Apart, SearchError> {
+        let snapshot = SearchIndex::open(&scratch.0)?;
+        let mut request = Request::new(question);
+        request.apart = true;
+        request.mode = Some(Mode::Both);
+        request.order = order.map(str::to_owned);
+        ASKED.with(|asked| asked.set(Some(pointing(0, 1.0))));
+        let discovery = snapshot.discovery();
+        let page = discovery.typing(&request, &mut SearchSession::default(), true)?;
+        let rows = page.hits.iter().zip(&page.groups).map(|(hit, group)| {
+            let path = match hit {
+                DiscoveryHit::Reading(hit) => hit.file.path.clone(),
+                DiscoveryHit::Name(hit) => String::from_utf8_lossy(&hit.path).into_owned(),
+            };
+            (path, group.less)
+        });
+        assert_eq!(
+            page.less,
+            page.groups.iter().filter(|group| group.less).count()
+        );
+        Ok((rows.collect(), page.total, page.nowhere))
+    };
+    for order in [None, Some("newest"), Some("oldest")] {
+        let (rows, total, nowhere) = apart("roof repair quote", order)?;
+        let less: Vec<_> = rows.iter().map(|(_, less)| *less).collect();
+        // By days too, or the first page would hold none that fits where the others are newer.
+        assert_eq!(less, [false, false, true, true], "{order:?} {rows:?}");
+        let mut first: Vec<_> = rows[..2].iter().map(|(path, _)| path.as_str()).collect();
+        match order {
+            None => first.sort_unstable(),
+            Some("newest") => {}
+            Some(_) => first.reverse(),
+        }
+        assert_eq!((first, total), (vec!["both.txt", "estimate.txt"], 4));
+        assert_eq!(nowhere, ["quote"], "one of the three");
+    }
+    // Words no file holds are told as they were typed. One in a name, one that begins a longer
+    // word, a little one and one for a kind of file are no such words.
+    for (question, told) in [
+        ("Zebrafinch, repair", vec!["Zebrafinch"]),
+        (
+            "the zebrafinch Drosophila zebrafinch",
+            vec!["zebrafinch", "Drosophila"],
+        ),
+        ("bicycle repair", vec![]),
+        ("repai", vec![]),
+        ("photos of the roof", vec![]),
+        ("\"zebrafinch\"", vec![]),
+    ] {
+        assert_eq!(apart(question, None)?.2, told, "{question}");
+    }
     // A file the model has not read yet stays: how close it is isn't known.
     files.push(("day.txt", "a quote for the day, seen on a wall in Lisbon\n"));
     engine.run(&["root".into()], &Files(files), &mut io::sink())?;

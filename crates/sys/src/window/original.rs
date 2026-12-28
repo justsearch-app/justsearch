@@ -1,7 +1,7 @@
 //! Validate an already chosen local document. Never turn its name into a
 //! command, URI, shell text or a new file. Associations can still fail: the
 //! caller must report acceptance as a request, not proof of what another app did.
-use super::linked;
+use crate::leads_elsewhere;
 use std::{
     fs::{self, File, Metadata, OpenOptions},
     io,
@@ -25,7 +25,7 @@ fn viewer_name(path: &Path) -> io::Result<&str> {
 }
 
 fn present(info: &Metadata) -> bool {
-    if linked(info) {
+    if leads_elsewhere(info) {
         return false;
     }
     #[cfg(windows)]
@@ -85,7 +85,14 @@ fn ordinary(path: &Path) -> io::Result<()> {
         .rev()
     {
         let info = fs::symlink_metadata(parent)?;
-        if !present(&info) || !info.is_dir() {
+        #[cfg(windows)]
+        let away = {
+            use std::os::windows::fs::MetadataExt;
+            crate::windows_directory_unavailable(info.file_attributes())
+        };
+        #[cfg(not(windows))]
+        let away = false;
+        if leads_elsewhere(&info) || !info.is_dir() || away {
             return Err(changed());
         }
     }
@@ -108,6 +115,16 @@ pub struct Original {
 
 impl Original {
     pub fn at(path: PathBuf) -> io::Result<Self> {
+        Self::held(path, true)
+    }
+
+    /// To be read here for as long as someone likes: meanwhile it can be moved, changed and deleted
+    /// as if nothing read it, and `confirm` tells.
+    pub fn free(path: PathBuf) -> io::Result<Self> {
+        Self::held(path, false)
+    }
+
+    fn held(path: PathBuf, still: bool) -> io::Result<Self> {
         ordinary(&path)?;
         let mut options = OpenOptions::new();
         options.read(true);
@@ -116,8 +133,12 @@ impl Original {
         {
             use std::os::windows::fs::OpenOptionsExt;
             // Keep this path and its bytes stable through the call to Windows.
-            options.share_mode(1);
+            if still {
+                options.share_mode(1);
+            }
         }
+        #[cfg(not(windows))]
+        let _ = still;
         let file = options.open(&path)?;
         let info = file.metadata()?;
         let original = Self {
@@ -326,9 +347,32 @@ pub fn show_folder(folder: &Path, still_wanted: impl Fn() -> bool) -> io::Result
     }
 }
 
+/// Open a page in the person's browser. Only one whose address stands in the program itself.
+#[cfg(target_os = "linux")]
+pub fn show_page(address: &'static str) -> io::Result<()> {
+    use gtk::gio;
+    gio::AppInfo::launch_default_for_uri(address, None::<&gio::AppLaunchContext>)
+        .map_err(|e| io::Error::other(e.to_string()))
+}
+
+#[cfg(windows)]
+pub fn show_page(address: &'static str) -> io::Result<()> {
+    use windows::{Foundation::Uri, System::Launcher, core::HSTRING};
+    let err = |e: windows::core::Error| io::Error::other(e.to_string());
+    let page = Uri::CreateUri(&HSTRING::from(address)).map_err(err)?;
+    if Launcher::LaunchUriAsync(&page)
+        .and_then(|op| op.get())
+        .map_err(err)?
+    {
+        Ok(())
+    } else {
+        Err(io::Error::other("Windows couldn’t open this page."))
+    }
+}
+
 fn real_folder(folder: &Path) -> io::Result<()> {
     let info = fs::symlink_metadata(folder)?;
-    if linked(&info) || !info.is_dir() {
+    if leads_elsewhere(&info) || !info.is_dir() {
         return Err(changed());
     }
     Ok(())
@@ -351,5 +395,34 @@ mod tests {
         for exact in ["/archive/lane �.txt", "/archive/Grüße/早春.txt"] {
             assert_eq!(viewer_name(Path::new(exact)).ok(), Some(exact));
         }
+    }
+}
+
+#[cfg(test)]
+mod held {
+    use super::Original;
+    use std::fs;
+
+    #[test]
+    fn a_file_that_is_only_read_here_can_be_moved_changed_and_deleted_meanwhile() {
+        let folder = std::env::temp_dir().join(format!("jsr-held-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        let folder = folder.canonicalize().unwrap();
+        let (film, moved) = (folder.join("film.mp4"), folder.join("moved.mp4"));
+        fs::write(&film, b"one").unwrap();
+        // Handed to another program it stands still, where the system can do that.
+        let still = Original::at(film.clone()).unwrap();
+        assert_eq!(fs::rename(&film, &moved).is_err(), cfg!(windows));
+        drop(still);
+        if moved.exists() {
+            fs::rename(&moved, &film).unwrap();
+        }
+        let free = Original::free(film.clone()).unwrap();
+        free.confirm().unwrap();
+        fs::rename(&film, &moved).unwrap();
+        assert!(free.confirm().is_err());
+        fs::write(&moved, b"other").unwrap();
+        fs::remove_file(&moved).unwrap();
+        fs::remove_dir_all(&folder).unwrap();
     }
 }

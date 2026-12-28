@@ -29,7 +29,8 @@ pub struct Place {
 }
 
 pub fn unfinished(places: &Places) -> bool {
-    fs::symlink_metadata(places.data.join(NOTE)).is_ok_and(|meta| meta.is_file())
+    jsr_sys::met::noted(fs::symlink_metadata(places.data.join(NOTE)))
+        .is_ok_and(|meta| meta.is_file())
         && !plant("erase-cut-short-unseen")
 }
 
@@ -203,6 +204,21 @@ impl Begun<'_> {
     }
 }
 
+/// An index another one replaced. Its marker goes first, and only names an index gives; what is
+/// somebody else's stays, and then the folder too.
+pub(super) fn remove_index(path: &Path) -> Erased {
+    let mut work = Work {
+        done: Erased {
+            kept: Vec::new(),
+            failed: Vec::new(),
+        },
+        step: 0,
+        until: None,
+    };
+    work.store(path);
+    work.done
+}
+
 /// What a name means inside a place.
 enum Own {
     /// Somebody else's.
@@ -257,14 +273,7 @@ impl Work {
                 Own::File if meta.is_file() => self.remove(&path, owned::remove_entry),
                 Own::Tree if meta.is_dir() => self.remove(&path, owned::remove_tree),
                 Own::Folder(names) if meta.is_dir() => self.folder(&path, &names),
-                Own::Store if meta.is_dir() => {
-                    // Without its marker nothing takes what is left of an index for one.
-                    let marker = path.join(jsr_store::MARKER_NAME);
-                    if fs::symlink_metadata(&marker).is_ok_and(|meta| !meta.is_dir()) {
-                        self.remove(&marker, owned::remove_entry);
-                    }
-                    self.folder(&path, &store_name);
-                }
+                Own::Store if meta.is_dir() => self.store(&path),
                 _ if plant("erase-takes-foreign") => {
                     self.remove(
                         &path,
@@ -278,6 +287,15 @@ impl Work {
                 _ => self.done.kept.push(path),
             }
         }
+    }
+
+    fn store(&mut self, path: &Path) {
+        // Without its marker nothing takes what is left of an index for one.
+        let marker = path.join(jsr_store::MARKER_NAME);
+        if fs::symlink_metadata(&marker).is_ok_and(|meta| !meta.is_dir()) {
+            self.remove(&marker, owned::remove_entry);
+        }
+        self.folder(path, &store_name);
     }
 
     fn folder(&mut self, folder: &Path, names: &dyn Fn(&str) -> Own) {
@@ -348,6 +366,7 @@ fn file(ours: bool) -> Own {
 fn settings_name(name: &str) -> Own {
     match base(name) {
         "settings.json" | "settings-lock" | "changes.log" | "window.json" => Own::File,
+        name if jsr_settings::updates::own_name(name) => Own::File,
         _ => Own::No,
     }
 }
@@ -356,6 +375,11 @@ fn run_name(name: &str) -> Own {
     match base(name) {
         // Every run empties it; what is in it now is somebody else's.
         "scratch" => Own::Folder(Box::new(|_| Own::No)),
+        super::update::FOLDER if !plant("erase-forgets-the-waiting-update") => {
+            Own::Folder(Box::new(|name| file(super::update::own_name(name))))
+        }
+        super::update::WORK => Own::Folder(Box::new(|name| file(super::update::own_waiter(name)))),
+        name if super::update::own_lock(name) => Own::File,
         "run-lock" => Own::Later,
         "journal.log"
         | "looks.json"
@@ -364,6 +388,11 @@ fn run_name(name: &str) -> Own {
         | "letter-events-lock"
         | "window-lock"
         | "window-call"
+        | super::forgetting::ASKED
+        | super::forgetting::EARLIER
+        | super::ahead::FILE
+        | super::next::ASKED
+        | super::next::ANSWER
         | "justsearch-light.xml"
         | "justsearch-full.xml" => Own::File,
         _ => Own::No,
@@ -381,7 +410,7 @@ fn guide_of(name: &str) -> Option<super::guide::Guide> {
 
 fn data_name(name: &str, path: &Path) -> Own {
     match base(name) {
-        "indexes.json" => Own::File,
+        "indexes.json" | crate::gather::days::FILE => Own::File,
         name if jsr_settings::spaces::own_name(name) && !plant("erase-forgets-the-spaces") => {
             Own::File
         }

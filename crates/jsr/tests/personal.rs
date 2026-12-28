@@ -355,8 +355,9 @@ fn settings_run_reconciles_nested_excluded_returning_and_removed_files() {
     home.report(&[]);
     assert_eq!(paths(&listed()), BTreeSet::from(["inner/keep.txt".into()]));
     home.ok(&["settings", "take-in", "fresh.txt"]);
+    // What was read from it went with the run that no longer had it: it is read anew.
     let returned_globally = home.report(&[]);
-    assert_eq!(returned_globally["readers_run"], 0);
+    assert_eq!(returned_globally["readers_run"], 1);
     assert_eq!(returned_globally["fingerprinted"], 1);
 
     // Per-folder rules can take the root's last live paths out.
@@ -377,7 +378,7 @@ fn settings_run_reconciles_nested_excluded_returning_and_removed_files() {
 
     home.ok(&["folders", "take-in", name(&outer), "*.txt"]);
     let returned = home.report(&[]);
-    assert_eq!(returned["readers_run"], 0);
+    assert_eq!(returned["readers_run"], 2);
     assert_eq!(returned["fingerprinted"], 2);
     assert_eq!(paths(&listed()), expected());
 
@@ -402,28 +403,50 @@ fn settings_run_reconciles_nested_excluded_returning_and_removed_files() {
 }
 
 #[test]
-fn home_can_be_chosen_and_every_marked_folder_is_left_out() {
+fn home_can_be_chosen_and_only_the_programs_own_folders_are_left_out() {
     let temp = Home::new();
     let home = temp.home();
     file(&home.join("keep.txt"), b"plain");
     let nested = temp.folder("home/unrelated/anything");
-    fs::write(
-        nested.join("justsearch-place"),
-        jsr_sys::PlaceKind::Models.marker(),
-    )
-    .unwrap();
-    file(&nested.join("hidden.txt"), b"marker-hidden");
+    file(
+        &nested.join("justsearch-place"),
+        jsr_sys::PlaceKind::Models.marker().as_bytes(),
+    );
+    file(&nested.join("found.txt"), b"beside a marker");
     let keys = temp.folder("home/nested/.ssh");
     file(&keys.join("keys.txt"), b"secret");
     let old = temp.folder("home/existing-index");
-    fs::write(old.join(jsr_store::MARKER_NAME), jsr_store::MARKER_BYTES).unwrap();
-    file(&old.join("old.txt"), b"also hidden");
+    file(&old.join(jsr_store::MARKER_NAME), jsr_store::MARKER_BYTES);
+    file(&old.join("old.txt"), b"also found");
+    // The installed program's data beside the command's own.
+    let beside = temp.places.data.with_file_name(if cfg!(windows) {
+        "JustSearch Desktop"
+    } else {
+        "justsearch-desktop"
+    });
+    fs::create_dir_all(&beside).unwrap();
+    fs::write(
+        beside.join("justsearch-place"),
+        jsr_sys::PlaceKind::Data.marker(),
+    )
+    .unwrap();
+    file(&beside.join("own.txt"), b"the program's own");
     temp.ok(&["folders", "add", name(&home)]);
     temp.report(&[]);
     assert_eq!(temp.report(&[])["fingerprinted"], 0);
     assert_eq!(
         paths(&lines(&temp.ok(&["list", "mine"]))),
-        BTreeSet::from(["keep.txt".into()])
+        BTreeSet::from([
+            "keep.txt".into(),
+            "unrelated/anything/found.txt".into(),
+            "unrelated/anything/justsearch-place".into(),
+            "existing-index/old.txt".into(),
+            format!("existing-index/{}", jsr_store::MARKER_NAME),
+        ])
+    );
+    assert_eq!(
+        temp.jsr(&["folders", "add", name(&beside)]).status.code(),
+        Some(64)
     );
     assert_eq!(
         temp.jsr(&["folders", "add", name(&temp.places.data)])
@@ -523,10 +546,12 @@ fn invalid_settings_stay_byte_for_byte_and_mine_stays_readable() {
         &["index", name(&folder), "mine"][..],
         &["update", "mine"],
         &["drop", name(&folder), "mine"],
-        &["forget", "mine"],
     ] {
         assert_eq!(temp.jsr(args).status.code(), Some(64), "{args:?}");
     }
+    // Without settings nobody knows which files are gone.
+    assert!(temp.ok(&["forget", "mine"]).contains("no settings"));
+    assert_eq!(temp.ok(&["list", "mine"]), before);
 }
 
 #[test]
@@ -690,46 +715,54 @@ fn invalid_settings_report_the_line_in_the_original_file() {
     assert!(!temp.places.data.join("indexes.json").exists());
 }
 
-#[cfg(unix)]
+/// Such a file can lie in anything downloaded, also one nobody may read.
 #[test]
-fn an_unreadable_place_marker_leaves_one_folder_unseen_and_the_rest_current() {
-    use std::os::unix::fs::PermissionsExt;
-
+fn a_file_named_like_a_marker_hides_no_chosen_folder() {
     let temp = Home::new();
-    let obscured = temp.folder("obscured");
-    let visible = temp.folder("visible");
-    file(&obscured.join("old.txt"), b"old content");
-    temp.ok(&["folders", "add", name(&obscured)]);
-    temp.ok(&["folders", "add", name(&visible)]);
+    let folder = temp.folder("papers");
+    file(&folder.join("old.txt"), b"old content");
+    temp.ok(&["folders", "add", name(&folder)]);
     temp.report(&[]);
-
-    let marker = obscured.join(jsr_sys::PLACE_MARKER);
-    file(&marker, b"justsearch settings 1\n");
-    fs::set_permissions(&marker, fs::Permissions::from_mode(0o000)).unwrap();
-    if File::open(&marker).is_ok() {
-        return; // A privileged account can read mode-000 files.
+    let marker = folder.join(jsr_sys::PLACE_MARKER);
+    file(&marker, jsr_sys::PlaceKind::Data.marker().as_bytes());
+    file(
+        &folder.join(jsr_store::MARKER_NAME),
+        jsr_store::MARKER_BYTES,
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&marker, fs::Permissions::from_mode(0o000)).unwrap();
     }
-    file(&obscured.join("unseen.txt"), b"unseen content");
-    file(&visible.join("fresh.txt"), b"fresh content");
+    file(&temp.folder("papers/sub").join("fresh.txt"), b"quietstone");
     let output = temp.ok(&["run"]);
+    assert!(!output.contains("not walked"), "{output}");
     assert!(
-        output.contains(&format!("not walked {}", name(&obscured))),
-        "{output}"
+        temp.ok(&["search", "mine", "quietstone"])
+            .contains("fresh.txt")
     );
-    assert!(
-        output.contains("could not check for a JustSearch place"),
-        "{output}"
+    let marked = temp.folder("marked");
+    file(
+        &marked.join(jsr_sys::PLACE_MARKER),
+        jsr_sys::PlaceKind::Data.marker().as_bytes(),
     );
-    let listed = lines(&temp.ok(&["list", "mine"]));
-    let row = listed
-        .iter()
-        .find(|row| row["type"] == "folder" && row["folder"] == name(&obscured))
-        .unwrap();
-    assert_eq!(row["seen"], false);
-    assert_eq!(
-        paths(&listed),
-        BTreeSet::from(["old.txt".into(), "fresh.txt".into()])
-    );
+    temp.ok(&["folders", "add", name(&marked)]);
+}
+
+/// An index written with `jsr index` into the folder it reads doesn't read itself.
+#[test]
+fn an_index_inside_its_own_folder_is_not_read() {
+    let temp = Home::new();
+    let folder = temp.folder("papers");
+    file(&folder.join("a.txt"), b"alpha");
+    let index = folder.join("index");
+    for _ in 0..2 {
+        temp.ok(&["index", name(&folder), name(&index)]);
+        assert_eq!(
+            paths(&lines(&temp.ok(&["list", name(&index)]))),
+            BTreeSet::from(["a.txt".into()])
+        );
+    }
 }
 
 #[test]

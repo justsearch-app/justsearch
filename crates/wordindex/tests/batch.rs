@@ -28,11 +28,15 @@ fn documents() -> Vec<Document> {
 }
 fn stage(batch: &mut Batch, doc: &Document) {
     let lengths = batch
-        .push(doc.identity.clone(), |field, emit| {
-            for word in [&doc.name, &doc.body][field] {
-                emit(&word.text, word.position);
-            }
-        })
+        .push(
+            doc.identity.clone(),
+            Limits::default().field_words,
+            |field, emit| {
+                for word in [&doc.name, &doc.body][field] {
+                    emit(&word.text, word.position);
+                }
+            },
+        )
         .unwrap();
     assert_eq!(lengths, [doc.name.len() as u64, doc.body.len() as u64]);
 }

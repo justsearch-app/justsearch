@@ -1,9 +1,9 @@
 //! Every store disk operation passes through this interface, including locks and metadata.
 use crate::{Error, Kind, Result};
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, HashMap, VecDeque},
     fs::{self, File, OpenOptions},
-    io::{Read, Seek, SeekFrom, Write},
+    io::Write,
     path::{Path, PathBuf},
     sync::{Arc, Mutex, MutexGuard},
 };
@@ -93,7 +93,36 @@ struct RealState {
     stats: Stats,
     changes: u64,
     created: BTreeMap<String, File>,
+    /// Files being read, the last used first. A block is a few kilobytes, and opening its file
+    /// anew for each cost more than reading it, on Windows many times more.
+    reading: VecDeque<(String, Arc<File>)>,
     pages: Option<PageCounts>,
+}
+
+/// So many files stay open for reading in one disk.
+const READING: usize = 32;
+
+/// Written once, then never changed under their name: only these stay open. Nothing is kept
+/// over a listing, with which every opening of a commit begins, so a name is not trusted longer
+/// than the commit it was read for.
+fn stays(name: &str) -> bool {
+    ["run-", "piece-", "rec-"]
+        .iter()
+        .any(|kind| name.starts_with(kind))
+        && !crate::Plant::open().is("store-opens-for-every-block")
+}
+
+impl RealState {
+    fn forget(&mut self, name: &str) {
+        self.reading.retain(|(n, _)| n != name);
+    }
+    fn held(&mut self, name: &str) -> Option<Arc<File>> {
+        let at = self.reading.iter().position(|(n, _)| n == name)?;
+        let held = self.reading.remove(at)?;
+        let file = held.1.clone();
+        self.reading.push_front(held);
+        Some(file)
+    }
 }
 
 #[derive(Default)]
@@ -127,6 +156,25 @@ pub struct RealDisk {
     state: Mutex<RealState>,
     stop: Option<u64>,
 }
+/// Reads from a place of its own: threads share the handle, and with it its position.
+fn read_exact_at(file: &File, mut offset: u64, mut out: &mut [u8]) -> std::io::Result<()> {
+    while !out.is_empty() {
+        #[cfg(unix)]
+        let read = std::os::unix::fs::FileExt::read_at(file, out, offset);
+        #[cfg(windows)]
+        let read = std::os::windows::fs::FileExt::seek_read(file, out, offset);
+        match read {
+            Ok(0) => return Err(std::io::ErrorKind::UnexpectedEof.into()),
+            Ok(n) => {
+                offset += n as u64;
+                out = &mut out[n..];
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(())
+}
 impl RealDisk {
     pub fn new(root: impl Into<PathBuf>) -> Self {
         Self::stopping(root, None)
@@ -139,6 +187,7 @@ impl RealDisk {
                 stats: Stats::default(),
                 changes: 0,
                 created: BTreeMap::new(),
+                reading: VecDeque::new(),
                 pages: None,
             }),
         }
@@ -181,15 +230,13 @@ impl RealDisk {
     }
     fn read_file<const PAGE: bool>(&self, n: &str, offset: u64, length: usize) -> Result<Vec<u8>> {
         self.step(false)?;
-        let path = self.path(n)?;
-        let mut file = Self::open_existing(&path, false)?;
+        let file = self.open_to_read(n)?;
         let size = file.metadata()?.len();
         if offset > size || length as u64 > size - offset {
             return Err(Error::damage(format!("{n}: short file")));
         }
-        file.seek(SeekFrom::Start(offset))?;
         let mut out = vec![0; length];
-        file.read_exact(&mut out)?;
+        read_exact_at(&file, offset, &mut out)?;
         let mut s = mutex(&self.state)?;
         s.stats.read_bytes += length as u64;
         s.stats.read_calls += 1;
@@ -198,6 +245,22 @@ impl RealDisk {
             pages.read(n, offset);
         }
         Ok(out)
+    }
+    fn open_to_read(&self, n: &str) -> Result<Arc<File>> {
+        let path = self.path(n)?;
+        if !stays(n) {
+            return Ok(Arc::new(Self::open_existing(&path, false)?));
+        }
+        let held = mutex(&self.state)?.held(n);
+        if let Some(file) = held {
+            return Ok(file);
+        }
+        let file = Arc::new(Self::open_existing(&path, false)?);
+        let mut s = mutex(&self.state)?;
+        s.forget(n);
+        s.reading.push_front((n.to_owned(), file.clone()));
+        s.reading.truncate(READING);
+        Ok(file)
     }
     /// Opens a file that exists. The opening itself refuses a link put in the name's place
     /// where the system part can ask for that; elsewhere there is only the look before it.
@@ -260,6 +323,7 @@ impl Disk for RealDisk {
     }
     fn list(&self) -> Result<Vec<Entry>> {
         self.step(false)?;
+        mutex(&self.state)?.reading.clear();
         let entries = match fs::read_dir(&self.root) {
             Ok(x) => x,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
@@ -299,7 +363,11 @@ impl Disk for RealDisk {
     }
     fn length(&self, n: &str) -> Result<u64> {
         self.step(false)?;
-        Self::regular(&self.path(n)?)
+        let held = mutex(&self.state)?.held(n);
+        match held {
+            Some(file) => Ok(file.metadata()?.len()),
+            None => Self::regular(&self.path(n)?),
+        }
     }
     fn read(&self, n: &str, offset: u64, length: usize) -> Result<Vec<u8>> {
         self.read_file::<false>(n, offset, length)
@@ -313,6 +381,7 @@ impl Disk for RealDisk {
         file.write_all(b)?;
         let mut s = mutex(&self.state)?;
         s.stats.written_bytes += b.len() as u64;
+        s.forget(n);
         s.created.insert(n.into(), file);
         Ok(())
     }
@@ -351,6 +420,7 @@ impl Disk for RealDisk {
     }
     fn link(&self, source: &str, n: &str) -> Result<()> {
         self.step(true)?;
+        mutex(&self.state)?.forget(n);
         fs::hard_link(self.path(source)?, self.path(n)?)?;
         Ok(())
     }
@@ -374,6 +444,8 @@ impl Disk for RealDisk {
     }
     fn remove(&self, n: &str) -> Result<()> {
         self.step(true)?;
+        // Closed first: where a system keeps a name until its last handle goes, it goes now.
+        mutex(&self.state)?.forget(n);
         fs::remove_file(self.path(n)?)?;
         mutex(&self.state)?.created.remove(n);
         Ok(())

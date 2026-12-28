@@ -23,8 +23,15 @@ pub(crate) fn command(args: &[OsString]) -> Result<u8> {
             Ok(result.exit_code)
         }
         [verb, name] if verb == "fetch" => fetch(name, Agreement::None),
-        [verb, name, option, digest] if verb == "fetch" && option == "--agree-digest" => {
+        [verb, name, option, digest, rest @ ..]
+            if verb == "fetch"
+                && option == "--agree-digest"
+                && (rest.is_empty() || matches!(rest, [one] if one == HEARS)) =>
+        {
             let digest = digest.to_str().ok_or_else(|| usage(USAGE))?;
+            if !rest.is_empty() {
+                hear_stop()?;
+            }
             fetch(name, Agreement::Digest(digest))
         }
         [verb, name, yes] if verb == "fetch" && yes == "--agree" => fetch(name, Agreement::Current),
@@ -32,6 +39,20 @@ pub(crate) fn command(args: &[OsString]) -> Result<u8> {
         [arg] if arg == "--json" => list(true),
         _ => Err(usage(USAGE)),
     }
+}
+
+/// The window starts a download so: the line "stop" ends it. The end of the input says nothing,
+/// for a download goes on when the window closes.
+const HEARS: &str = "--hears-stop";
+
+fn hear_stop() -> Result<()> {
+    std::thread::Builder::new().spawn(|| {
+        let mut said = String::new();
+        if std::io::stdin().read_line(&mut said).is_ok() && said.trim_end() == "stop" {
+            jsr_api::personal::stop_download();
+        }
+    })?;
+    Ok(())
 }
 
 fn list(json: bool) -> Result<u8> {

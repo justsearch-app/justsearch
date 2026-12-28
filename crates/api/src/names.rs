@@ -448,9 +448,14 @@ impl NameHit<'_> {
                 .without_folder
                 .as_ref()
                 .is_none_or(|dir| !dir.excludes(self.folder.id, &self.path))
+            && filter
+                .only
+                .as_ref()
+                .is_none_or(|only| only.holds(&jsr_engine::place_key(self.folder.id, &self.path)))
             && (filter.kinds.is_empty() || filter.kinds.contains(&self.kind))
-            && filter.changed_from.is_none_or(|date| self.changed >= date)
-            && filter.changed_to.is_none_or(|date| self.changed <= date)
+            && filter.in_time(self.changed, || {
+                jsr_engine::place_key(self.folder.id, &self.path)
+            })
     }
 
     pub(super) fn json_obj(&self) -> Obj {
@@ -512,6 +517,11 @@ impl NameSearch<'_> {
                     && !key[i + hit.len()..].chars().next().is_some_and(joins)
             })
         })
+    }
+
+    /// Whether this is so for the name and folders of any recorded file.
+    pub(super) fn any_path(&self, is: impl Fn(&str) -> bool) -> bool {
+        self.entries.iter().any(|e| is(&e.key[e.counted..]))
     }
 
     /// Last resort for an otherwise unanswered native search. It reads no
@@ -1068,7 +1078,13 @@ impl NameSearch<'_> {
         };
         let (mut hits, total) = self.ranked(query, limit, filter);
         if !rank_only {
-            hits.sort_by(|a, b| order.compare_times(a.1.changed, b.1.changed));
+            let time = |hit: &NameHit<'_>| {
+                let own = filter.own.as_ref();
+                let own =
+                    own.and_then(|own| own.get(&jsr_engine::place_key(hit.folder.id, &hit.path)));
+                filter.stands_by(own, hit.changed)
+            };
+            hits.sort_by_cached_key(|(_, hit)| order.key(time(hit)));
         }
         let hits = hits.into_iter().skip(from).take(n).map(|(_, hit)| hit);
         NamePage {

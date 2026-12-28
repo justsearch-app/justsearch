@@ -2,32 +2,38 @@
 // A video or a recording is played where it stands. The native side (play.rs) sends finished pictures and bare sound, half
 // a second each time it is asked; here they are put together again, by the clock of the sound. `player` is the line at the
 // foot of the file: play, the place, the length, and a mark for each place that was found. A video and what nobody has read
-// yet stand in `film`; a recording that was heard keeps its words, and `heard` ties them to the line. One thing plays at a time.
+// yet stand in `film`; a recording that was heard keeps its words, and `heard` ties them to the line. On a card of the Space
+// it is `FileView.card`. One thing plays at a time.
 {
-const {kit}=FileView,{make,clamp,placed,refused}=kit;
+const {kit}=FileView,{make,clamp,dots,placed,refused}=kit;
 // Samples and pictures a second, how far ahead it asks and unpacks, how far an arrow goes, all in seconds.
-const RATE=48000,PICTURES=30,AHEAD=3,UNPACK=.4,STEP=5,MARKS=300,SLOW=500;
+const RATE=48000,PICTURES=30,AHEAD=3,UNPACK=.4,STEP=5,MARKS=300,SLOW=500,SHARP=1.25;
 const players=new Map();let serial=0,runs=0,sound=null,now=null,lately=null;
 const send=ask=>window.ipc.postMessage(JSON.stringify({kind:'play',ask}));
 hear('play',data=>players.get(data.player)?.receive(data));
-// What lies over the files makes room for such a line (look/draw.css).
-const room=()=>document.documentElement?.classList.toggle('fvPlays',[...players.values()].some(p=>!p.element.hidden));
+// What lies over the files makes room for such a line (look/draw.css), not for one on a card.
+const room=()=>document.documentElement?.classList.toggle('fvPlays',[...players.values()].some(p=>!p.element.hidden&&!p.card));
 // For whatever is about to play elsewhere.
 FileView.quiet=()=>now?.stop();
 // Play or pause, for a key pressed where nothing else would come of it: what plays, else what played last and still is there.
-// Of two files that lie over each other the one behind stays still: then it is the one in sight.
-const behind=n=>!!n.closest?.('.behind');
+// Of two files that lie over each other the one behind stays still: then it is the one in sight. So does a card under a file.
+const behind=n=>!!n.closest?.('.behind,[inert]');
 FileView.again=()=>{const one=now||lately&&(behind(lately.element)?[...players.values()].find(p=>!p.element.hidden&&!behind(p.element)):lately);if(!one)return false;one.toggle();return true};
 // Where each was left, in seconds, as long as the window is open.
 const MOST=200,left=new Map(),keyOf=file=>file.identity||file.handle;
 function leave(key,at){left.delete(key);if(at>0)left.set(key,at);if(left.size>MOST)left.delete(left.keys().next().value)}
 const two=n=>String(n).padStart(2,'0'),timed=s=>{s=Math.max(0,Math.floor(s));const h=Math.floor(s/3600),m=Math.floor(s/60)%60;return (h?h+':'+two(m):m)+':'+two(s%60)};
 const seconds=()=>performance.now()/1000;
+// The sound of the computer is woken by the hand that pressed Play, not later: else the page may not.
+function wake(){try{sound??=new AudioContext({sampleRate:RATE});sound.resume()}catch(e){console.error(e)}}
+// A card that is opened as a file hands over its place, and that it plays.
+let card=null,handed=null;
+function taken(file){const one=!file.card&&handed?.handle===file.handle?handed:null;if(one)handed=null;return one}
 
 // on: opened(about), pictured(image) for one that is to be seen, moved(at,playing) with every picture of the window while
-// it plays and whenever it comes to stand elsewhere, failed({message,why}).
+// it plays and whenever it comes to stand elsewhere, failed({message,why}), wide(): how wide its picture is seen.
 function player(file,on){
- const id=++serial;let about=null,at=0,run=null,held=false,closed=false;
+ const id=++serial;let about=null,at=0,run=null,held=false,closed=false,spent=false,asked=Infinity,most=0,before=0;
  const line=make('div','fvTime grows'),clock=make('span','fvClock'),track=make('div','fvTrack'),bar=make('input'),finds=make('div','fvFinds'),length=make('span','fvClock');
  const press=sign('play',Commands.name('start'),Commands.tip('start',t('Play')),()=>toggle());
  line.setAttribute('role','group');line.setAttribute('aria-label',t('Player'));finds.setAttribute('aria-hidden','true');
@@ -48,16 +54,25 @@ function player(file,on){
  function stop(){if(!run)return;quit();send({op:'stop',player:id});rest();tell()}
  // Nothing keeps the sound of the computer awake while nothing plays.
  function rest(){if(now===me){now=null;sound?.suspend?.()}}
- function play(from=here()){
-  if(!about||closed)return;if(from>=last()-.2)from=0;
+ // Not every file says how long it is: then its end is known only from having been there.
+ function play(from=spent?0:here()){
+  if(!about||closed)return;if(from>=last()-.2)from=0;spent=false;
   if(now!==me)now?.stop();quit();now=lately=me;at=from;
-  if(about.sound)try{sound??=new AudioContext({sampleRate:RATE});sound.resume()}catch(e){console.error(e)}
+  if(about.sound)wake();
   run={id:++runs,from,begin:null,until:0,pictures:[],sources:[],asked:performance.now(),waits:false,over:false,silent:!about.sound||!sound};
-  send({op:'start',player:id,run:run.id,at:from});feed();tell();requestAnimationFrame(tick);
+  begin(from);tell();requestAnimationFrame(tick);
  }
+ function begin(at){asked=wide();send({op:'start',player:id,run:run.id,at,wide:asked});feed()}
  const toggle=()=>run?stop():play();
- function go(t){t=clamp(t,0,last());if(run)return play(t);at=t;tell();still()}
- const still=()=>{if(about?.pictures&&!run)send({op:'still',player:id,at})};
+ function go(t){t=clamp(t,0,last());spent=false;if(run)return play(t);at=t;tell();still()}
+ const still=()=>{if(about?.pictures&&!run){asked=Infinity;send({op:'still',player:id,at})}};
+ // Pictures are made no larger than they are seen, and larger ones once they are seen much larger and that rests. What is in
+ // hand plays on, and they join it behind: nothing of the sound is lost.
+ const wide=()=>Math.ceil((on.wide?.()||0)*dots());
+ function look(){
+  const now=wide(),rests=now===before;before=now;if(asked>=most||now<=asked*SHARP)return;
+  if(!run)still();else if(rests&&!run.over){run.id=++runs;run.waits=false;begin(run.from+run.until)}
+ }
  function feed(){
   const r=run;if(!r||r.over||r.waits||r.begin!==null&&r.until-(time(r)-r.begin)>AHEAD)return;
   r.waits=true;send({op:'more',player:id,run:r.id});
@@ -67,7 +82,7 @@ function player(file,on){
   const bytes=Uint8Array.from(atob(data.sound),c=>c.charCodeAt(0)),n=bytes.length>>2;
   if(r.begin===null){
    // A computer without anything that makes sound still shows its videos.
-   if(!r.silent&&sound.state!=='running'){await Promise.race([sound.resume().catch(()=>{}),new Promise(done=>setTimeout(done,1500))]);if(run!==r)return;r.silent=sound.state!=='running'}
+   if(!r.silent&&sound.state!=='running'){await Promise.race([sound.resume().catch(()=>{}),new Promise(done=>setTimeout(done,1500))]);if(run!==r||data.run!==r.id)return;r.silent=sound.state!=='running'}
    r.begin=time(r)+.06;
   }
   r.waits=false;
@@ -83,11 +98,14 @@ function player(file,on){
    s.onended=()=>{r.sources.splice(r.sources.indexOf(s),1);if(run===r){feed();ended()}};
   }
   data.pictures.forEach((p,k)=>r.pictures.push({at:from+k/PICTURES,data:p,image:null}));
-  feed();
+  most=data.most||0;look();feed();
  }
  function ended(){
   const r=run;if(!r?.over||time(r)-r.begin<r.until-.02)return false;
-  quit();at=about.seconds||r.from+r.until;send({op:'stop',player:id});rest();tell();return true;
+  quit();
+  // Nothing comes from there on, though something may before it.
+  if(!r.until&&r.from&&!about.seconds){play(0);return true}
+  at=about.seconds||r.from+r.until;spent=!about.seconds;send({op:'stop',player:id});rest();tell();return true;
  }
  function tick(){
   const r=run;if(!r||closed)return;
@@ -123,8 +141,8 @@ function player(file,on){
   ev.preventDefault();ev.stopPropagation();ev.stopImmediatePropagation?.();return true;
  }
  const me={
-  element:line,play,stop,toggle,go,keys,here,on:()=>!!run,receive,
-  aim(t){at=clamp(t,0,last());show();still()},
+  card:!!file.card,element:line,play,stop,toggle,go,keys,here,look,on:()=>!!run,receive,
+  aim(t){at=clamp(t,0,last());spent=false;show();still()},
   found(list){
    const long=about?.seconds;finds.replaceChildren(...(long?list.slice(0,MARKS):[]).map(t=>{const m=make('i');m.style.setProperty('--at',clamp(t/long,0,1).toFixed(5));return m}));
   },
@@ -135,6 +153,8 @@ function player(file,on){
 
 // ---- a video, and what can be played though nobody has read it: its picture, or nothing but the sign that plays it
 // Its place is kept as a share of its length, on its one page.
+// How wide a picture of this shape (its height by its width) is seen that stands whole in there.
+const within=(box,shape)=>{const {width,height}=box.getBoundingClientRect();return shape?Math.min(width,height/shape):width};
 const PLACE=placed('pages',['page'],0,1);
 kit.film=function(host,file,on={}){
  const stage=make('div','fvStage'),canvas=make('canvas'),big=make('button','fvPlay');
@@ -143,24 +163,29 @@ kit.film=function(host,file,on={}){
   start,receive:()=>false,empty(){away();canvas.hidden=big.hidden=true;note.hidden=true},
   waits:()=>!v.ready,stands:()=>v.ready&&!!own,place:()=>PLACE.at({page:1},v.long?own.here()/v.long:0,0),put:to,
   marks(){},counter(){},differ(){},zoom(){},step(){},counted:()=>({at:0,count:0,more:false}),keys:ev=>own?.keys(ev),
-  tells(){v.pair?.said({kind:'video',parts:[]})},ends:away,gone:false,
+  tells(){v.pair?.said({kind:'video',parts:[]})},ends(){grows.disconnect();away()},gone:false,
  },{long:0});
  const again=()=>{if(v.closed)return;v.failed=false;away();start()};
+ const grows=new ResizeObserver(()=>own?.look());grows.observe(stage);
  function away(){if(own&&v.ready)leave(keyOf(file),own.here());own?.close();own=null}
  function to(state){if(own&&PLACE.sound(state)&&v.long)own.go(state.top*v.long)}
  function stand(){if(v.ready)return;v.ready=true;note.hidden=true;root.classList.add('fvReady');say('ready',{pages:1,landed:'exact'});v.pair&&v.pair.said({kind:'video',parts:[]})}
  function start(){
-  const back=PLACE.kept(v.last,file.state);v.ready=false;
+  let back=PLACE.kept(v.last,file.state);const from=taken(file);v.ready=false;
   own=player(file,{
    opened(about){
     v.long=about.seconds||0;const found=about.found;if(found!==null)own.found([found]);
-    own.aim((back||found===null?left.get(keyOf(file)):0)||(back?.top?back.top*v.long:found??0));big.hidden=false;if(!about.pictures)stand();
+    // A card that was never opened stands where it was found, and that is no place it was left at.
+    if(back&&found!==null&&Math.abs(back.top*v.long-found)<.1)back=null;
+    own.aim(from?.at??((back||found===null?left.get(keyOf(file)):0)||(back?.top?back.top*v.long:found??0)));big.hidden=false;if(!about.pictures)stand();
+    if(from?.on)own.play();
    },
    pictured(image){
     const w=image.naturalWidth,h=image.naturalHeight;if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h}
     canvas.getContext('2d').drawImage(image,0,0);canvas.hidden=false;stand();
    },
    moved(at,playing){big.hidden=playing;if(!playing&&v.ready)moved()},
+   wide:()=>within(stage,canvas.hidden?0:canvas.height/canvas.width),
    failed(data){v.failed=true;v.ready=false;own=null;canvas.hidden=big.hidden=true;refused(note,data,on.first,again);say('failed',{message:data.message})},
   });
   root.append(own.element);
@@ -173,7 +198,7 @@ kit.film=function(host,file,on={}){
 // text: what the view of its words lends: blocks(), words(i), hits(), at(), line(), node(i), index(node), bring(what), sheet, scroll.
 const SENTENCE=30;
 kit.heard=function(root,file,on,text){
- let own=null,said=null,places=null,aimed=false,led=false,shown=null,been=false;const key=keyOf(file);
+ let own=null,said=null,long=0,places=null,known=false,from=null,aimed=false,led=false,shown=null,been=false;const key=keyOf(file);
  const words=i=>places[i].words??=[...text.words(i).matchAll(/\S+/gu)].map(m=>[m.index,m.index+m[0].length]);
  // Each block belongs to a minute. Where there are several each has its time above it, else there is only one.
  function know(){
@@ -198,8 +223,12 @@ kit.heard=function(root,file,on,text){
  function marks(){if(own&&places)own.found(text.hits().filter(spoken).map(h=>second(h[0],wordAt(h[0],h[2]))))}
  // The first place: that of the chosen match, else where the file stands.
  function ready(){
-  if(!own||!text.done())return;know();if(!places)return;root.classList.add('fvHeard');marks();if(aimed)return;aimed=true;
-  const hit=text.hits()[text.at()],i=Math.min(text.line(),places.length)-1,was=been||!file.at?left.get(key):0;own.aim(was||(spoken(hit)?before(hit):i>0?second(i,0):0));
+  if(!own||!known||!text.done())return;know();
+  // Words that nobody can tell the time of: a card plays without them.
+  if(!places){file.card?.(own,long);return}
+  root.classList.add('fvHeard');marks();if(aimed)return;aimed=true;
+  if(from){from=null;return}
+  const hit=text.hits()[text.at()],i=Math.min(text.line(),places.length)-1,was=been||!file.at?left.get(key)||(PLACE.kept(file.state)?.top||0)*long:0;own.aim(was||(spoken(hit)?before(hit):i>0?second(i,0):0));file.card?.(own,long);
  }
  function mark(ranges){
   if(!globalThis.Highlight||!globalThis.CSS?.highlights)return;
@@ -234,10 +263,10 @@ kit.heard=function(root,file,on,text){
  });
  return {
   open(){
-   aimed=false;said=places=shown=null;
-   own=player(file,{opened(about){said=about.said;own.aim(0);ready()},moved:follow,
+   aimed=known=false;said=places=shown=null;from=taken(file);
+   own=player(file,{opened(about){said=about.said;long=about.seconds||0;known=true;own.aim(from?.at??0);if(from?.on)own.play();ready()},moved:follow,
     failed(data){
-     own=null;const [words,why]=[told(data.message),told(data.why)],box=make('div','fvTime grows fvMute');unshown(box,words,why,on.first);root.append(box);
+     own=null;if(file.failed)return file.failed(data);const [words,why]=[told(data.message),told(data.why)],box=make('div','fvTime grows fvMute');unshown(box,words,why,on.first);root.append(box);
     }});
    root.classList.add('fvTimed');root.append(own.element);own.element.addEventListener('pointerdown',free);
   },
@@ -248,4 +277,48 @@ kit.heard=function(root,file,on,text){
   keys:ev=>!!own?.keys(ev),
  };
 };
+
+// ---- on a card of the Space (look/cards.js): the same player, smaller. Nothing of it is there before Play is pressed, and one
+// card has it at a time. What was read of a recording lies unseen behind its card: by it a found word is heard in its place.
+// host: what lies over the card. on: opened(), shaped(ratio) of its pictures, kept(view) where it stands now, closed(why).
+FileView.card=function(host,file,on){
+ card?.close();handed=null;wake();
+ const key=keyOf(file),box=make('div','cardPlayer'),canvas=make('canvas');let own=null,view=null,long=0,closed=false,ready=false,shape=0;
+ canvas.hidden=true;box.append(canvas);host.append(box);
+ const told=slowly(()=>box.classList.add('late'));
+ function begin(){
+  if(ready||closed)return;ready=true;told();box.classList.remove('late');box.classList.add('ready');box.append(own.element);on.opened?.();own.play();
+ }
+ // Where it stands is kept with its card, as if it had been open.
+ function keep(){if(!ready)return;leave(key,own.here());if(long)on.kept?.(PLACE.at({page:1},own.here()/long,0))}
+ const failed=data=>{if(!closed)me.close({message:data?.message||'',why:data?.why})};
+ const me={handle:file.handle,on:()=>!!own?.on()||!ready,resting:()=>!me.on(),here:()=>ready?own.here():null,
+  keys:ev=>!!own?.keys(ev),look:()=>own?.look(),
+  close(why=null){
+   if(closed)return;keep();closed=true;told();if(card===me)card=null;
+   if(view)view.close();else own?.close();if(!now)sound?.suspend?.();box.remove();on.closed?.(why);
+  }};
+ card=me;box.addEventListener('keydown',me.keys);
+ if(file.kind==='sound'){
+  const back=make('div','cardHeard');back.setAttribute('aria-hidden','true');back.inert=true;box.append(back);
+  view=FileView.open(back,{...file,plays:true,level:'live',card(player,seconds){own=player;long=seconds;begin()},failed},{failed,trouble:failed});
+ }else{
+  own=player({...file,card:true},{
+   opened(about){
+    long=about.seconds||0;const state=PLACE.kept(file.state);
+    own.aim(state&&long?state.top*long:about.found??(left.get(key)||0));if(about.found!==null)own.found([about.found]);begin();
+   },
+   pictured(image){
+    const w=image.naturalWidth,h=image.naturalHeight;if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h}
+    canvas.getContext('2d').drawImage(image,0,0);canvas.hidden=false;if(shape!==h/w){shape=h/w;on.shaped?.(shape)}
+   },
+   // One that never was seen gives its card its shape only now: until then only the width of the card is known.
+   moved(at,playing){if(ready&&!playing)keep()},wide:()=>within(box,box.closest('.footed')?0:shape),failed,
+  });
+ }
+ return me;
+};
+FileView.hand=handle=>{if(card?.handle!==handle)return;const at=card.here(),on=card.on();card.close();handed={handle,at,on}};
+// The ground is covered: what plays on a card would be heard with nothing there to stop it.
+FileView.hush=()=>{if(card&&now?.card)now.stop()};
 }

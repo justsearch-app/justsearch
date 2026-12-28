@@ -1,18 +1,14 @@
 //! Windows-only process boundary for the built-in document readers.
 
-#[path = "native.rs"]
-mod native;
-#[cfg(feature = "page")]
-pub use native::page;
-pub use native::{Process, confined, launch};
+pub use crate::native::{Process, Rights, confined, launch, time::worked};
 
 use std::{ffi::OsString, io, os::windows::ffi::OsStrExt, path::Path, process::Command};
 
-struct Parameters {
-    app: Vec<u16>,
-    cmd: Vec<u16>,
-    env: Vec<u16>,
-    cwd: Vec<u16>,
+pub(crate) struct Parameters {
+    pub app: Vec<u16>,
+    pub cmd: Vec<u16>,
+    pub env: Vec<u16>,
+    pub cwd: Vec<u16>,
 }
 
 fn terminated(value: &std::ffi::OsStr) -> io::Result<Vec<u16>> {
@@ -24,7 +20,7 @@ fn terminated(value: &std::ffi::OsStr) -> io::Result<Vec<u16>> {
     Ok(v)
 }
 
-fn parameters(command: &Command) -> io::Result<Parameters> {
+pub(crate) fn parameters(command: &Command) -> io::Result<Parameters> {
     let program = Path::new(command.get_program());
     if !program.is_absolute() || program.as_os_str().as_encoded_bytes().contains(&b'"') {
         return Err(io::Error::other("reader needs an absolute executable"));

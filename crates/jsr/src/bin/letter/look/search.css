@@ -16,6 +16,12 @@
 /* The count is for a screen reader. */
 #count{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(100%);white-space:nowrap}
 #searchedInstead{font-size:var(--text-note);color:var(--accent);margin:7px 4px 0;overflow-wrap:anywhere;line-height:1.35}
+/* What the person wrote themselves, above the files. */
+#ownNotes{display:grid;gap:2px;margin:6px 0 2px;font-size:var(--text-small)}#ownNotes[hidden]{display:none}
+#ownNotes>.soft{color:var(--sub);padding:2px 10px}
+.ownNote{display:flex;align-items:center;justify-content:flex-start;gap:9px;min-height:34px;padding:4px 10px;text-align:left;border-radius:var(--corner-float);width:100%;min-width:0}
+.ownNote:hover{background:var(--active)}.ownNote>svg{flex:none;width:17px;height:17px;color:var(--sub)}
+.ownNote>.soft{flex:0 99999 auto;min-width:6em;color:var(--sub);font-size:var(--text-note)}
 #callout,#filter{padding:4px 6px;font-size:var(--text-small);gap:6px;min-height:26px;font-variant-numeric:tabular-nums;color:var(--accent)}
 #filter{background:var(--active);flex-shrink:0}
 
@@ -30,7 +36,7 @@
 #clueTags :is(span,button){max-width:100%;overflow-wrap:anywhere;border-radius:var(--corner-float);background:var(--active);color:var(--accent);padding:3px 10px;font-size:var(--text-small);font-weight:500}
 #clearClues,#tryClue,#undoClue{min-height:26px;font-size:var(--text-small);color:var(--muted);text-decoration:underline;text-underline-offset:2px}
 #clearClues{margin-left:var(--clear,0)}
-#clueDrawer:not([hidden]){order:-1;display:grid;grid-template-columns:repeat(auto-fit,minmax(9.2em,1fr));gap:9px 12px;align-items:end;padding-bottom:6px}
+#clueDrawer:not([hidden]){order:-1;display:grid;grid-template-columns:repeat(auto-fit,minmax(9.8em,1fr));gap:9px 12px;align-items:end;padding-bottom:6px}
 .start #clueDrawer:not([hidden]){background:var(--paper);border-radius:var(--corner-float);padding:12px 14px;box-shadow:var(--floating)}
 .clueGrid,#clueDates:not([hidden]){display:contents}#clueOmitBox{grid-column:span 2}
 #clueDrawer label{min-width:0;display:grid;gap:3px;color:var(--sub);font-size:var(--text-note)}

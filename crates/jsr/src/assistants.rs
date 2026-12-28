@@ -13,7 +13,7 @@ use std::{
 };
 
 pub(super) const USAGE: &str = "assistants list [--json] | assistants connect <claude|claude-desktop|codex|copilot> --share-paths-and-passages | assistants disconnect <claude|claude-desktop|codex|copilot>";
-pub(super) const DISCLOSURE: &str = "Once connected, an assistant can search your files and read all the text JustSearch has read from them, also while this window is closed. That text and the names and places of your files can reach the assistant's provider, and what was shared cannot be taken back. The assistant can add Spaces of its own here. It cannot change your files through JustSearch, or a Space you made or changed.";
+pub(super) const DISCLOSURE: &str = "Once connected, an assistant can search your files and read all the text JustSearch has read from them, also while this window is closed. That text and the names and places of your files can reach the assistant's provider, and what was shared cannot be taken back. The assistant can add Spaces of its own here, and files to a Space of yours, which you can undo. What a Space holds can reach the provider too. It cannot change your files through JustSearch, or take anything out of a Space you made or changed.";
 /// The same in short, for the window: where it stands beside the buttons.
 const NOTICE: &str = "A connected assistant can read the text, names and places of all files searched here, at any time, and pass them to its provider. That can’t be taken back.";
 trait EditConfig: Sized {

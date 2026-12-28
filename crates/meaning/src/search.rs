@@ -135,7 +135,7 @@ pub fn search_with_figures<const MEASURE: bool, L: SearchLedger>(
         {
             return Ok(());
         }
-        if let Some(own) = score_place::<MEASURE, L>(ledger, question, &place, figures)?
+        if let Some(own) = score_place::<MEASURE, L>(ledger, question, &place, None, figures)?
             && limit > 0
         {
             // Candidates only need the address of the served text and the winning passage.
@@ -148,6 +148,36 @@ pub fn search_with_figures<const MEASURE: bool, L: SearchLedger>(
         figures.pass = figures.begin_hits(started);
     }
     hits(ledger, best)
+}
+
+/// The nearest passage of each of these places among those that are `wanted`, such as the ones
+/// of some mails of a mailbox; none for a place without any.
+pub fn search_parts<L: SearchLedger>(
+    ledger: &L,
+    question: &[f32],
+    maker: &str,
+    places: &BTreeSet<Vec<u8>>,
+    wanted: impl Fn(&[u8], &Range<usize>) -> bool,
+) -> Result<Vec<Hit>, Error<L::Error>> {
+    validate_question(question, maker)?;
+    let mut found = Vec::new();
+    ledger.each_place(|place| {
+        if !place.state.current() || !places.contains(&place.id) {
+            return Ok(());
+        }
+        let bytes = required(ledger, &place.version.record)?;
+        let passages: Vec<bool> = cut(text_record(&bytes, &place.version)?)
+            .map(|passage| wanted(&place.id, &passage.range))
+            .collect();
+        let figures = &mut SearchFigures::default();
+        if let Some(best) =
+            score_place::<false, L>(ledger, question, &place, Some(&passages), figures)?
+        {
+            found.push(hit(ledger, Candidate { place, best })?);
+        }
+        Ok(())
+    })?;
+    Ok(found)
 }
 
 fn validate_question<E>(question: &[f32], maker: &str) -> Result<(), Error<E>> {
@@ -206,6 +236,7 @@ fn score_place<const MEASURE: bool, L: SearchLedger>(
     ledger: &L,
     question: &[f32],
     place: &SearchPlace,
+    wanted: Option<&[bool]>,
     figures: &mut SearchFigures,
 ) -> Result<Option<Best>, Error<L::Error>> {
     let state = &place.state;
@@ -231,7 +262,9 @@ fn score_place<const MEASURE: bool, L: SearchLedger>(
         {
             let score = score(question, passage);
             let over_limit = tokens > TOKEN_LIMIT;
-            if best.as_ref().is_none_or(|best| score > best.score) {
+            if wanted.is_none_or(|wanted| wanted.get(count) == Some(&true))
+                && best.as_ref().is_none_or(|best| score > best.score)
+            {
                 best = Some(Best {
                     score,
                     passage: count,

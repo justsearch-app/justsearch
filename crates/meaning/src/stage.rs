@@ -1,3 +1,4 @@
+use crate::earlier::{Earlier, Known};
 use crate::ledger::{required, take_group, text_record};
 use crate::{
     Coverage, DIMENSIONS, Error, ExchangeError, GROUP_SIZE, Group, Hash, LastTry, Ledger, MAKER,
@@ -454,6 +455,7 @@ fn process_place<L: Ledger, F: Start>(
     };
     let mut missing = false;
     let mut codes = CodeRows::new(session.is_none());
+    let mut earlier = None;
     while let Some(group) = take_group(&mut passages, size) {
         if ledger.interrupted() {
             if !missing {
@@ -486,15 +488,24 @@ fn process_place<L: Ledger, F: Start>(
                 progress.serve(ledger, place, state.clone(), &codes.ready, None)?;
                 progress.checkpoint(ledger, true)?;
             }
+            let before = match &earlier {
+                Some(earlier) => earlier,
+                None => earlier.insert(Earlier::of(ledger, place).map_err(Error::Ledger)?),
+            };
+            let known = before.known(ledger, &group);
             match make_group(
                 session,
                 &group,
                 version,
+                known,
                 progress.report.groups_made == 0,
                 ledger.retry_group(),
             ) {
-                Ok((bytes, count)) => {
-                    ledger.group_succeeded().map_err(Error::Ledger)?;
+                Ok((bytes, count, asked)) => {
+                    // Only an answer says that the model works again.
+                    if asked || plant("meaning-earlier-passages-prove-the-model") {
+                        ledger.group_succeeded().map_err(Error::Ledger)?;
+                    }
                     let standing = found.as_deref().unwrap_or(&bytes);
                     let vectors = read_vectors(standing, &key).map_err(Error::Damage)?;
                     codes.ready.push(encode_group(&key, &vectors.vectors)?);
@@ -505,7 +516,11 @@ fn process_place<L: Ledger, F: Start>(
                         progress.checkpoint(ledger, true)?;
                     }
                     ledger.keep(&key, bytes).map_err(Error::Ledger)?;
-                    progress.report.groups_made += 1;
+                    if asked {
+                        progress.report.groups_made += 1;
+                    } else {
+                        progress.report.groups_found += 1;
+                    }
                     progress.dirty = true;
                     count
                 }
@@ -631,23 +646,31 @@ fn make_group<F: Start>(
     session: &mut Session<'_, F>,
     group: &Group,
     version: &Version,
+    known: Known,
     first: bool,
     retry: bool,
-) -> Result<(Vec<u8>, u64), GroupError> {
+) -> Result<(Vec<u8>, u64, bool), GroupError> {
     let unique: BTreeMap<_, _> = group
         .passages
         .iter()
+        .filter(|p| !known.rows.contains_key(&p.hash))
         .map(|p| (p.hash, p.text.as_str()))
         .collect();
     let mut ordered: Vec<_> = unique.into_iter().collect();
     ordered.sort_unstable_by_key(|(hash, text)| (text.len(), *hash));
     let texts: Vec<_> = ordered.iter().map(|&(_, text)| text).collect();
+    let asked = !texts.is_empty();
     let mut retried = false;
-    session
-        .ready()
-        .map_err(|error| GroupError::Startup(error, None))?;
+    if asked {
+        session
+            .ready()
+            .map_err(|error| GroupError::Startup(error, None))?;
+    }
     let rows = loop {
-        let notes = session.notes();
+        if !asked {
+            break (Vec::new(), known.notes);
+        }
+        let notes = Some(session.notes());
         match session.confirmed(&texts) {
             Ok(rows) => break (rows, notes),
             Err(error) => {
@@ -665,11 +688,16 @@ fn make_group<F: Start>(
         }
     };
     let (rows, notes) = rows;
-    let by_hash: BTreeMap<_, _> = ordered.iter().map(|(hash, _)| hash).zip(rows).collect();
+    let answers: BTreeMap<_, _> = ordered.iter().map(|(hash, _)| hash).zip(rows).collect();
     let mut vectors = Vec::with_capacity(group.sources.len() * DIMENSIONS);
     let mut tokens = Vec::with_capacity(group.sources.len());
     for source in &group.sources {
-        let row = by_hash
+        if let Some(row) = known.rows.get(source) {
+            vectors.extend(&row.numbers);
+            tokens.push(row.tokens);
+            continue;
+        }
+        let row = answers
             .get(source)
             .ok_or(GroupError::Encoding(jsr_record::NotInForm(
                 "missing vector answer",
@@ -688,11 +716,11 @@ fn make_group<F: Start>(
         numbers: DIMENSIONS as u32,
         vectors,
         tokens,
-        notes: Some(&notes),
+        notes: notes.as_deref(),
     }
     .encode(version.fingerprint)
     .map_err(GroupError::Encoding)?;
-    Ok((bytes, count))
+    Ok((bytes, count, asked))
 }
 
 #[cfg(test)]

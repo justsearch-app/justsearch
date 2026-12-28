@@ -222,7 +222,7 @@ impl Transport for VectorRunner {
 fn exchange_error(error: Error) -> ExchangeError {
     match error {
         Error::Died | Error::Resource(_) => ExchangeError::Died,
-        Error::Timeout => ExchangeError::Timeout,
+        Error::Timeout | Error::Stopped => ExchangeError::Timeout,
         Error::Partial => ExchangeError::Partial,
         Error::Oversize => ExchangeError::Oversize,
         Error::Extra => ExchangeError::Extra,

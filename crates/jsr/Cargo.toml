@@ -7,6 +7,8 @@ publish.workspace = true
 
 [features]
 planted = ["jsr-api/planted", "jsr-engine/planted", "jsr-extract/planted", "jsr-listen/planted", "jsr-pictures/planted", "jsr-render/planted", "jsr-settings/planted", "jsr-sys/planted"]
+# Only for packages that try an update out: they take another key. tools and packaging refuse it for a release.
+trial = ["jsr-api/trial"]
 letter = ["jsr-sys/letter", "jsr-settings/letter", "dep:base64", "dep:png"]
 scan-model = ["jsr-engine/scan-model"]
 scan-setting = ["jsr-engine/scan-setting"]
@@ -26,6 +28,7 @@ jsr-listen.workspace = true
 jsr-record.workspace = true
 jsr-scans.workspace = true
 jsr-sys.workspace = true
+jsr-update.workspace = true
 jsr-render.workspace = true
 jsr-pictures.workspace = true
 cap.workspace = true

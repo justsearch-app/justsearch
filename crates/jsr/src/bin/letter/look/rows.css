@@ -12,6 +12,5 @@ input[role=switch]:disabled{opacity:.45;cursor:default}
 .act.offered{flex:none;padding:5px 12px;background:var(--active)}
 .askFirst{padding:12px 14px;border-radius:var(--corner-float);background:var(--mat);font-size:var(--text-note);line-height:1.5}.askFirst p{margin:0 0 8px;overflow-wrap:anywhere}.askFirst .bar{justify-content:flex-end;flex-wrap:wrap}
 .askFirst .bar button:not(.primary){color:var(--accent);font-weight:500}
-.band{height:8px;border-radius:99vw;background:var(--rule);overflow:hidden}.band i{display:block;height:100%;border-radius:inherit;background:var(--accent);transition:width var(--pace-open)}
 .under:not([hidden]){display:grid;gap:8px}
 @media(prefers-contrast:more){input[role=switch]{outline:1px solid CanvasText}}

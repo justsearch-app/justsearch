@@ -4,6 +4,7 @@ use crate::{
     desk::post,
     identity::{Item, Result, allowed_path, settings_for},
 };
+use jsr_api::gather::days::day_of;
 use jsr_api::{
     Discovery, DiscoveryHit, DiscoveryPage, Metadata, Mine, Mode, PreparedDiscovery, Request,
     SearchIndex, SearchSession,
@@ -91,6 +92,29 @@ pub struct Query {
     pub restore_selection: bool,
     pub at: Option<String>,
     pub mode: Option<Mode>,
+}
+
+impl Query {
+    fn empty(id: u32) -> Self {
+        Self {
+            id,
+            question: String::new(),
+            scope: String::new(),
+            stamp: String::new(),
+            clues: Default::default(),
+            route: Default::default(),
+            from: 0,
+            restore_selection: false,
+            at: None,
+            mode: None,
+        }
+    }
+
+    /// Whether this is [`Search::let_go`] and not a field somebody emptied, which has a number
+    /// of its own.
+    fn lets_go_of(&self, asked: u32) -> bool {
+        self.id == asked && self.question.is_empty()
+    }
 }
 
 type Ticket = (String, Item);
@@ -192,12 +216,14 @@ enum Wait {
 }
 
 #[derive(Clone)]
-pub struct Search(Arc<Pending>);
+pub struct Search(Arc<Pending>, crate::days::OwnDays);
 
 impl Search {
     pub fn start(port: Port, programs: PathBuf, rack: Rack) -> std::io::Result<Self> {
         let pending = Arc::new(Pending::default());
         let worker = pending.clone();
+        let days = crate::days::OwnDays::start(programs.clone())?;
+        let own_days = days.clone();
         // What the cameras noted is read once, before the first search needs it. A search
         // reads what this could not.
         let photos = programs.clone();
@@ -243,7 +269,7 @@ impl Search {
                         }
                     };
                     let mixed = index.discovery();
-                    let mut view = View::new(&index, &mine, &mixed);
+                    let mut view = View::new(&index, &mine, &mixed, &own_days);
                     let mut following: Option<Following> = None;
                     loop {
                         if worker.is_current(q.id) {
@@ -299,6 +325,8 @@ impl Search {
                             // Pages of the same search are served meanwhile; the look again
                             // waits for a quiet moment, so typing never waits for it.
                             match worker.wait(late.pause) {
+                                // To let go can wait until what follows was shown.
+                                Wait::Job(job) if job.lets_go_of(late.asked.id) => continue,
                                 Wait::Job(job) => break Some(*job),
                                 Wait::Stopped => break None,
                                 Wait::Forget => {
@@ -375,7 +403,7 @@ impl Search {
                 }
                 models.close();
             })?;
-        Ok(Self(pending))
+        Ok(Self(pending, days))
     }
 
     pub fn ask(&self, job: Query) {
@@ -393,6 +421,31 @@ impl Search {
         }
     }
 
+    /// The same question once, by words, on a way of its own: the search in use, its tickets and
+    /// its models are not touched. What it found, and whether that fits.
+    pub fn once(&self, programs: &std::path::Path, mut q: Query) -> Result<Value> {
+        (q.from, q.at, q.mode) = (0, None, None);
+        q.restore_selection = false;
+        let mine = Mine::of_scope(programs, &q.scope).map_err(|e| e.to_string())?;
+        settings_for(&mine, &q.scope)?;
+        let index = mine.open_recorded().map_err(|e| e.to_string())?;
+        let pending = Pending::default();
+        pending.latest.store(q.id, Ordering::Release);
+        let mixed = index.discovery();
+        let mut dates = crate::opening::Dates::default();
+        let answer = View::new(&index, &mine, &mixed, &self.1).page(
+            &q,
+            &Rack::default(),
+            &pending,
+            &mut SearchSession::default(),
+            (&LookSession::default(), &mut dates),
+        )?;
+        let first = &answer["hits"][0];
+        Ok(
+            json!({"found":crate::waiting::fits(first),"lost":answer["nowhere"].as_array().map_or(0, Vec::len),"name":first["file"]["name"],"at":index.at()}),
+        )
+    }
+
     /// Set with each question; the examples of the start page look at it and set it back.
     pub fn typed(&self) -> Arc<AtomicBool> {
         self.0.typed.clone()
@@ -406,6 +459,18 @@ impl Search {
         }
     }
 
+    /// The index of the last search is kept open for its next results, and with it all that was
+    /// in it. An empty question lets go; whatever is asked next opens the index as it is then.
+    pub fn let_go(&self) {
+        if let Ok(mut pending) = self.0.job.lock()
+            && pending.is_none()
+            && !jsr_engine::plant("desktop-search-holds-the-index")
+        {
+            *pending = Some(Query::empty(self.0.latest.load(Ordering::Acquire)));
+            self.0.changed.notify_one()
+        }
+    }
+
     pub fn cancel(&self) {
         if let Ok(mut pending) = self.0.job.lock() {
             self.0.latest.store(0, Ordering::Release);
@@ -414,6 +479,7 @@ impl Search {
     }
 
     pub fn stop(&self) {
+        self.1.stop();
         // Change the wait predicate under the same lock, so closing cannot
         // race with going to sleep. The atomic also disallows a late post.
         let mut pending = self.0.job.lock().unwrap_or_else(|e| e.into_inner());
@@ -595,6 +661,9 @@ struct View<'a> {
     index: &'a SearchIndex,
     mine: &'a Mine,
     mixed: &'a Discovery<'a>,
+    days: &'a crate::days::OwnDays,
+    /// Those the present question began with: a list goes on in the order it has.
+    own: Option<(u32, Arc<jsr_engine::OwnTimes>, bool)>,
     staged: Option<Staged<'a>>,
 }
 
@@ -706,18 +775,104 @@ fn evidence(row: &mut Value, h: &jsr_api::Hit, cell_value: Option<&str>, quoted_
     }
 }
 
-/// The day the document in this row says of itself, where it is sure of one.
+/// A mailbox found by its name begins with the mail that happens to be its first: under a filter by
+/// days that one is of any day, and in a Space perhaps not kept, so it is not shown.
+fn hold_first_mail(row: &mut Value, some_mails: bool) {
+    if some_mails
+        && matches!(row["kind"].as_str(), Some("mbox" | "pst"))
+        && !jsr_engine::plant("desktop-first-mail-of-any-day")
+        && let Some(opening) = row["opening"].as_object_mut()
+    {
+        opening.remove("text");
+    }
+}
+
+/// A mailbox found by its name in a Space where only mails of it lie shows those, the newest first, as if
+/// the words had found them. False: none of them is asked for.
+fn show_kept_mails(
+    row: &mut Value,
+    index: &SearchIndex,
+    (folder, path): (&[u8], &[u8]),
+    clues: &crate::clues::Clues,
+) -> Result<bool> {
+    let mut told = row["sources"].as_array().into_iter().flatten();
+    if !matches!(row["kind"].as_str(), Some("mbox" | "pst"))
+        || told.any(|source| source["mail"].is_object())
+    {
+        return Ok(true);
+    }
+    let Some(kept) = clues.kept_mails(folder, path) else {
+        return Ok(true);
+    };
+    let name = |bytes: &[u8]| jsr_api::Name::Bytes(bytes.to_vec());
+    let request = jsr_api::ReadRequest::new(Some(name(folder)), name(path));
+    let all = jsr_api::mails(index, &request, jsr_engine::MailsAsked::Every);
+    let all = all.map_err(|e| e.to_string())?.unwrap_or_default().mails;
+    row["sources"] = kept_among(all, &kept, clues);
+    Ok(row["sources"] != json!([]))
+}
+
+fn kept_among(
+    all: Vec<jsr_engine::MailEntry>,
+    kept: &[&str],
+    clues: &crate::clues::Clues,
+) -> Value {
+    let mut mails: Vec<_> = (all.into_iter())
+        .filter(|mail| {
+            (kept.contains(&&*mail.print) || jsr_engine::plant("space-mailbox-by-its-name"))
+                && clues.on_day(mail.date.as_deref())
+        })
+        .collect();
+    mails.sort_by(|a, b| b.date.cmp(&a.date));
+    let mails = mails.iter().take(20).map(|mail| {
+        json!({"line":mail.lines.0,"mail":{"number":mail.number,"subject":mail.subject,
+            "from":mail.from,"date":mail.date,"print":mail.print}})
+    });
+    mails.collect()
+}
+
+/// The day the file in this row is of. In a list by days that is the day it stands by there: a row
+/// without one stands by the day it was changed. A mailbox shown without a mail stands by its last.
 fn say_day(
     row: &mut Value,
     dates: &mut crate::opening::Dates,
     index: &jsr_engine::Index,
     (folder, path): (&[u8], &[u8]),
+    (known, by_days): (&jsr_engine::OwnTimes, bool),
 ) -> Result<()> {
     let end = path.iter().rposition(|b| matches!(b, b'/' | b'\\'));
     let name = String::from_utf8_lossy(&path[end.map_or(0, |at| at + 1)..]);
     let kind = row["kind"].as_str().unwrap_or("").to_owned();
-    let day = dates.of(index, (folder, path), (&name, &kind))?;
-    if !day.is_null() {
+    // The mail that such a row shows says its day itself, or that it has none.
+    let mut sources = row["sources"].as_array().into_iter().flatten();
+    if matches!(&*kind, "mbox" | "pst") && sources.any(|source| source["mail"].is_object()) {
+        return Ok(());
+    }
+    let said = dates.of(index, (folder, path), (&name, &kind))?;
+    let place = index.recorded_folder(folder);
+    let own = place.and_then(|f| known.get(&jsr_engine::place_key(f.id, path)));
+    let own = own.map(|own| (own.first == own.last, day_of(own.last)));
+    let plain = |day: &str| {
+        let mut said = json!({"days":[day]});
+        if jsr_api::gather::days::in_name(&name, day) {
+            said["named"] = json!(true);
+        }
+        said
+    };
+    let day = if by_days {
+        own.map(|(_, day)| match said["days"] == json!([day]) {
+            true => said,
+            false => plain(&day),
+        })
+    } else if !said.is_null() {
+        Some(said)
+    } else {
+        // Too long to be read for its day while somebody types, or of a kind that has it in a field.
+        own.filter(|(one, _)| *one && row["taken"].is_null())
+            .map(|(_, day)| plain(&day))
+            .filter(|_| !jsr_engine::plant("desktop-long-file-undated"))
+    };
+    if let Some(day) = day {
         row["dated"] = day;
     }
     Ok(())
@@ -755,11 +910,18 @@ fn search_session(mine: &Mine) -> SearchSession {
 }
 
 impl<'a> View<'a> {
-    fn new(index: &'a SearchIndex, mine: &'a Mine, mixed: &'a Discovery<'a>) -> Self {
+    fn new(
+        index: &'a SearchIndex,
+        mine: &'a Mine,
+        mixed: &'a Discovery<'a>,
+        days: &'a crate::days::OwnDays,
+    ) -> Self {
         Self {
             index,
             mine,
             mixed,
+            days,
+            own: None,
             staged: None,
         }
     }
@@ -776,6 +938,7 @@ impl<'a> View<'a> {
         let mut request = Request::new(&q.question);
         request.n = 1;
         q.clues.apply(&mut request, &settings).ok()?;
+        request.own = self.own.as_ref().map(|(_, times, _)| times.clone());
         let current = || pending.is_current(q.id);
         let mut prepared = self
             .mixed
@@ -843,6 +1006,7 @@ impl<'a> View<'a> {
         let settings = settings_for(self.mine, &q.scope)?;
         let mut request = Request::new(&q.question);
         q.clues.apply(&mut request, &settings)?;
+        request.own = self.own.as_ref().map(|(_, times, _)| times.clone());
         let names = self.mixed.recorded_names().map_err(|e| e.to_string())?;
         names.photos().map_err(|e| e.to_string())?;
         let page = names
@@ -964,6 +1128,21 @@ impl<'a> View<'a> {
         if q.from > 0 && q.at.as_deref() != Some(self.index.at()) {
             return Err("Your files were read again. Search again for the latest results.".into());
         }
+        if !q.clues.by_days() {
+            self.own = None;
+        } else if self
+            .own
+            .as_ref()
+            .is_none_or(|(id, ..)| q.from == 0 && *id != q.id)
+        {
+            let (times, whole) = self.days.of(self.index.at(), current);
+            self.own = Some((q.id, times, whole));
+        }
+        let own = self.own.as_ref().map(|(_, times, _)| times.clone());
+        // Any other list says the days that are known by now, and waits for none.
+        let known = own.clone();
+        let known = known.unwrap_or_else(|| self.days.of(self.index.at(), || false).0);
+        let known = (&*known, own.is_some());
         let mut tickets = Vec::new();
         let part = q.from.to_string();
         let mut register = |row: &mut Value,
@@ -993,6 +1172,8 @@ impl<'a> View<'a> {
         request.at = q.at.clone();
         request.mode = asked_mode(q);
         q.clues.apply(&mut request, &settings)?;
+        request.own = own.clone();
+        request.apart = true;
         if q.route == Route::Names {
             let names = self.mixed.recorded_names().map_err(|e| e.to_string())?;
             request.mode = Some(Mode::Words);
@@ -1006,18 +1187,22 @@ impl<'a> View<'a> {
             for (i, hit) in page.hits.iter().enumerate() {
                 let mut row = answer["hits"][i].take();
                 row["found_by"] = json!("name");
-                if hit.has_record && current() {
+                if crate::opening::has(hit.has_record, &hit.path) && current() {
                     row["opening"] = crate::opening::of(
                         self.index.index(),
                         &hit.folder.path,
                         &hit.path,
                         &mut opening_words,
                     )?;
+                    hold_first_mail(&mut row, q.clues.some_mails());
                 }
                 row["changed"] = json!(hit.changed_at());
                 if current() {
                     let place = (hit.folder.path.as_slice(), hit.path.as_slice());
-                    say_day(&mut row, dates, self.index.index(), place)?;
+                    if !show_kept_mails(&mut row, self.index, place, &q.clues)? {
+                        continue;
+                    }
+                    say_day(&mut row, dates, self.index.index(), place, known)?;
                 }
                 if register(&mut row, &hit.folder.path, &hit.path, None, None)? {
                     kept.push(row)
@@ -1036,6 +1221,8 @@ impl<'a> View<'a> {
                 return Err("Replaced request.".into());
             }
             answer = serde_json::from_str(&page.json(&q.question)).map_err(|e| e.to_string())?;
+            answer["nowhere"] = json!(page.nowhere);
+            answer["less"] = json!(page.less);
             answer["wordStarts"] = json!(page.word_starts);
             answer["wordForms"] = json!(page.word_forms);
             if !page.word_spellings.is_empty() {
@@ -1069,16 +1256,23 @@ impl<'a> View<'a> {
                 {
                     row["meant"] = json!(true);
                 }
+                if group.less {
+                    row["less"] = json!(true);
+                }
                 let no_line = match hit {
                     DiscoveryHit::Reading(h) => h.file.lines.is_empty(),
-                    DiscoveryHit::Name(h) => h.has_record,
+                    DiscoveryHit::Name(h) => crate::opening::has(h.has_record, path),
                 };
                 if no_line && current() {
                     row["opening"] =
                         crate::opening::of(self.index.index(), folder, path, &mut opening_words)?;
+                    hold_first_mail(&mut row, q.clues.some_mails());
                 }
                 if current() {
-                    say_day(&mut row, dates, self.index.index(), (folder, path))?;
+                    if !show_kept_mails(&mut row, self.index, (folder, path), &q.clues)? {
+                        continue;
+                    }
+                    say_day(&mut row, dates, self.index.index(), (folder, path), known)?;
                 }
                 let version = match hit {
                     DiscoveryHit::Reading(h) => Some(h.version.as_str()),
@@ -1129,6 +1323,9 @@ impl<'a> View<'a> {
         }
         if q.from == 0 {
             answer["little"] = json!(jsr_api::little_words(&q.question));
+        }
+        if own.is_some() {
+            answer["daysFollow"] = json!(self.own.as_ref().is_some_and(|(.., whole)| !whole));
         }
         answer["hits"] = Value::Array(kept);
         answer["withheld"] = json!(hidden);
@@ -1186,6 +1383,80 @@ mod tests {
     }
 
     #[test]
+    fn a_row_says_the_same_day_in_every_list_also_of_a_file_too_long_to_read()
+    -> std::result::Result<(), Box<dyn std::error::Error>> {
+        use jsr_engine::{Engine, GeneratedSource, Index, Options, OwnTime, OwnTimes, place_key};
+        use jsr_store::{Reader, memory::MemoryDisk};
+
+        let disk = Arc::new(MemoryDisk::new());
+        let source = GeneratedSource {
+            files: 1,
+            changed: 0,
+        };
+        Engine::on_disk(disk.clone(), Options::default())?.run(
+            &["root".into()],
+            &source,
+            &mut std::io::sink(),
+        )?;
+        let index = Index::reader(Reader::open(disk, Options::default().store())?)?;
+        let path = b"00000000/00000000.txt";
+        let folder = index.recorded_folder(b"root").ok_or("no folder")?.id;
+        let noon = |day: i128| day * 86_400_000_000_000 + 43_200_000_000_000;
+        let of = |first, last| {
+            let (first, last) = (noon(first), noon(last));
+            let own = OwnTime {
+                first,
+                last,
+                alone: false,
+            };
+            OwnTimes::from([(place_key(folder, path), own)])
+        };
+        // No words are left to be read for this page.
+        let mut dates = crate::opening::Dates::default();
+        let mut day = |row: Value, known: &OwnTimes, by_days| -> Result<Value> {
+            let mut row = row;
+            say_day(
+                &mut row,
+                &mut dates,
+                &index,
+                (b"root", path),
+                (known, by_days),
+            )?;
+            Ok(row["dated"].take())
+        };
+        let june = json!({"days":["2024-06-06"]});
+        let one = of(19_880, 19_880);
+        assert_eq!(day(json!({"kind":"text"}), &one, false)?, june);
+        assert_eq!(day(json!({"kind":"text"}), &one, true)?, june);
+        // Not known yet: such a row stands by the day it was changed.
+        assert!(day(json!({"kind":"text"}), &OwnTimes::new(), true)?.is_null());
+        // A photo says when it was taken in its own words.
+        let photo = json!({"kind":"picture","taken":"2024-06-06"});
+        assert!(day(photo.clone(), &one, false)?.is_null());
+        assert_eq!(day(photo, &one, true)?, june);
+        // A mailbox is of many days. Where it is shown without a mail it stands by its last.
+        let many = of(18_000, 19_880);
+        assert!(day(json!({"kind":"mbox"}), &many, false)?.is_null());
+        assert_eq!(day(json!({"kind":"mbox"}), &many, true)?, june);
+        let mail = json!({"kind":"mbox","sources":[{"mail":{"number":1}}]});
+        assert!(day(mail, &many, true)?.is_null());
+        let words = |kind, in_days| {
+            let mut row = json!({"kind":kind,"opening":{"outcome":"full","text":"First mail"}});
+            hold_first_mail(&mut row, in_days);
+            (
+                row["opening"]["text"].is_string(),
+                row["opening"]["outcome"].is_string(),
+            )
+        };
+        assert_eq!(words("mbox", true), (false, true));
+        assert_eq!(
+            (words("mbox", false), words("text", true)),
+            ((true, true), (true, true))
+        );
+        Ok(())
+    }
+
+    #[test]
     fn each_mail_of_a_row_has_the_name_that_stays_its_own() {
         let mail = |number: usize, print: &str| jsr_engine::Location::Mail {
             number,
@@ -1223,6 +1494,55 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_mailbox_found_by_its_name_in_a_space_shows_the_mails_kept_of_it() {
+        let mail = |number: u64, date: Option<&str>| jsr_engine::MailEntry {
+            number,
+            subject: format!("Mail {number}"),
+            from: String::new(),
+            date: date.map(str::to_owned),
+            lines: (number as usize, number as usize),
+            words: 0,
+            print: format!("p{number}"),
+        };
+        let shown = |clues: &str, kept: &[&str]| -> Vec<u64> {
+            let clues = serde_json::from_str(clues).unwrap();
+            let all = vec![
+                mail(1, Some("2024-04-10")),
+                mail(2, Some("2024-06-20")),
+                mail(3, None),
+                mail(4, Some("2024-06-12")),
+            ];
+            let told = kept_among(all, kept, &clues);
+            let told = told.as_array().unwrap().iter();
+            told.map(|one| one["mail"]["number"].as_u64().unwrap())
+                .collect()
+        };
+        assert_eq!(shown(r#"{"space":3}"#, &["p4"]), [4]);
+        assert_eq!(shown(r#"{"space":3}"#, &["p3", "p1", "p4"]), [4, 1, 3]);
+        assert_eq!(shown(r#"{"space":3}"#, &["gone"]), [0; 0]);
+        let june = r#"{"space":3,"start":"2024-06-01","end":"2024-06-12"}"#;
+        assert_eq!(shown(june, &["p1", "p2", "p3", "p4"]), [4, 3]);
+        // Only a mailbox of which single mails lie there is asked at all.
+        let file = |mail: Option<&str>| jsr_engine::ChosenFile {
+            folder: b"/a".to_vec(),
+            path: b"Box.mbox".to_vec(),
+            mail: mail.map(str::to_owned),
+        };
+        let mut clues: crate::clues::Clues = serde_json::from_str(r#"{"space":3}"#).unwrap();
+        clues.among(vec![file(Some("p4")), file(Some("p1"))]);
+        let of = |clues: &crate::clues::Clues, path: &[u8]| {
+            let kept = clues.kept_mails(b"/a", path);
+            kept.map(|kept| kept.iter().map(|one| one.to_string()).collect::<Vec<_>>())
+        };
+        assert_eq!(
+            of(&clues, b"Box.mbox"),
+            Some(vec!["p4".into(), "p1".into()])
+        );
+        clues.among(vec![file(Some("p4")), file(None)]);
+        assert_eq!(of(&clues, b"Box.mbox"), None);
+    }
+
     fn job(id: u32) -> Query {
         serde_json::from_value(json!({"id": id, "question": "q", "scope": "s", "stamp": "one"}))
             .unwrap()
@@ -1230,7 +1550,7 @@ mod tests {
 
     #[test]
     fn a_question_tells_the_examples_of_the_start_page_to_wait_and_an_emptied_field_does_not() {
-        let search = Search(Arc::default());
+        let search = Search(Arc::default(), Default::default());
         let typed = search.typed();
         search.ask(Query {
             question: " ".into(),
@@ -1245,7 +1565,7 @@ mod tests {
     /// when the next job came.
     fn kept_after(keep: Duration, meanwhile: impl FnOnce(&Search)) -> bool {
         let pending = Arc::new(Pending::default());
-        let search = Search(pending.clone());
+        let search = Search(pending.clone(), Default::default());
         let waiter = thread::spawn(move || {
             let mut models = Models {
                 meaning: Some(SearchSession::default()),
@@ -1413,7 +1733,7 @@ mod tests {
         );
         // A letter typed meanwhile ends the wait.
         let pending = Arc::new(Pending::default());
-        Search(pending.clone()).ask(late().asked);
+        Search(pending.clone(), Default::default()).ask(late().asked);
         assert!(matches!(
             pending.wait(Duration::from_secs(60)),
             Wait::Job(_)
@@ -1527,9 +1847,35 @@ mod tests {
     }
 
     #[test]
+    fn what_a_search_holds_is_let_go_and_no_question_is_lost_by_it() -> Result<()> {
+        let pending = Arc::new(Pending::default());
+        let search = Search(pending.clone(), Default::default());
+        let asked = |id: u32| {
+            serde_json::from_value::<Query>(json!({
+                "id": id, "question": "tide", "scope": "mine", "stamp": "one"
+            }))
+            .map_err(|e| e.to_string())
+        };
+        let next = || match pending.wait(Duration::ZERO) {
+            Wait::Job(q) => Some(*q),
+            _ => None,
+        };
+        search.ask(asked(7)?);
+        search.let_go();
+        assert_eq!(next().map(|q| q.question).as_deref(), Some("tide"));
+        // Its answer is out and its index still open: an empty question ends that, under the
+        // same number, so that nothing on the page counts as outdated.
+        search.let_go();
+        let end = next().ok_or("the index is still held")?;
+        assert!(end.question.is_empty() && end.lets_go_of(7) && pending.is_current(7));
+        assert!(!asked(7)?.lets_go_of(7) && !Query::empty(8).lets_go_of(7));
+        Ok(())
+    }
+
+    #[test]
     fn stopped_worker_wakes_and_does_not_accept_another_query() -> Result<()> {
         let pending = Arc::new(Pending::default());
-        let search = Search(pending.clone());
+        let search = Search(pending.clone(), Default::default());
         let (ready, starting) = mpsc::channel();
         let (done, stopped) = mpsc::channel();
         let waiter = {

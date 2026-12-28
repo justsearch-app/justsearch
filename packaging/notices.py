@@ -16,7 +16,11 @@ MANIFESTS = [("Cargo.toml", ["-p", "jsr", "--features", "letter"]),
              ("programs/jsr-ocr/Cargo.toml", []), ("programs/jsr-embed/Cargo.toml", [])]
 PERMISSIVE = {"0BSD", "MIT", "MIT-0", "Apache-2.0", "Apache-2.0 WITH LLVM-exception", "BSD-2-Clause", "BSD-3-Clause",
               "BSL-1.0", "CC0-1.0", "ISC", "Unicode-3.0", "Unlicense", "Zlib"}
-NAMED = {"option-ext": "MPL-2.0. Its unchanged source: https://crates.io/crates/option-ext"}
+# MPL-2.0 asks to say where the unchanged source is.
+SYMPHONIA = ["symphonia", "symphonia-opus", *("symphonia-" + part for part in (
+    "bundle-flac bundle-mp3 codec-aac codec-adpcm codec-alac codec-pcm codec-vorbis common core format-isomp4 "
+    "format-ogg format-riff metadata").split())]
+NAMED = {name: f"MPL-2.0. Its unchanged source: https://crates.io/crates/{name}" for name in ["option-ext", *SYMPHONIA]}
 TEXTS = re.compile(r"(?i)^(licen[cs]e|copying|notice|unlicense|copyright)")
 
 

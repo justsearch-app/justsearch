@@ -1,14 +1,17 @@
 //! What the engine lends the recognition stage (`jsr_scans`): one content's records, also of
 //! a read-only index, and the writing operations of a run for one
 //! place. The engine keeps the walk over the places, the relabelling pass and the last commit.
+use super::nearest::{PhotoOrder, photo_only_the_system_reads};
 use super::*;
 use crate::{model::Recognition, scan_error};
 use jsr_record::Record;
 use jsr_scans::{
-    Coverage, Drawer, Ledger, NOT_SUPPLIED, Opened, Recognizer, Records, Session, StageError,
-    WAITING,
+    Coverage, Drawer, Ledger, NOT_SUPPLIED, Opened, Pages, Recognizer, Records, Session,
+    StageError, WAITING,
 };
 
+/// So often a commit falls between the looks at photos.
+const LOOKS_SAVED: Duration = Duration::from_secs(10);
 /// With less time than this for the scans nothing is read ahead.
 const AHEAD_TURN: Duration = Duration::from_secs(10);
 
@@ -23,8 +26,11 @@ fn stage_error(error: StageError<Error>) -> Error {
 /// the queue it made.
 enum Scout<'a> {
     Rows(Option<(u64, super::Page)>),
-    Queue(std::slice::Iter<'a, (usize, Vec<u8>)>),
+    Queue(std::slice::Iter<'a, Waiting>),
 }
+/// A place of the queue: its folder's position, its key, and for a camera's photo whether it
+/// lies outside the folder chosen for this turn.
+type Waiting = (usize, Vec<u8>, Option<bool>);
 /// A read-only index.
 struct Stored<'a>(&'a Reader);
 impl Records for Stored<'_> {
@@ -94,6 +100,27 @@ pub(super) fn needs_recomposition(p: &Place) -> bool {
             .is_some_and(|s| jsr_record::needs_recomposition(&s.record))
 }
 
+/// Pages an earlier program gave up, perhaps only because the computer was slow: looked at once.
+fn given_up_before(p: &Place, options: &jsr_scans::Options) -> bool {
+    options.default
+        && p.recognition.failed != 0
+        && jsr_scans::given_up_before(p.recognition.reasons.keys())
+        && p.seen
+        && p.outcome != "waiting"
+        && !failed_read(&p.outcome)
+}
+
+/// All that still waits here once ran out of time. It may take many times as long as other pages,
+/// so it comes after everything that was never tried.
+fn out_of_time(p: &Place) -> bool {
+    let r = &p.recognition;
+    let late = r
+        .reasons
+        .iter()
+        .filter(|(why, _)| why.ends_with("time-out"));
+    r.waiting != 0 && late.map(|(_, n)| n).sum::<u64>() >= r.waiting
+}
+
 fn waiting_pages(p: &Place, options: &jsr_scans::Options) -> bool {
     let stale = options.default
         && options.explicit()
@@ -121,10 +148,12 @@ fn unserved_pages(p: &Place) -> bool {
         && !plant("scan-text-lost-at-a-kill")
 }
 
-fn scan_due(p: &Place, options: &jsr_scans::Options) -> bool {
+pub(super) fn scan_due(p: &Place, options: &jsr_scans::Options) -> bool {
     waiting_pages(p, options)
         || options.explicit()
-            && (unserved_pages(p) || readable_photo(p, jsr_scans::photo::available))
+            && (unserved_pages(p)
+                || readable_photo(p, jsr_scans::photo::available)
+                || given_up_before(p, options))
 }
 
 /// A HEIC photo settled on a system without a program for it, once there is one. Asking the
@@ -207,9 +236,10 @@ impl Ledger for PlaceLedger<'_> {
                 old.outcome.clone()
             } else {
                 let outcome = r.parts.iter().find(|p| p.name == "outcome");
-                std::str::from_utf8(outcome.map_or(&[][..], |p| p.bytes))
-                    .map_err(|_| damage("scan record UTF-8"))?
-                    .to_owned()
+                let outcome = std::str::from_utf8(outcome.map_or(&[][..], |p| p.bytes))
+                    .map_err(|_| damage("scan record UTF-8"))?;
+                let lengths = old.served.as_ref().map_or([0; 2], |s| s.lengths);
+                crate::run::indexed_outcome(outcome, lengths)
             };
             return self.engine.put_recheck(self.key, &old, p);
         }
@@ -225,17 +255,22 @@ impl Ledger for PlaceLedger<'_> {
         let fields = [name_words(&path), answer.text()?];
         let map = answer.string(crate::messages::PART)?;
         let e = &mut *self.engine;
+        // The words take room in the commit, also when the record itself was there before.
+        if !plant("copied-scan-text-uncounted") {
+            e.staged_bytes += fields[1].len();
+        }
         let lengths = e
             .docs
-            .push(model::identity(self.key)?, |field, emit| {
-                crate::run::body_words(field, fields[field], map, emit)
-            })
+            .push(
+                model::identity(self.key)?,
+                crate::run::field_words(),
+                |field, emit| crate::run::body_words(field, fields[field], map, emit),
+            )
             .map_err(word_error)?;
         if old.served.is_some() {
-            e.marks
-                .retire(e.writer.reader(), &model::identity(self.key)?)?;
+            e.marks.retire(&model::identity(self.key)?);
         }
-        p.outcome = answer.outcome()?.into();
+        p.outcome = crate::run::indexed_outcome(answer.outcome()?, lengths);
         decide::whole_version(p, r.fingerprint.to_vec(), record.to_vec(), lengths)?;
         e.put(self.key, Some(&old), Some(p), None, None)
     }
@@ -288,14 +323,17 @@ impl Engine {
         Ok(())
     }
 
+    /// `early`: a short turn while files are still read. False when it ended on pages that
+    /// failed: too few to call the reader broken, so the pages are charged nothing.
     pub(super) fn recognize_all<D: Drawer<File>, R: Recognizer>(
         &mut self,
         selected: &[Folder],
         source: &dyn Source,
         drawer: &D,
         session: &mut Session<R>,
+        early: bool,
         out: &mut dyn Write,
-    ) -> Result<()> {
+    ) -> Result<bool> {
         let mut options = self.options.scans();
         if self.slice.as_ref().is_some_and(|slice| slice.light) {
             options.default = false;
@@ -337,6 +375,12 @@ impl Engine {
         if let Some(slice) = &slice {
             let control = slice.clone();
             session.limit(move || control.stage_over(), prior.is_some());
+            session.stop_when(slice.stop_watch());
+            if early {
+                session.turn(slice.stage_watch(), slice.stage_watch());
+            } else {
+                session.turn(slice.stage_watch(), slice.whole_watch());
+            }
         }
         // A retry after a stopped stage goes page by page: its first answers decide the run.
         let light = slice.as_ref().is_some_and(|slice| slice.light);
@@ -345,7 +389,7 @@ impl Engine {
             .as_ref()
             .is_none_or(|slice| slice.stage_left() >= AHEAD_TURN)
             || plant("ahead-in-a-short-turn");
-        if (prior.is_none() || plant("ahead-during-a-retry")) && !light && time {
+        if (prior.is_none() || plant("ahead-during-a-retry")) && !light && time && !early {
             let over = slice.as_ref().map(|slice| slice.stage_watch());
             session.look_ahead(self.options.scan_helpers, move || {
                 over.as_ref().is_some_and(|over| over())
@@ -356,28 +400,35 @@ impl Engine {
         let queue = if light || slice.is_none() || prior.is_some() {
             None
         } else {
-            Some(self.scan_queue(selected, &options)?)
+            Some(self.scan_queue(selected, &options, early)?)
         };
         let mut scout = queue
             .as_deref()
             .map_or(Scout::Rows(None), |queue| Scout::Queue(queue.iter()));
-        let mut visit = |e: &mut Self, folder: &Folder, key: &[u8], p: Place| {
-            if !session.stopped()
+        let ordered = queue.is_some();
+        let mut visit =
+            |e: &mut Self, folder: &Folder, key: &[u8], p: Place, out: &mut dyn Write| {
+                if !session.stopped()
                 // Cached scans must not clear a pending read or publish the
                 // previous contents with an unverified file's new timestamp.
                 && (slice.is_none() && p.outcome != "waiting" && !failed_read(&p.outcome)
                     || scan_due(&p, &options)
                     || plant("run-reads-finished-scan-records"))
-            {
-                e.scan_visits += 1;
-                e.look_ahead(&mut scout, selected, folder, key, source, session, &options);
-                // A record's key begins with the fingerprint of its content.
-                let content = p.reader_record.get(..32).map(<[u8]>::to_vec);
-                e.recognize_place(folder, key, p, source, drawer, session, &options, out)?;
-                session.leave(&content.unwrap_or_default());
-            }
-            Ok(!session.stopped())
-        };
+                {
+                    e.scan_visits += 1;
+                    // A turn during the reading is short and counts no try.
+                    session.late(!early && (!ordered || out_of_time(&p)));
+                    e.look_ahead(&mut scout, selected, folder, key, source, session, &options);
+                    // A record's key begins with the fingerprint of its content.
+                    let content = p.reader_record.get(..32).map(<[u8]>::to_vec);
+                    e.recognize_place(folder, key, p, source, drawer, session, &options, out)?;
+                    session.leave(&content.unwrap_or_default());
+                    if e.staged_bytes >= e.options.commit_bytes {
+                        e.commit(out)?;
+                    }
+                }
+                Ok(!session.stopped())
+            };
         // Without a reader the scans of the queue only stay counted.
         let reads = options.explicit() || plant("slice-begins-for-nothing");
         if let Some(prior) = prior.filter(|_| !plant("slice-repeats-failed-probe")) {
@@ -399,7 +450,7 @@ impl Engine {
             }
             for (folder, key) in queue {
                 let p = self.load_place(&key)?;
-                if !visit(self, folder, &key, p)? {
+                if !visit(self, folder, &key, p, out)? {
                     break;
                 }
             }
@@ -408,24 +459,72 @@ impl Engine {
             if reads && !queue.is_empty() {
                 control.begins()?;
             }
-            for (i, key) in queue {
+            // Helpers that read ahead follow the queue as it is.
+            let looks =
+                reads && self.options.scan_helpers == 0 && !plant("photos-in-order-of-time-only");
+            let mut photos = PhotoOrder::default();
+            let mut group = None;
+            let mut saved: Option<Instant> = None;
+            let mut rest = queue.iter().peekable();
+            loop {
                 if control.stage_over() {
                     break;
                 }
-                let p = self.load_place(key)?;
-                if !visit(self, &selected[*i], key, p)? {
+                // One after the other, the photos that stand together in the queue in the
+                // order of what they look like. Those of the chosen folder stay before the others.
+                if photos.is_empty() && looks {
+                    let next = rest.peek().and_then(|(.., photo)| *photo);
+                    if next.is_some() && next != group {
+                        group = next;
+                        photos = PhotoOrder::default();
+                    }
+                    while let Some(place) = rest.next_if(|(_, key, photo)| {
+                        photo.is_some() && *photo == group && !photo_only_the_system_reads(key)
+                    }) {
+                        photos.wait((place.0, place.1.clone()));
+                    }
+                }
+                let next = match photos.next(|(i, key)| {
+                    if control.stage_over() {
+                        return Ok(None);
+                    }
+                    // Thousands of looks take minutes. What was read before them and their
+                    // counts outlast a computer switched off meanwhile. No file is half done here.
+                    if saved.is_none_or(|at| at.elapsed() >= LOOKS_SAVED) {
+                        if !plant("photo-looks-save-nothing") {
+                            self.commit(out)?;
+                        }
+                        saved = Some(Instant::now());
+                    }
+                    self.signs(&selected[*i], key, source, drawer).map(Some)
+                })? {
+                    Some(place) => place,
+                    None if photos.is_empty() => match rest.next() {
+                        Some((i, key, _)) => (*i, key.clone()),
+                        None => break,
+                    },
+                    None => break,
+                };
+                let (i, key) = next;
+                let p = self.load_place(&key)?;
+                if !visit(self, &selected[i], &key, p, out)? {
                     break;
                 }
             }
         } else {
             for folder in selected {
-                self.with_pages(folder, |e, key, p| visit(e, folder, &key, p))?;
+                self.with_pages(folder, |e, key, p| visit(e, folder, &key, p, out))?;
             }
         }
         session.look_ahead(0, || true);
         session.close().map_err(scan_error)?;
+        let mut clean = true;
         if let Some(slice) = slice {
-            let result = session.take_slice_result();
+            let mut result = session.take_slice_result();
+            if early && !plant("early-turn-charges-pages") {
+                clean = result.stopped.is_none() && result.attempts.is_empty();
+                result.attempts.clear();
+            }
             slice.facts.borrow_mut().failed += result.failed;
             if let Some(reason) = result.stopped {
                 slice.stopped_stage(WorkStage::Recognition, reason);
@@ -441,7 +540,8 @@ impl Engine {
                 }
             }
         }
-        self.commit(out)
+        self.commit(out)?;
+        Ok(clean)
     }
     /// The places whose pages a personal run may recognise now: those of the folder chosen for
     /// this turn first, then as `nearest::turn` orders them.
@@ -449,7 +549,12 @@ impl Engine {
         &mut self,
         selected: &[Folder],
         options: &jsr_scans::Options,
-    ) -> Result<Vec<(usize, Vec<u8>)>> {
+        early: bool,
+    ) -> Result<Vec<Waiting>> {
+        // A long scan is found only when its last page was read: in a short turn it would keep
+        // the letters waiting and still not be done. Scans inside mails and archives have their
+        // text beside them and come after the scans a person kept as files.
+        const SHORT: u64 = 4;
         let chosen = self
             .focus
             .as_ref()
@@ -461,7 +566,10 @@ impl Engine {
             .map(|(chosen, _)| chosen);
         let mut queue = Vec::new();
         for (i, folder) in selected.iter().enumerate() {
-            self.with_pages(folder, |_, key, p| {
+            self.with_pages(folder, |e, key, p| {
+                if e.only.as_ref().is_some_and(|only| !only.contains(&key)) {
+                    return Ok(true);
+                }
                 if scan_due(&p, options) || plant("run-reads-finished-scan-records") {
                     let outside = chosen
                         .as_ref()
@@ -471,14 +579,74 @@ impl Engine {
                     } else {
                         nearest::turn(&key, &p.kind, p.mtime)
                     };
-                    queue.push(((outside, turn), (i, key)));
+                    let long = early
+                        && (p.recognition.waiting > SHORT || p.kind != "pdf")
+                        && !plant("early-turn-begins-with-long-scans");
+                    let late = out_of_time(&p) && !plant("late-files-keep-their-turn");
+                    queue.push(((late, outside, long, turn), (i, key)));
                 }
                 Ok(true)
             })?;
         }
         // Equal ones keep their folder and path order.
         queue.sort_by_key(|(turn, _)| *turn);
-        Ok(queue.into_iter().map(|(_, place)| place).collect())
+        Ok(queue
+            .into_iter()
+            .map(|((_, outside, _, turn), (i, key))| {
+                (i, key, (turn.0 == nearest::PHOTO).then_some(outside))
+            })
+            .collect())
+    }
+    /// How much a photo looks like writing (`jsr_scans::signs`), kept by content so that no run
+    /// looks twice; None where that is not known. A photo that cannot be drawn is looked at
+    /// once: its reading, in the usual order, finds out why.
+    fn signs<D: Drawer<File>>(
+        &mut self,
+        folder: &Folder,
+        key: &[u8],
+        source: &dyn Source,
+        drawer: &D,
+    ) -> Result<Option<u32>> {
+        const UNKNOWN: u32 = u32::MAX;
+        let p = self.load_place(key)?;
+        let Some(fingerprint) = p.reader_record.first_chunk::<32>() else {
+            return Ok(None);
+        };
+        let row = jsr_scans::signs::signs_key(fingerprint);
+        if let Some(kept) = self.writer.reader().get(&row)? {
+            let count = kept
+                .try_into()
+                .map(u32::from_le_bytes)
+                .map_err(|_| damage("a photo's count"))?;
+            return Ok((count != UNKNOWN).then_some(count));
+        }
+        #[cfg(feature = "planted")]
+        if std::env::var_os("JSR_TEST_LOOKS_HANG").is_some() {
+            std::thread::sleep(Duration::from_secs(60));
+        }
+        let Ok(Input::File(file)) = source.open(folder, &model::path_bytes(key)?) else {
+            return Ok(None);
+        };
+        let now = file.metadata()?;
+        if (now.len(), ns(now.modified()?)) != (p.size, p.mtime) {
+            return Ok(None);
+        }
+        let drawn = drawer
+            .open(file, *fingerprint, &p.kind)
+            .ok()
+            .flatten()
+            .and_then(|mut pages| match pages.start() {
+                Ok(Ok(())) => pages.page(1).ok(),
+                _ => None,
+            });
+        let count = match drawn {
+            Some(jsr_scans::drawing::Page::Pixels(pixels)) => jsr_scans::signs::signs(&pixels),
+            _ => UNKNOWN,
+        };
+        self.writer.put(&row, &count.to_le_bytes())?;
+        self.staged_bytes += row.len() + 4;
+        self.dirty = true;
+        Ok((count != UNKNOWN).then_some(count))
     }
     /// Keep the session's helpers supplied with the pages of the files that come next in this
     /// folder or queue, starting at the place the run is at. Whatever is wrong with a later file ends
@@ -498,7 +666,7 @@ impl Engine {
         while session.wants_ahead(options) {
             let (folder, next) = match scout {
                 Scout::Queue(queue) => {
-                    let (i, next) = queue.next()?;
+                    let (i, next, _) = queue.next()?;
                     (&selected[*i], next.clone())
                 }
                 Scout::Rows(rows) => {
@@ -602,6 +770,41 @@ impl Engine {
             out,
         };
         jsr_scans::recognize(&mut ledger, &place, session, drawer, options).map_err(stage_error)
+    }
+    /// The own reader's look at a picture Tesseract has read (`jsr_scans::second_look`).
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn look_again<D: Drawer<File>, R: Recognizer>(
+        &mut self,
+        folder: &Folder,
+        key: &[u8],
+        p: Place,
+        source: &dyn Source,
+        drawer: &D,
+        session: &mut Session<R>,
+        options: &jsr_scans::Options,
+        languages: &str,
+        out: &mut dyn Write,
+    ) -> Result<jsr_scans::Looked> {
+        let covered = coverage(&p.recognition);
+        let served = p.served.as_ref().map(|s| s.record.clone());
+        let (kind, reader, outcome) = (p.kind.clone(), p.reader_record.clone(), p.outcome.clone());
+        let place = jsr_scans::Place {
+            kind: &kind,
+            reader: &reader,
+            served: served.as_deref(),
+            outcome: &outcome,
+            coverage: &covered,
+        };
+        let mut ledger = PlaceLedger {
+            engine: self,
+            folder,
+            key,
+            place: p,
+            source,
+            out,
+        };
+        jsr_scans::second_look(&mut ledger, &place, session, drawer, options, languages)
+            .map_err(stage_error)
     }
 }
 

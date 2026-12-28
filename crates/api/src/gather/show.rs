@@ -82,6 +82,13 @@ impl Shown {
     }
 }
 
+fn key(item: &Item) -> Key {
+    (
+        item.code.get(..6).unwrap_or(&item.code).to_owned(),
+        item.mail,
+    )
+}
+
 /// What the person is to see, or what the assistant has to correct. All or nothing: a Space with
 /// something missing would look complete.
 pub fn lay_out(index: &SearchIndex, asked: &Draft) -> Result<Shown, SearchError> {
@@ -90,9 +97,8 @@ pub fn lay_out(index: &SearchIndex, asked: &Draft) -> Result<Shown, SearchError>
             "give files, or names to take everything gather lists for them",
         ));
     }
-    let wanted = asked.lines.clone();
     let mut rows = Vec::new();
-    if !asked.names.is_empty() || asked.narrowed() && (wanted.is_empty() || asked.also) {
+    if !asked.names.is_empty() || asked.narrowed() && (asked.lines.is_empty() || asked.also) {
         let found = gather(
             index,
             &GatherRequest {
@@ -112,22 +118,41 @@ pub fn lay_out(index: &SearchIndex, asked: &Draft) -> Result<Shown, SearchError>
         }
         rows = found.items;
     }
-    let key = |item: &Item| (item.code[..6].to_owned(), item.mail);
     rows.retain(|item| {
         let (file, mail) = key(item);
         !asked.without.contains(&(file.clone(), mail)) && !asked.without.contains(&(file, None))
     });
     let have: BTreeSet<_> = rows.iter().map(key).collect();
-    let extra: Vec<&Line> = wanted
+    let extra: Vec<&Line> = asked
+        .lines
         .iter()
         .filter(|line| !have.contains(&(line.file.clone(), line.mail)))
         .collect();
     rows.extend(named(index, &extra)?);
+    arrange(asked, rows, true)
+}
+
+impl Shown {
+    /// The window already holds the chosen rows. Looking up their short codes again could
+    /// bring a different file from a later reading.
+    pub fn collected(title: String, rows: Vec<Item>) -> Result<Self, SearchError> {
+        arrange(
+            &Draft {
+                title,
+                ..Default::default()
+            },
+            rows,
+            false,
+        )
+    }
+}
+
+fn arrange(asked: &Draft, mut rows: Vec<Item>, for_assistant: bool) -> Result<Shown, SearchError> {
     in_order(&mut rows);
 
     let mut said: HashMap<Key, Line> = HashMap::new();
     let mut order: Vec<Option<String>> = asked.headings.iter().cloned().map(Some).collect();
-    for line in wanted {
+    for line in asked.lines.iter().cloned() {
         if !order.contains(&line.heading) {
             order.push(line.heading.clone());
         }
@@ -138,7 +163,7 @@ pub fn lay_out(index: &SearchIndex, asked: &Draft) -> Result<Shown, SearchError>
     let mut had = BTreeSet::new();
     let mut given = Vec::new();
     for item in rows {
-        if !had.insert(key(&item)) {
+        if for_assistant && !had.insert(key(&item)) {
             continue;
         }
         let line = said.remove(&key(&item)).unwrap_or_default();
@@ -151,7 +176,11 @@ pub fn lay_out(index: &SearchIndex, asked: &Draft) -> Result<Shown, SearchError>
             line.heading,
             Card {
                 day: line.day.or(guess.filter(|_| !line.dayless)),
-                note: if line.note.is_empty() && !line.saved {
+                // The person collected it themselves: a note there would pass for their own words.
+                note: if line.note.is_empty()
+                    && !line.saved
+                    && (for_assistant || plant("collect-writes-notes"))
+                {
                     own_words(&item)
                 } else {
                     line.note

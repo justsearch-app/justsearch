@@ -1,9 +1,16 @@
 //! All effects of a run: walk streams, fingerprinting, helper admission and commits.
+#[path = "asked.rs"]
+mod asked;
+pub(crate) use asked::Asked;
+#[path = "forgetting.rs"]
+mod forgetting;
+use forgetting::Why;
+pub use forgetting::{Forgetting, time_now};
 #[path = "ledger.rs"]
 pub(crate) mod ledger;
 #[path = "listening.rs"]
 mod listening;
-pub use listening::{KIND as SOUND, heard_times};
+pub use listening::{KIND as SOUND, heard_times, unheard};
 #[path = "looks.rs"]
 mod looks;
 pub use looks::{FILM, FRAMES};
@@ -15,17 +22,29 @@ mod nearest;
 mod own_stage;
 #[path = "personal.rs"]
 mod personal;
+#[path = "photo_stage.rs"]
+mod photo_stage;
 #[path = "priority.rs"]
 mod priority;
+#[path = "scenes.rs"]
+mod scenes;
 #[path = "slice_work.rs"]
 mod slice_work;
 use self::slice_work::failed_read;
+pub(crate) use self::{
+    meaning_ledger::{SHORT_WORDS, long_first},
+    slice_work::LARGE,
+};
+/// The class of a place in the order files are read: papers, pictures, photos, hidden ones.
+pub(crate) fn class_of(key: &[u8], place: &Place) -> u8 {
+    nearest::turn(key, &place.kind, place.mtime).0
+}
 use crate::{
-    Error, Folder, Kind, Options, Place, Result, Slice, Summary, WorkStage, damage, decide,
+    Error, Folder, Kind, Options, Place, Result, Slice, Summary, WorkStage, ahead, damage, decide,
     helper::{self, Answer, HelperResult, Readers},
     model::{self, Decoder, Encoder},
     pieces::{self, Mode},
-    plant, usage, word_error,
+    plant, shares, usage, word_error,
 };
 use jsr_store::{
     Reader, Writer,
@@ -245,7 +264,7 @@ fn walk_events<'a>(
     exclusion: Option<Box<jsr_walk::Exclusion<'a>>>,
     slice: Option<Rc<Slice>>,
 ) -> Result<Box<dyn Iterator<Item = Result<SourceEvent>> + 'a>> {
-    let mut walk = checked_walk(root, options, opened, slice)?;
+    let mut walk = checked_walk(root, options, &options.own, opened, slice)?;
     let events = std::iter::from_fn(move || match &exclusion {
         Some(exclusion) => walk.next_with(exclusion.as_ref()),
         None => walk.next(),
@@ -277,30 +296,31 @@ fn walk_events<'a>(
     }
     Ok(Box::new(events))
 }
+/// `own`: the folders of JustSearch itself, which no walk enters.
 fn checked_walk(
     root: &Path,
     options: &Options,
+    own: &[PathBuf],
     opened: jsr_walk::Opened,
     slice: Option<Rc<Slice>>,
 ) -> Result<jsr_walk::Walk> {
     let bounds = jsr_walk::Bounds {
         depth: options.bounds.depth,
         entries: options.bounds.entries,
-        ..Default::default()
     };
     let marker = OsStr::new(jsr_store::MARKER_NAME);
     Ok(if let Some(slice) = slice {
         jsr_walk::Walk::checked_until(
             root,
             marker,
-            jsr_record::MARKER,
+            own,
             bounds,
             opened,
             open_child,
             Box::new(move || slice.interrupted()),
         )?
     } else {
-        jsr_walk::Walk::checked(root, marker, jsr_record::MARKER, bounds, opened, open_child)?
+        jsr_walk::Walk::checked(root, marker, own, bounds, opened, open_child)?
     })
 }
 
@@ -509,6 +529,22 @@ pub(crate) fn kind(path: &[u8], size: u64) -> String {
         .map_or("unread-kind", jsr_extract::Kind::name)
         .to_owned()
 }
+/// The most words of one field a word piece holds.
+pub(crate) fn field_words() -> u32 {
+    if plant("long-text-ends-run") {
+        return u32::MAX;
+    }
+    Limits::default().field_words
+}
+/// The outcome of a text whose words were indexed: one with more words than a piece holds
+/// counts as read in part.
+pub(crate) fn indexed_outcome(outcome: &str, lengths: [u64; 2]) -> String {
+    let most = u64::from(Limits::default().field_words);
+    if outcome == "full" && lengths[1] >= most && !plant("long-text-called-whole") {
+        return "cut chars".into();
+    }
+    outcome.to_owned()
+}
 /// The words of the name (field 0) or body (field 1) as the index stores them.
 pub(crate) fn body_words(
     field: usize,
@@ -579,10 +615,15 @@ fn recorded(reader: &Reader) -> Result<Vec<PathBuf>> {
     folders(reader)?.iter().map(|f| os_path(&f.path)).collect()
 }
 pub(crate) fn summary(reader: &Reader) -> Result<Summary> {
-    match reader.get(b"summary")? {
-        Some(b) => Summary::decode(&b),
-        None => Ok(Summary::default()),
-    }
+    let Some(b) = reader.get(b"summary")? else {
+        return Ok(Summary {
+            worded: Some(0),
+            ..Summary::default()
+        });
+    };
+    let mut summary = Summary::decode(&b)?;
+    summary.believe_worded(reader.get(model::WORDED_KEY)?.as_deref());
+    Ok(summary)
 }
 /// One marker covers every engine row in the snapshot, independently of the store form.
 pub(crate) const FORM_KEY: &[u8] = b"engine-form";
@@ -744,6 +785,11 @@ pub(crate) fn check_word_forms(reader: &Reader) -> Result<()> {
     }
     Ok(())
 }
+/// So many word pieces are merged also while other work waits for its share of the time.
+const CROWDED: usize = 16;
+/// More changed files than this in one run are looked up in the notes only.
+const REPLACED: usize = 10_000;
+
 /// Rows of one key range, fetched a page at a time. Every page starts the range anew in the
 /// store, which costs one block per table run, so pages grow: small ranges stay cheap in
 /// memory and long ones do not pay that start for every 256 rows.
@@ -988,11 +1034,27 @@ pub struct Engine {
     reading_reason: String,
     reading_stopped: bool,
     vector_work: meaning_ledger::VectorWork,
+    /// The content with vectors a place had before this run changed it.
+    replaced: BTreeMap<Vec<u8>, Vec<u8>>,
     /// For the picture model, where it is set up.
     pictures: looks::Met,
     /// For the speech model, where it is set up.
     sounds: listening::Met,
+    /// For the own reader beside Tesseract, where both are there.
+    photos: photo_stage::Met,
+    scenes: scenes::Met,
     focus: Option<priority::Focus>,
+    /// The scans of these places only, while the files a person asked for are read.
+    only: Option<std::collections::BTreeSet<Vec<u8>>>,
+    pub forgetting: Forgetting,
+    /// Why the place now removed goes.
+    losing: Option<(Why, forgetting::Gone)>,
+    /// Sizes of changed mailboxes that wait a day and are listed as they were.
+    held: std::collections::BTreeSet<u64>,
+    /// Contents that lost their last place since the last commit, or have one again.
+    lost: BTreeMap<Vec<u8>, Option<(Why, forgetting::Gone)>>,
+    #[cfg(test)]
+    stop_forgetting_after: Option<u32>,
 }
 impl Engine {
     pub fn open(path: &Path, options: Options) -> Result<Self> {
@@ -1013,10 +1075,16 @@ impl Engine {
     }
     fn open_checked_at(
         path: &Path,
-        options: Options,
+        mut options: Options,
         slice: Option<Rc<Slice>>,
         check: impl FnOnce(&[PathBuf]) -> Result<()>,
     ) -> Result<Self> {
+        if !plant("index-reads-itself") {
+            options.own.push(path.to_owned());
+        }
+        if let Ok(places) = jsr_sys::Places::find() {
+            options.own.extend(places.own_folders());
+        }
         let disk: Arc<dyn Disk> = Arc::new(RealDisk::stopping(path, options.stop));
         Self::on_disk_at(disk, options, slice, check).map_err(|e| {
             if e.kind == Kind::Refused {
@@ -1120,9 +1188,19 @@ impl Engine {
             reading_reason: String::new(),
             reading_stopped: false,
             vector_work: meaning_ledger::VectorWork::default(),
+            replaced: BTreeMap::new(),
             pictures: looks::Met::default(),
             sounds: listening::Met::default(),
+            photos: photo_stage::Met::default(),
+            scenes: scenes::Met::default(),
             focus: None,
+            only: None,
+            forgetting: Forgetting::default(),
+            losing: None,
+            held: Default::default(),
+            lost: BTreeMap::new(),
+            #[cfg(test)]
+            stop_forgetting_after: None,
         })
     }
     fn merge_one(&mut self, mode: Mode) -> Result<bool> {
@@ -1192,8 +1270,12 @@ impl Engine {
                 self.writer.put(&key, &c.encode())?;
             }
         }
+        self.note_places()?;
         self.marks.write(&mut self.writer)?;
         self.writer.put(b"summary", &self.summary.encode())?;
+        if let Some(row) = self.summary.encode_worded() {
+            self.writer.put(model::WORDED_KEY, &row)?;
+        }
         let n = self.publish_staged()?;
         self.bookkeeping = false;
         if let Some(slice) = &self.slice {
@@ -1222,6 +1304,14 @@ impl Engine {
             if has_documents {
                 self.merge_told(Mode::Tiers, out)?;
             }
+        } else if has_documents
+            && self.writer.reader().pieces()?.len() >= CROWDED
+            && !plant("word-pieces-pile-up")
+            && self.merge_one(Mode::Tiers)?
+        {
+            // A first index shares its time for hours, and each search looks into every piece.
+            writeln!(out, "committed {}", self.writer.commit_number())?;
+            out.flush()?;
         }
         Ok(())
     }
@@ -1299,6 +1389,9 @@ impl Engine {
             }
         };
         if let Some((held, records, bytes)) = delta {
+            if held || records > 0 {
+                self.content_moved(fp, held);
+            }
             if held {
                 self.summary.held_records += records;
                 self.summary.held_bytes += bytes;
@@ -1415,16 +1508,44 @@ impl Engine {
             self.staged_bytes += witness.len();
         }
         if old_key != new_key {
+            if let (Some(served), Some(_)) = (old_served, new_key)
+                && self.replaced.len() < REPLACED
+            {
+                let content = served.fingerprint.clone();
+                self.replaced.insert(key.to_vec(), content);
+            }
+            // The file is still there, with another content.
+            let replaced = self.losing.is_none() && self.personal_form && new.is_some();
+            if let Some(old) = old.filter(|_| replaced) {
+                self.lose(Why::Replaced, key, old);
+            }
             if let Some(k) = old_key {
                 self.reference(k, false, None)?;
+            }
+            if replaced {
+                self.losing = None;
             }
             if let Some(k) = new_key {
                 self.reference(k, true, bytes)?;
             }
         }
+        // An index of an earlier program is counted once, before its first change.
+        if self.summary.worded.is_none() && !plant("worded-never-counted") {
+            let mut places = Page::new(b"p".to_vec(), b"q".to_vec());
+            let mut worded = 0;
+            while let Some((_, b)) = places.next(self.writer.reader())? {
+                worded += u64::from(Place::decode(&b)?.worded());
+            }
+            self.summary.worded = Some(worded);
+        }
         self.summary.change(old, new)?;
+        if let Some(slice) = &self.slice {
+            slice.meter.borrow_mut().changed(key, old, new);
+            slice.ahead(false);
+        }
         if let Some(new) = new {
             self.meet_picture(key, new);
+            self.meet_photo(key, new);
         }
         let pages = |p: Option<&Place>| p.is_some_and(|p| !p.reader_record.is_empty());
         if pages(old) != pages(new) {
@@ -1500,8 +1621,7 @@ impl Engine {
         self.clear_last_check(key)?;
         self.leave_sound(key, old)?;
         if old.served.is_some() && !plant("old-words-kept") {
-            self.marks
-                .retire(self.writer.reader(), &model::identity(key)?)?;
+            self.marks.retire(&model::identity(key)?);
         }
         self.put(key, Some(old), None, None, None)
     }
@@ -1527,7 +1647,7 @@ impl Engine {
                 || (!plant("personal-excluded-is-empty")
                     && source.excludes(folder, &model::path_bytes(&k)?))
             {
-                self.remove(&k, &old)?;
+                self.remove_for(Why::TakenOut, &k, &old)?;
             } else if old.seen {
                 let mut p = old.clone();
                 p.seen = false;
@@ -1792,7 +1912,12 @@ impl Engine {
                 && !source.different_filesystem(folder, &f.path)
                 && Self::last_check(self.writer.reader(), &key)?
                     .is_some_and(|at| slice_work::check_time().saturating_sub(at) < DAY_MS)
+                // Asked to forget, the earlier reading is what may have to go.
+                && !self.forgetting.now
                 && !plant("mailbox-read-on-every-change");
+            if held {
+                self.held.insert(f.size);
+            }
             let changed = changed && !held;
             let mut p = previous.clone().unwrap_or(Place {
                 reader_record: Vec::new(),
@@ -1825,6 +1950,9 @@ impl Engine {
                 } else {
                     "unread-kind"
                 };
+                if offline {
+                    self.keep_for_elsewhere(&key, &p)?;
+                }
                 self.only_a_name(&key, &mut p, outcome)?;
                 if looked && !offline && !plant("unread-head-looked-again") {
                     p.attempt = LOOKED.into();
@@ -1909,8 +2037,7 @@ impl Engine {
     fn only_a_name(&mut self, key: &[u8], p: &mut Place, outcome: &str) -> Result<()> {
         let served = p.served.take().is_some();
         if served {
-            self.marks
-                .retire(self.writer.reader(), &model::identity(key)?)?;
+            self.marks.retire(&model::identity(key)?);
         }
         // A video without words has the outcome of a name, and its turn.
         if p.outcome != outcome || served {
@@ -1936,8 +2063,17 @@ impl Engine {
         old: &Place,
         protected: bool,
     ) -> Result<()> {
-        if !protected || source.excludes(folder, &model::path_bytes(key)?) {
-            self.remove(key, old)?;
+        let excluded = source.excludes(folder, &model::path_bytes(key)?);
+        if !protected || excluded {
+            let why = if excluded {
+                Why::TakenOut
+            } else if source.different_filesystem(folder, &model::path_bytes(key)?) {
+                // Another drive where this one was: its files are not deleted.
+                Why::ManyDeleted
+            } else {
+                Why::Deleted
+            };
+            self.remove_for(why, key, old)?;
         } else if old.seen {
             let mut new = old.clone();
             new.seen = false;
@@ -2380,12 +2516,22 @@ impl Engine {
                     },
                     _ => Answer::failed("over file-bytes"),
                 };
-                let bytes = answer.encode_reading(
-                    fingerprint,
-                    &maker,
-                    &self.options.bounds,
-                    relist.then_some(kind.as_str()),
-                )?;
+                let encode = |answer: &Answer| {
+                    answer.encode_reading(
+                        fingerprint,
+                        &maker,
+                        &self.options.bounds,
+                        relist.then_some(kind.as_str()),
+                    )
+                };
+                let (mut answer, mut bytes) = (answer.clone(), encode(&answer)?);
+                // A reading the store cannot hold is this file's outcome, not the run's end.
+                if bytes.len() >= self.writer.reader().max_item_bytes()
+                    && !plant("large-reading-ends-run")
+                {
+                    answer = Answer::failed("over memory-bytes");
+                    bytes = encode(&answer)?;
+                }
                 let record = jsr_record::Record::read(&bytes, bytes.len(), None)?
                     .key
                     .to_vec();
@@ -2470,7 +2616,7 @@ impl Engine {
             && served.mtime == p.mtime
             && served.fingerprint == fingerprint
             && !failed_refresh
-            && old.outcome == answer.outcome()?
+            && old.outcome == indexed_outcome(answer.outcome()?, served.lengths)
         {
             if served.record == record {
                 return self.put_recheck(key, &old, &p);
@@ -2569,14 +2715,14 @@ impl Engine {
         let map = answer.string(crate::messages::PART)?;
         let lengths = self
             .docs
-            .push(model::identity(key)?, |field, emit| {
+            .push(model::identity(key)?, field_words(), |field, emit| {
                 body_words(field, fields[field], map, emit);
             })
             .map_err(word_error)?;
         if old.served.is_some() && !plant("old-words-kept") {
-            self.marks
-                .retire(self.writer.reader(), &model::identity(key)?)?;
+            self.marks.retire(&model::identity(key)?);
         }
+        p.outcome = indexed_outcome(&p.outcome, lengths);
         decide::whole_version(&mut p, fingerprint.to_vec(), record, lengths)?;
         self.put(key, Some(&old), Some(&p), new_bytes, None)?;
         Ok(())
@@ -2751,6 +2897,7 @@ impl Engine {
         } else {
             u64::MAX
         };
+        self.held.clear();
         self.readers_run = 0;
         self.scan_visits = 0;
         self.recompose = false;
@@ -2812,6 +2959,14 @@ impl Engine {
         if self.bookkeeping {
             self.commit(out)?;
         }
+        self.forget_gone(source)?;
+        if self.forgetting.only {
+            return Ok(crate::json::Obj::new()
+                .int("commit", self.writer.commit_number())
+                .raw("folders", "[]")
+                .int("forgotten", self.forgetting.contents)
+                .finish());
+        }
         let meaning = if let Some(slice) = self.slice.clone() {
             self.slice_work(&slice, &selected, source, now, drawer, session, out)?
         } else {
@@ -2820,7 +2975,7 @@ impl Engine {
             Self::join_helpers(window);
             read?;
             self.commit(out)?;
-            self.recognize_all(&selected, source, drawer, session, out)?;
+            self.recognize_all(&selected, source, drawer, session, false, out)?;
             self.meaning_all(out)?
         };
         // Word pieces after a run that committed: one merge by tiers, and the small driver
@@ -2830,7 +2985,7 @@ impl Engine {
         } else if self.committed && !self.interrupted() {
             self.merge_told(Mode::Tiers, out)?;
         }
-        if self.slice.is_some() && self.committed && !self.interrupted() {
+        while self.slice.is_some() && self.committed && !self.interrupted() {
             let before = self.writer.commit_number();
             let upkeep = self.writer.upkeep()?;
             self.largest.step_read = self.largest.step_read.max(upkeep.read_bytes);
@@ -2838,6 +2993,10 @@ impl Engine {
             if upkeep.commit != before {
                 writeln!(out, "committed {}", upkeep.commit)?;
                 out.flush()?;
+            }
+            // One step a run is enough but for joining: one run can leave thousands of files.
+            if upkeep.step != "join" {
+                break;
             }
         }
         if plant("run-removes-records") {
@@ -2915,7 +3074,8 @@ impl Engine {
                     .int("records", self.summary.held_records)
                     .int("bytes", self.summary.held_bytes)
                     .finish(),
-            );
+            )
+            .int("forgotten", self.forgetting.contents);
         if let Some(slice) = &self.slice
             && !slice.light
         {
@@ -3019,7 +3179,7 @@ impl Engine {
                 return self.commit(out);
             }
             let p = Place::decode(&b)?;
-            self.remove(&k, &p)?;
+            self.remove_for(Why::TakenOut, &k, &p)?;
             self.flush_walk(out)?;
         }
         self.writer.delete(&folder.key())?;

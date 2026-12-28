@@ -25,6 +25,9 @@ const plants={
  'menu-two-at-once':["had=document.activeElement;close(false);","had=document.activeElement;",'look/parts.js'],
  'notice-on-the-offer':["b.hidden?'':innerHeight-b.getBoundingClientRect().top+8+'px'","''",'look/parts.js'],
  'notice-keyboard-lost':["if(on)last?.field?.()","0",'look/parts.js'],
+ 'notice-goes-on-over-another':["if(o===shown)box().children","box().children",'look/parts.js'],
+ 'notice-goes-on-painted-anew':["if(o===shown)box().children[0].textContent=words","if(o===shown){shown=null;paint()}",'look/parts.js'],
+ 'notice-goes-on-behind-the-news':["staying[next?'unshift':'push'](o)","staying.push(o)",'look/parts.js'],
  'notice-news-lost-behind-an-offer':["{clearTimeout(timer);passing=o;","{staying.length=0;clearTimeout(timer);passing=o;",'look/parts.js'],
  'notice-last-news-first':["!rested&&staying[0]","!rested&&staying.at(-1)",'look/parts.js'],
  'notice-looked-at-is-answered':["if(act[2]){","if(false){",'look/parts.js'],
@@ -41,6 +44,7 @@ const plants={
  'own-escape-again':["function open(i,x,y){","function open(i,x,y){'Escape';",'look/menu.js'],
  'command-of-another-key':["has('Shift')===!!e.shiftKey","true",'look/commands.js'],
  'command-kept-by-a-field':["settings:[t('Settings'),'[Ctrl ,]',{any:true}]","settings:[t('Settings'),'[Ctrl ,]']",'look/commands.js'],
+ 'popup-read-over-the-results':["up>=EDGE&&!(now.still&&fits)?","up>=EDGE?",'look/parts.js'],
  'popup-press-does-two-things':["Float.use(e);close(false)};\n // Above","close(false)};\n // Above",'look/parts.js'],
  'popup-gone-with-the-window':["for(const k of ['resize','scroll'])window.addEventListener(k,place,true);","for(const k of ['resize','scroll'])window.addEventListener(k,place,true);window.addEventListener('blur',()=>close(false));",'look/parts.js'],
  'words-lost-under-the-pointer':['.spaceKeep:not(.on):hover{color:var(--paper);','.spaceKeep:not(.on):hover{','look/files.css'],
@@ -141,6 +145,9 @@ test('a few pieces stand beside their button until Escape, their × or a press e
   open();s.els.other.focus();s.esc();assert.equal(Popup.isOpen(),false);assert.equal(on(),b);open();pop()[0].querySelectorAll('button').find(x=>x!==on()).click();assert.equal(Popup.isOpen(),false);assert.equal(on(),b);
   // One at a time, and inside the window where there is no room above.
   open();open(box(s.els.other,20,40,60,30));assert.equal(pop().length,1);assert.deepEqual([pop()[0].style.left,pop()[0].style.top],['12px','78px']);
+  // One that is read stands below its sign where there is room, as every other above its button.
+  Popup.close(false);box(b,900,300,60,30);const top=still=>{Popup.open(b,'Set up',[copy()],{still});const at=pop()[0].style.top;Popup.close(false);return at};
+  assert.deepEqual([top(false),top(true)],['92px','338px']);box(b,900,600,60,30);assert.equal(top(true),'392px','no room below');open();
   // The window left and come back to: it is still there. A menu isn't, and what closes it is used up too.
   s.tell('blur');assert.equal(Popup.isOpen(),true);Popup.close(false);s.run('Menu').open({x:1,y:1},[['One',()=>{}]]);assert.equal(Float.used(down(s.els.other)),true);
   assert.deepEqual(['resize','scroll'].map(k=>(s.on[k]||[]).length),[0,0],'nothing listens on');
@@ -165,6 +172,16 @@ test('news stays until it is answered, one after the other, and an offer only pa
  Notice.rest(true);assert.equal(says(),null,'the results are open');news('four');assert.equal(says(),null,'also for what comes meanwhile');Notice.rest(false);assert.equal(says(),'one Keep');
  press('Keep');assert.equal(says(),'two ShowKeep');first();assert.equal(says(),'two ShowKeep');for(let k=0;k<3;k++)press('Keep');assert.equal(says(),null);
  assert.deepEqual(did,['show one','keep one','keep two','keep three','keep four']);
+ // What goes on is the first of them, also when its words change while the results are open.
+ let say;Notice.offer('news ',[['Keep',()=>{}]],{stays:true});const off=Notice.offer('1 % ',[['Stop',()=>{}]],{stays:true,next:true,live:f=>{say=f}});
+ assert.equal(says(),'1 % Stop');Notice.rest(true);say('2 % ');assert.equal(says(),null);Notice.rest(false);assert.equal(says(),'2 % Stop');off();say('3 % ');assert.equal(says(),'news Keep');
+});
+test('what goes on says how far it is in place, and its buttons stay the same',()=>{
+ const s=room(),Notice=s.run('Notice'),b=s.els.spaceUndo,says=()=>b.hidden?null:b.textContent;let say;
+ const off=Notice.offer('1 % ',[['Stop',()=>{}]],{stays:true,next:true,live:f=>{say=f}});
+ assert.equal(says(),'1 % Stop');const stop=b.querySelectorAll('button')[0];stop.focus();
+ say('2 % ');assert.equal(says(),'2 % Stop');assert.equal(b.querySelectorAll('button')[0],stop);assert.equal(s.run('document').activeElement,stop,'the keyboard stays on it');
+ off();assert.equal(says(),null);
 });
 test('a name is kept on Enter and on leaving, not on Escape',()=>{
  const s=room(),make=()=>{const got=[],n=s.run('nameField')({value:'Bank',name:'Name of this group',done:(...a)=>got.push(a)});s.els.thing.append(n);return {n,got}};

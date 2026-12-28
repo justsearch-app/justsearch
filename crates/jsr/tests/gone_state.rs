@@ -87,6 +87,7 @@ fn form(value: &Value) {
     keys(
         value,
         &[
+            "ahead",
             "at",
             "version",
             "settings",
@@ -1167,10 +1168,9 @@ fn state_counts_each_file_once_by_what_became_of_it() {
     select(&home, &folder);
     home.ok(&["run", "--light"]);
     let files = read_only_state(&home)["files"].clone();
-    // The damaged file has a record, too, so it counts as findable: from that number alone the
-    // window can't tell the files that were read.
+    // The damaged file has a record, too, but nothing in it can be found.
     assert_eq!(files["listed"], 4);
-    assert_eq!(files["findable_by_words"], 2);
+    assert_eq!(files["findable_by_words"], 1);
     let failed: u64 = files["failed"]
         .as_object()
         .unwrap()
@@ -1180,6 +1180,128 @@ fn state_counts_each_file_once_by_what_became_of_it() {
     assert_eq!(failed, 1);
     assert_eq!(files["unread_kind"], 2);
     assert_eq!(files["without_text"], 0);
+}
+
+/// One page of a PDF without any words on it, only a grey square, and what its title is.
+fn page_with_a_title(title: &str, words: &str) -> Vec<u8> {
+    let content = format!("0.5 g 10 10 20 20 re f BT /F1 12 Tf 50 50 Td ({words}) Tj ET");
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>".to_owned(),
+        format!("<< /Length {} >>\nstream\n{content}\nendstream", content.len()),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>".to_owned(),
+        format!("<< /Title ({title}) >>"),
+    ];
+    let mut out = "%PDF-1.4\n".to_owned();
+    let mut table = String::new();
+    for (i, object) in objects.iter().enumerate() {
+        table += &format!("{:010} 00000 n \n", out.len());
+        out += &format!("{} 0 obj\n{object}\nendobj\n", i + 1);
+    }
+    let start = out.len();
+    out += &format!(
+        "xref\n0 7\n0000000000 65535 f \n{table}trailer\n<< /Size 7 /Root 1 0 R /Info 6 0 R >>\nstartxref\n{start}\n%%EOF\n"
+    );
+    out.into_bytes()
+}
+
+/// Counted are the files a search for words can find by what is in them (issue #1322): not a
+/// picture without a word, though it has a record, but a PDF of which only the title is known.
+#[test]
+fn only_files_with_words_count_as_findable_by_words() {
+    let home = Home::new();
+    let folder = home.folder("notes");
+    fs::write(folder.join("title.pdf"), page_with_a_title("Fahrplan", "")).unwrap();
+    fs::write(folder.join("blank.txt"), "\n \n").unwrap();
+    fs::write(folder.join("words.txt"), "green forest").unwrap();
+    fs::write(folder.join("later.txt"), "").unwrap();
+    select(&home, &folder);
+    home.ok(&["run", "--light"]);
+    let findable = |what: &str| {
+        let files = read_only_state(&home)["files"].clone();
+        assert!(
+            (home.ok(&["state"]))
+                .contains(&format!("Findable by words {}", files["findable_by_words"])),
+            "{what}"
+        );
+        // A search says the same number to an assistant and to a script.
+        let output = home.jsr(&["search", "mine", "Fahrplan", "--words", "--json"]);
+        let said = String::from_utf8_lossy(&output.stderr).into_owned();
+        let covers = lines(&said).into_iter().find(|v| !v["covers"].is_null());
+        assert_eq!(
+            covers.unwrap()["covers"]["text"],
+            files["findable_by_words"],
+            "{what}"
+        );
+        (
+            files["listed"].as_u64().unwrap(),
+            files["findable_by_words"].as_u64().unwrap(),
+        )
+    };
+    assert_eq!(findable("as read"), (4, 2));
+    // Words come and go: each file is counted by what it holds now.
+    fs::write(folder.join("later.txt"), "a windmill at last").unwrap();
+    fs::write(folder.join("words.txt"), "").unwrap();
+    home.ok(&["run", "--light"]);
+    assert_eq!(findable("changed"), (4, 2));
+    fs::remove_file(folder.join("later.txt")).unwrap();
+    home.ok(&["run", "--light"]);
+    assert_eq!(findable("one taken away"), (3, 1));
+}
+
+/// An index an earlier program wrote has no such count, or one from before that program's
+/// changes. It is as sound as any: read as nearly as its outcomes say, and counted once.
+#[test]
+fn an_index_of_an_earlier_program_gets_its_count_of_files_with_words() {
+    use jsr_engine::{Engine, Options, Summary};
+    let home = Home::new();
+    let folder = home.folder("notes");
+    for (name, words) in [
+        ("one.txt", "green forest"),
+        ("two.txt", "blue lake"),
+        ("none.txt", ""),
+    ] {
+        fs::write(folder.join(name), words).unwrap();
+    }
+    select(&home, &folder);
+    home.ok(&["run", "--light"]);
+    let findable = || read_only_state(&home)["files"]["findable_by_words"].clone();
+    assert_eq!(findable(), 2);
+    let index = home.index();
+    let row = b"summary-worded";
+    let rewrite = |value: Option<Vec<u8>>| {
+        let mut writer = Engine::open(&index, Options::default()).unwrap().writer;
+        match value {
+            Some(value) => writer.put(row, &value).unwrap(),
+            None => writer.delete(row).unwrap(),
+        }
+        writer.commit().unwrap();
+    };
+    rewrite(None);
+    assert_eq!(findable(), 2, "by what became of each file");
+    home.ok(&["check", "mine"]);
+    // A count beside totals that are not those of the summary is an old one.
+    rewrite(Some(
+        [0u64, 9, 9, 9, 9]
+            .iter()
+            .flat_map(|n| n.to_le_bytes())
+            .collect(),
+    ));
+    assert_eq!(findable(), 2, "a count that is not of this index");
+    home.ok(&["check", "mine"]);
+    fs::write(folder.join("three.txt"), "red house").unwrap();
+    home.ok(&["run", "--light"]);
+    assert_eq!(findable(), 3);
+    let writer = Engine::open(&index, Options::default()).unwrap().writer;
+    let kept = writer.reader().get(row).unwrap().unwrap();
+    let summary = Summary::decode(&writer.reader().get(b"summary").unwrap().unwrap()).unwrap();
+    assert_eq!(
+        kept[..8],
+        3u64.to_le_bytes(),
+        "counted once, before the first change"
+    );
+    assert_eq!(kept[8..16], summary.places.to_le_bytes());
 }
 
 #[cfg(all(target_os = "linux", feature = "planted"))]
@@ -1252,4 +1374,44 @@ fn state_says_in_plain_words_when_the_disk_was_full() {
     let text = home.ok(&["state"]);
     assert!(text.contains("The disk is full"), "{text}");
     assert!(text.contains("Free some space"), "{text}");
+}
+
+/// A home folder chosen by the command: what programs store directly in it is neither read nor
+/// found, and the person is told and can take it in.
+#[test]
+fn a_home_folder_is_chosen_without_what_programs_store_in_it() {
+    let home = Home::new();
+    let person = home.root.join("mara");
+    for file in [
+        "letter.txt",
+        "AppData/a.txt",
+        ".tool/b.txt",
+        "Work/.tool/c.txt",
+    ] {
+        let file = person.join(file);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, "words of a person").unwrap();
+    }
+    let said = home.ok(&["folders", "add", name(&person)]);
+    assert!(
+        said.contains("left out what programs store in it"),
+        "{said}"
+    );
+    home.ok(&["run"]);
+    let ends = |rows: Vec<String>| -> BTreeSet<String> {
+        rows.iter()
+            .map(|path| path.replace('\\', "/"))
+            .map(|path| path.rsplit('/').next().unwrap_or_default().to_owned())
+            .collect()
+    };
+    let own = ["c.txt", "letter.txt"].map(str::to_owned);
+    assert_eq!(ends(listed(&home)), BTreeSet::from(own.clone()));
+    // A folder of a program that appears later stays out as well.
+    fs::create_dir_all(person.join(".later")).unwrap();
+    fs::write(person.join(".later/d.txt"), "words of a program").unwrap();
+    home.ok(&["run"]);
+    assert_eq!(ends(listed(&home)), BTreeSet::from(own));
+    home.ok(&["folders", "with-programs", name(&person)]);
+    home.ok(&["run"]);
+    assert_eq!(listed(&home).len(), 5);
 }

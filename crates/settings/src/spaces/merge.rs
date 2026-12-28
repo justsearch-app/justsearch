@@ -3,7 +3,7 @@
 use super::made::{free, number, numbered};
 use super::{Drawn, Group, Kept, Link, Made, Space, Spaces, Spot, drawn, plant};
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     sync::Arc,
 };
 
@@ -43,7 +43,14 @@ pub fn meet(
         }
         let untouched = as_it_was(was, here) && !plant("spaces-taken-back-comes-again");
         if ours.theirs && !untouched {
-            beside.push(std::mem::replace(there, was.clone()));
+            let mut left = was.clone();
+            // What was taken out of it there before the correction is where it was taken.
+            left.files.retain(|file| {
+                let mut others = saved.spaces.iter().filter(|space| space.id != was.id);
+                others.all(|space| space.files.iter().all(|one| one.id != file.id))
+            });
+            left.tidy();
+            beside.push(std::mem::replace(there, left));
         } else {
             // It was only looked at here, and as it is now it has not been yet. What its cards show
             // stays known, and how far they were read, unless the correction gave another place.
@@ -108,10 +115,10 @@ pub fn step(was: &Spaces, goal: &Spaces, now: &Spaces, added: impl Fn(u64) -> bo
 
 fn into(base: &Spaces, mine: &Spaces, theirs: &Spaces, alone: &dyn Fn(u64) -> bool) -> Merged {
     let of = |all: &Spaces, id: u32| all.spaces.iter().find(|space| space.id == id).cloned();
-    let mut merged = theirs.clone();
     let mut renumbered = Vec::new();
     let mut twins = Vec::new();
-    let inked = inked(base, mine, theirs);
+    let (here, there, both) = level(base, mine, theirs);
+    let mut merged = there.clone();
     for was in &base.spaces {
         // Removed here, and nothing new went into it there.
         let there = of(theirs, was.id);
@@ -119,15 +126,17 @@ fn into(base: &Spaces, mine: &Spaces, theirs: &Spaces, alone: &dyn Fn(u64) -> bo
             merged.spaces.retain(|space| space.id != was.id);
         }
     }
-    for space in &mine.spaces {
-        match (of(base, space.id), of(theirs, space.id)) {
+    for (space, raw) in here.spaces.iter().zip(&mine.spaces) {
+        let raw_there = of(theirs, space.id);
+        match (of(base, space.id), of(&there, space.id)) {
             (Some(was), Some(there)) => {
                 if let Some(slot) = merged.spaces.iter_mut().find(|s| s.id == space.id) {
-                    *slot = joined(&was, space, there, &inked, alone, &mut twins);
+                    let raw = (raw, &raw_there.unwrap_or_default());
+                    *slot = joined(&was, space, there, raw, &both, alone, &mut twins);
                 }
             }
             // Removed there. It comes back only if something was changed here since.
-            (Some(was), None) if as_it_was(&was, space) => {}
+            (Some(was), None) if as_it_was(&was, raw) => {}
             (Some(_), None) => merged.spaces.push(space.clone()),
             // Taken back into a Space the other side kept on with: only what it lacks comes.
             (None, Some(there)) if together(space, &there) => {
@@ -145,7 +154,8 @@ fn into(base: &Spaces, mine: &Spaces, theirs: &Spaces, alone: &dyn Fn(u64) -> bo
                             ..space.clone()
                         },
                         there,
-                        &inked,
+                        (raw, &raw_there.unwrap_or_default()),
+                        &both,
                         alone,
                         &mut twins,
                     );
@@ -163,7 +173,16 @@ fn into(base: &Spaces, mine: &Spaces, theirs: &Spaces, alone: &dyn Fn(u64) -> bo
             }
         }
     }
-    once(base, mine, &mut merged, &renumbered);
+    let new = |id: u32| {
+        let own = renumbered.iter().find(|(from, _)| *from == id);
+        own.map_or(id, |(_, to)| *to)
+    };
+    if !plant("spaces-tie-in-two") {
+        ties_once(mine, &mut merged, &new);
+    }
+    if !plant("spaces-loose-ends") {
+        merged.spaces.iter_mut().for_each(Space::tidy);
+    }
     if merged.spaces.is_empty() {
         merged = Spaces::default();
     }
@@ -193,31 +212,144 @@ fn together(here: &Space, there: &Space) -> bool {
         || here.drawn.iter().any(drawn)
 }
 
-/// What is drawn on each card that both sides have, in whichever Space it is on each.
-type Inked = HashMap<u64, Vec<Arc<Drawn>>>;
+/// All of one state by its number, with the Space it is in.
+struct Things<'a> {
+    cards: HashMap<u64, (u32, &'a Kept)>,
+    groups: HashMap<u64, (u32, &'a Group)>,
+    links: HashMap<u64, &'a Link>,
+}
 
-fn inked(base: &Spaces, mine: &Spaces, theirs: &Spaces) -> Inked {
-    let of = |all: &Spaces| -> Inked {
-        let files = all.spaces.iter().flat_map(|space| &space.files);
-        files.map(|file| (file.id, file.drawn.clone())).collect()
+impl<'a> Things<'a> {
+    fn of(all: &'a Spaces) -> Self {
+        let mut things = Self {
+            cards: HashMap::new(),
+            groups: HashMap::new(),
+            links: HashMap::new(),
+        };
+        for space in &all.spaces {
+            let id = space.id;
+            (things.cards).extend(space.files.iter().map(|one| (one.id, (id, one))));
+            (things.groups).extend(space.groups.iter().map(|one| (one.id, (id, one))));
+            (things.links).extend(space.links.iter().map(|one| (one.id, one)));
+        }
+        things
+    }
+
+    /// Where a card or a group is.
+    fn home(&self, id: u64) -> Option<u32> {
+        let card = self.cards.get(&id).map(|(space, _)| *space);
+        card.or_else(|| self.groups.get(&id).map(|(space, _)| *space))
+    }
+}
+
+/// Both sides with one form of each card, group and line that both still have, in whichever Space
+/// each has it by now: what one did to it goes along to where the other one took it. A card is then
+/// only where it stays: where this side took it, or else the other one. With the cards of both.
+fn level(base: &Spaces, mine: &Spaces, theirs: &Spaces) -> (Spaces, Spaces, HashSet<u64>) {
+    let (was, here, there) = (Things::of(base), Things::of(mine), Things::of(theirs));
+    let one_card = |id: u64| {
+        let ((home, here), (other, there)) = (here.cards.get(&id)?, there.cards.get(&id)?);
+        if home != other && plant("spaces-drawn-lost-on-the-way") {
+            return None;
+        }
+        let was = was.cards.get(&id).map(|(_, was)| *was);
+        let old = was.map_or(&[][..], |was| &was.drawn);
+        let drawn = match plant("spaces-drawn-lost-moved-alike") {
+            true => there.drawn.clone(),
+            false => drawings(old, &here.drawn, &there.drawn),
+        };
+        Some(Kept {
+            drawn,
+            ..was.map_or_else(|| (*there).clone(), |was| card(was, here, there))
+        })
     };
-    let (was, here, there) = (of(base), of(mine), of(theirs));
-    let both = here.iter().filter_map(|(id, here)| {
-        let was = was.get(id).map_or(&[][..], |was| was);
-        Some((*id, drawings(was, here, there.get(id)?)))
-    });
-    both.collect()
+    let one_group = |id: u64| {
+        let of = |all: &Things| {
+            let mut group = (*all.groups.get(&id)?.1).clone();
+            // A step names cards that it no longer brings.
+            group.cards.retain(|card| all.cards.contains_key(card));
+            Some(group)
+        };
+        let (old, own, other) = (of(&was), of(&here), of(&there));
+        let name = match (&old, &own, &other) {
+            // Taken apart on one side, and something put into it on the other: it stays.
+            (Some(old), Some(one), None) | (Some(old), None, Some(one)) if grew(old, one) => {
+                return Some(one.clone());
+            }
+            (Some(old), Some(own), Some(other)) => pick(&old.name, &own.name, &other.name),
+            (_, own, other) => other.as_ref().or(own.as_ref())?.name.clone(),
+        };
+        let holds = |group: &Option<Group>, card: &u64| {
+            (group.as_ref()).is_some_and(|group| group.cards.contains(card))
+        };
+        // Out of it on a side that still has the card. Whoever took the card itself out said
+        // nothing of its group.
+        let out = |group: &Option<Group>, all: &Things, card: &u64| {
+            holds(&old, card) && !holds(group, card) && all.cards.contains_key(card)
+        };
+        let all = [&other, &own].into_iter().flatten();
+        let mut cards: Vec<u64> = all.flat_map(|group| &group.cards).copied().collect();
+        cards.sort_unstable();
+        cards.dedup();
+        cards.retain(|card| !out(&own, &here, card) && !out(&other, &there, card));
+        Some(Group { id, name, cards })
+    };
+    let one_link = |id: u64| {
+        let of = |all: &Things| all.links.get(&id).map(|link| (*link).clone());
+        // Taken out where both its ends still are in one Space.
+        let out = |was: &Link, all: &Things| {
+            let from = all.home(was.from);
+            from.is_some() && from == all.home(was.to)
+        };
+        match (of(&was), of(&here), of(&there)) {
+            (Some(was), Some(own), Some(other)) => Some(pick(&was, &own, &other)),
+            (Some(was), None, Some(_)) if out(&was, &here) => None,
+            (Some(was), Some(_), None) if out(&was, &there) => None,
+            (_, own, other) => other.or(own),
+        }
+    };
+    let stays = |id: u64| {
+        let (own, other) = (here.home(id)?, there.home(id)?);
+        let moved = was.home(id) != Some(own);
+        Some(if moved { own } else { other })
+    };
+    let side = |all: &Spaces| {
+        let mut all = all.clone();
+        for space in &mut all.spaces {
+            let id = space.id;
+            (space.files).retain(|file| stays(file.id).is_none_or(|stays| stays == id));
+            for file in &mut space.files {
+                if let Some(one) = one_card(file.id) {
+                    let spot = file.spot;
+                    *file = Kept { spot, ..one };
+                }
+            }
+            if !plant("spaces-group-left-behind") {
+                let groups = space.groups.iter();
+                space.groups = groups.filter_map(|group| one_group(group.id)).collect();
+            }
+            if !plant("spaces-line-left-behind") {
+                let links = space.links.iter();
+                space.links = links.filter_map(|link| one_link(link.id)).collect();
+            }
+        }
+        all
+    };
+    let both = (here.cards.keys().copied()).filter(|id| there.cards.contains_key(id));
+    (side(mine), side(theirs), both.collect())
 }
 
 fn joined(
     was: &Space,
     here: &Space,
     there: Space,
-    inked: &Inked,
+    raw: (&Space, &Space),
+    both: &HashSet<u64>,
     alone: &dyn Fn(u64) -> bool,
     twins: &mut Vec<(u64, u64)>,
 ) -> Space {
-    // The same file kept in both windows is one card: the one that was saved first.
+    // The same file kept in both windows is one card: the one that was saved first. One that both
+    // know is never given up for a new one, see below.
     let new = |space: &Space| {
         let fresh = |file: &&Kept| was.files.iter().all(|old| old.id != file.id);
         space
@@ -229,9 +361,13 @@ fn joined(
     };
     let (new_here, new_there) = (new(here), new(&there));
     let twin = |id: u64| {
+        if both.contains(&id) {
+            return None;
+        }
         let own = new_here.iter().find(|file| file.id == id)?;
         let same = |other: &&Kept| {
             other.id != own.id
+                && !alone(own.id)
                 && !alone(other.id)
                 && !plant("spaces-same-file-twice")
                 && other.same(own)
@@ -250,50 +386,54 @@ fn joined(
         .filter(|file| twin(file.id).is_none())
         .cloned()
         .collect();
-    let groups: Vec<Group> = here
-        .groups
-        .iter()
-        .map(|group| Group {
+    let groups = |space: &Space| -> Vec<Group> {
+        let one = |group: &Group| Group {
             cards: group.cards.iter().map(|card| one(*card)).collect(),
             ..group.clone()
-        })
-        .collect();
-    let links: Vec<Link> = here
-        .links
-        .iter()
-        .map(|link| Link {
+        };
+        space.groups.iter().map(one).collect()
+    };
+    let links = |space: &Space| -> Vec<Link> {
+        let one = |link: &Link| Link {
             from: one(link.from),
             to: one(link.to),
             ..link.clone()
-        })
-        .collect();
+        };
+        space.links.iter().map(one).collect()
+    };
     // What was drawn on a card can't be drawn again: whoever took it out didn't see it.
     let mended = |was: &Kept, now: &Kept| {
         given(was, now) == Given::Mended
             || drawn::more(&was.drawn, &now.drawn) && !plant("spaces-drawn-on-lost-with-its-card")
     };
+    // Both have one form of what both have, see `level`.
+    let laid = |was: &Kept, here: &Kept, there: &Kept| Kept {
+        spot: pick(&was.spot, &here.spot, &there.spot),
+        ..there.clone()
+    };
     let mut space = Space {
         id: there.id,
         name: pick(&was.name, &here.name, &there.name),
-        files: each(&was.files, &mine, &there.files, |f| f.id, card, mended),
-        groups: each(&was.groups, &groups, &there.groups, |g| g.id, group, grew),
+        files: each(&was.files, &mine, &there.files, |f| f.id, laid, mended),
+        groups: each(
+            &was.groups,
+            &groups(here),
+            &groups(&there),
+            |g| g.id,
+            |_, _, there| there.clone(),
+            grew,
+        ),
         links: each(
             &was.links,
-            &links,
-            &there.links,
+            &links(here),
+            &links(&there),
             |l| l.id,
-            link,
+            |_, _, there| there.clone(),
             |_, _| false,
         ),
         drawn: drawings(&was.drawn, &here.drawn, &there.drawn),
         made: pick(&was.made, &here.made, &there.made),
     };
-    for file in &mut space.files {
-        let drawn = inked.get(&file.id);
-        if let Some(drawn) = drawn.filter(|_| !plant("spaces-drawn-lost-moved-alike")) {
-            file.drawn.clone_from(drawn);
-        }
-    }
     for file in &new_here {
         let theirs = twin(file.id).filter(|_| !plant("spaces-drawn-lost-with-the-twin"));
         if let Some(one) = (space.files.iter_mut()).find(|one| Some(one.id) == theirs) {
@@ -312,18 +452,34 @@ fn joined(
         && ours.theirs != other.theirs
         && !plant("spaces-step-back-gives-all-away")
     {
-        let still = if ours.theirs { here } else { &there };
+        let still = if ours.theirs { raw.0 } else { raw.1 };
         made.theirs = !as_it_was(was, still);
     }
-    // A file kept as a new card by a side that did not know yet that the other one gave this
-    // file to a card it had lost: it is that card, where it lies, with the lines of both.
+    // A file kept as a new card by a side that did not know yet that the other one gave this file
+    // to a card it had lost, or brought its card here: it is that card, where it lies, with the
+    // lines of both.
     let old = |id: u64| was.files.iter().find(|file| file.id == id);
+    let came = |file: &Kept| match old(file.id) {
+        Some(old) => given(old, file) != Given::Nothing,
+        None => both.contains(&file.id) && !plant("spaces-one-sent-two-cards"),
+    };
     let moved: Vec<Kept> = (space.files.iter())
-        .filter(|file| old(file.id).is_some_and(|old| given(old, file) != Given::Nothing))
+        .filter(|file| came(file) && !alone(file.id))
         .cloned()
         .collect();
     for card in moved {
-        let again = |file: &&Kept| old(file.id).is_none() && file.same(&card) && !alone(file.id);
+        // Whoever has them as two cards of it already keeps two.
+        let two = |side: &Space, id: u64| {
+            let mut has = [card.id, id].into_iter().map(|id| {
+                let mut files = side.files.iter();
+                files.any(|file| file.id == id && file.same(&card))
+            });
+            has.all(|has| has) && !plant("spaces-two-of-one-side-joined")
+        };
+        let again = |file: &&Kept| {
+            let new = !both.contains(&file.id) && file.same(&card) && old(file.id).is_none();
+            new && !alone(file.id) && !two(raw.0, file.id) && !two(raw.1, file.id)
+        };
         let again: Vec<u64> = (space.files.iter().filter(again).map(|file| file.id))
             .filter(|_| !plant("spaces-one-file-two-cards"))
             .collect();
@@ -368,7 +524,9 @@ fn apart(space: &mut Space, new: &[Kept], theirs: &[Kept]) {
             let over = |other: &&Kept| {
                 other.id != card.id && (other.spot.x, other.spot.y) == (spot.x, spot.y)
             };
-            let Some(other) = theirs.iter().find(over) else {
+            // One of them may have become one with this card.
+            let still = |other: &&Kept| space.files.iter().any(|file| file.id == other.id);
+            let Some(other) = theirs.iter().filter(still).find(over) else {
                 break;
             };
             let below = Spot {
@@ -430,12 +588,15 @@ fn card(was: &Kept, here: &Kept, there: &Kept) -> Kept {
         spot: there.spot,
         view: there.view,
         face: there.face.clone(),
-        // Known by the number of the card, see `inked`.
         drawn: there.drawn.clone(),
         ..of.clone()
     };
-    // Known by another chosen folder here is no answer to the new place it was given there.
-    let from = if given(was, there) > given(was, here) {
+    // Known by another chosen folder here is no answer to the new place it was given there. Nor is
+    // that its file changed, where the change was taken note of there. A new place given here is
+    // more than that, even if the file there has another time.
+    let only = given(was, here) == Given::Nothing || plant("spaces-new-place-as-seen-change");
+    let seen = only && noticed(was, here) && !plant("spaces-seen-change-is-new-again");
+    let from = if given(was, there) > given(was, here) || seen && file(there) != file(was) {
         was
     } else {
         here
@@ -488,6 +649,14 @@ fn given(was: &Kept, now: &Kept) -> Given {
     }
 }
 
+/// Only that the file of this card has other contents by now, and since when.
+fn noticed(was: &Kept, now: &Kept) -> bool {
+    now.mtime != was.mtime
+        && was.mail.is_none()
+        && was.fingerprint.is_some()
+        && (&was.fingerprint, was.size) == (&now.fingerprint, now.size)
+}
+
 /// Nobody did anything to this Space. What only came to be known by looking is nothing: the new
 /// place of a chosen folder, and of a mail where it stands in its mailbox and how it is read.
 fn as_it_was(was: &Space, now: &Space) -> bool {
@@ -502,6 +671,12 @@ fn as_it_was(was: &Space, now: &Space) -> bool {
                 face: old.face.clone(),
                 folder: old.folder.clone(),
                 path: old.path.clone(),
+                mtime: match file.mail.is_some()
+                    || noticed(old, file) && !plant("spaces-changed-file-comes-back")
+                {
+                    true => old.mtime,
+                    false => file.mtime,
+                },
                 ..if file.mail.is_some() { old } else { file }.clone()
             },
             None => file.clone(),
@@ -515,7 +690,7 @@ fn as_it_was(was: &Space, now: &Space) -> bool {
         new: was.made.as_ref().map_or(made.new, |was| was.new),
         ..made
     });
-    *was == Space {
+    let now = Space {
         id: now.id,
         name,
         files,
@@ -523,106 +698,26 @@ fn as_it_was(was: &Space, now: &Space) -> bool {
         links,
         drawn: now.drawn.clone(),
         made,
-    }
+    };
+    in_one_order(was.clone()) == in_one_order(now)
 }
 
-fn group(was: &Group, here: &Group, there: &Group) -> Group {
-    let gone = |card: &u64| was.cards.contains(card) && !here.cards.contains(card);
-    let come = |card: &&u64| !was.cards.contains(card) && !there.cards.contains(card);
-    let stay = there.cards.iter().filter(|card| !gone(card));
-    Group {
-        id: there.id,
-        name: pick(&was.name, &here.name, &there.name),
-        cards: stay
-            .chain(here.cards.iter().filter(come))
-            .copied()
-            .collect(),
+/// Each window lists what is in a Space as it came to know it, and that says nothing.
+fn in_one_order(mut space: Space) -> Space {
+    if !plant("spaces-other-order-comes-back") {
+        space.files.sort_by_key(|file| file.id);
+        space.groups.sort_by_key(|group| group.id);
+        (space.groups.iter_mut()).for_each(|group| group.cards.sort_unstable());
+        space.links.sort_by_key(|link| link.id);
+        space.drawn.sort_by_key(|drawn| drawn.id);
     }
+    space
 }
 
 /// A group somebody put a card into, or named anew.
 fn grew(was: &Group, now: &Group) -> bool {
     !plant("spaces-group-lost")
         && (was.name != now.name || now.cards.iter().any(|card| !was.cards.contains(card)))
-}
-
-fn link(was: &Link, here: &Link, there: &Link) -> Link {
-    pick(was, here, there)
-}
-
-/// A card that went to another Space on one side is still in the old one on the other: it
-/// stays where this side has it now, or where the other one took it.
-fn once(base: &Spaces, mine: &Spaces, merged: &mut Spaces, renumbered: &[(u32, u32)]) {
-    let home = |all: &Spaces, id: u64| {
-        let space = all
-            .spaces
-            .iter()
-            .find(|space| space.files.iter().any(|file| file.id == id))?;
-        Some(space.id)
-    };
-    let new = |id: u32| {
-        renumbered
-            .iter()
-            .find(|(from, _)| *from == id)
-            .map_or(id, |r| r.1)
-    };
-    let mut places = HashMap::<u64, Vec<u32>>::new();
-    for space in &merged.spaces {
-        for file in &space.files {
-            places.entry(file.id).or_default().push(space.id);
-        }
-    }
-    for (id, spaces) in places.into_iter().filter(|(_, spaces)| spaces.len() > 1) {
-        let here = home(mine, id)
-            .filter(|here| home(base, id) != Some(*here))
-            .map(new);
-        let was = home(base, id);
-        let stays = here
-            .filter(|here| spaces.contains(here))
-            .or_else(|| spaces.iter().copied().find(|space| Some(*space) != was))
-            .or_else(|| spaces.first().copied());
-        // The place its file has now goes with it.
-        let card = |all: &Spaces| {
-            let all = all.spaces.iter().flat_map(|space| space.files.clone());
-            all.filter(|file| file.id == id).collect::<Vec<_>>()
-        };
-        let before = card(base).pop();
-        // It can have been drawn on where it no longer is.
-        let old = before.as_ref().map_or(&[][..], |was| &was.drawn);
-        let mut all = card(merged).into_iter().map(|now| now.drawn);
-        let first = all.next().unwrap_or_default();
-        let drawn = all.fold(first, |all, more| drawings(old, &more, &all));
-        let new_place = |was: &Kept| {
-            let all = card(merged).into_iter().map(|now| (given(was, &now), now));
-            all.filter(|(given, _)| *given > Given::Nothing)
-                .max_by_key(|(given, _)| *given)
-        };
-        let now = before.as_ref().and_then(|was| Some(new_place(was)?.1));
-        for space in &mut merged.spaces {
-            let here = space.files.iter_mut().filter(|file| file.id == id);
-            for file in here.filter(|_| !plant("spaces-drawn-lost-on-the-way")) {
-                file.drawn.clone_from(&drawn);
-            }
-            if Some(space.id) != stays {
-                space.files.retain(|file| file.id != id);
-            } else if let Some(now) = &now {
-                for file in space.files.iter_mut().filter(|file| file.id == id) {
-                    *file = Kept {
-                        spot: file.spot,
-                        view: file.view,
-                        drawn: std::mem::take(&mut file.drawn),
-                        ..now.clone()
-                    };
-                }
-            }
-        }
-    }
-    if !plant("spaces-tie-in-two") {
-        ties_once(mine, merged, &new);
-    }
-    if !plant("spaces-loose-ends") {
-        merged.spaces.iter_mut().for_each(Space::tidy);
-    }
 }
 
 /// A group or a line that both sides took to another Space is one: it stands where its cards
@@ -635,7 +730,7 @@ fn ties_once(mine: &Spaces, merged: &mut Spaces, new: &impl Fn(u32) -> u32) {
     let own: HashMap<u64, u32> = (mine.spaces.iter())
         .flat_map(|space| space.groups.iter().map(|g| (g.id, new(space.id))))
         .collect();
-    let mut groups = HashMap::<u64, (Group, Vec<u32>)>::new();
+    let mut groups = BTreeMap::<u64, (Group, Vec<u32>)>::new();
     for space in &merged.spaces {
         for group in &space.groups {
             let (one, spaces) = groups
@@ -647,22 +742,41 @@ fn ties_once(mine: &Spaces, merged: &mut Spaces, new: &impl Fn(u32) -> u32) {
             one.cards.extend(more);
         }
     }
-    for (id, (group, spaces)) in groups.iter().filter(|(_, (_, spaces))| spaces.len() > 1) {
-        let held = |space: &u32| {
-            let here = group
-                .cards
-                .iter()
-                .filter(|card| home.get(card) == Some(space));
-            (here.count(), own.get(id) == Some(space))
+    // A card is in one group at most: in one that is where the card is, if there is such a one.
+    let mut held = HashMap::<u64, (bool, u64)>::new();
+    let listed = merged.spaces.iter().flat_map(|space| &space.groups);
+    for id in listed.map(|group| group.id) {
+        let (group, spaces) = &groups[&id];
+        for card in &group.cards {
+            let here = home.get(card).is_some_and(|home| spaces.contains(home));
+            let one = held.entry(*card).or_insert((here, id));
+            if here && !one.0 {
+                *one = (here, id);
+            }
+        }
+    }
+    for (id, (group, _)) in &mut groups {
+        group.cards.retain(|card| held[card].1 == *id);
+    }
+    for (id, (group, spaces)) in &groups {
+        let count = |space: &u32| {
+            let here = |card: &&u64| home.get(card) == Some(space);
+            group.cards.iter().filter(here).count()
         };
-        let stays = spaces.iter().copied().max_by_key(held);
+        // All its cards went elsewhere: it goes along.
+        let mut spaces = spaces.clone();
+        if spaces.iter().all(|space| count(space) == 0) && !plant("spaces-group-not-along") {
+            spaces.extend(merged.spaces.iter().map(|space| space.id));
+        }
+        let held = |space: &u32| (count(space), own.get(id) == Some(space));
+        let stays = spaces.into_iter().max_by_key(held);
         for space in &mut merged.spaces {
-            if Some(space.id) == stays {
-                for one in space.groups.iter_mut().filter(|one| one.id == *id) {
-                    one.cards.clone_from(&group.cards);
-                }
-            } else {
-                space.groups.retain(|one| one.id != *id);
+            let here = Some(space.id) == stays;
+            match space.groups.iter_mut().find(|one| one.id == *id) {
+                Some(one) if here => one.clone_from(group),
+                Some(_) => space.groups.retain(|one| one.id != *id),
+                None if here => space.groups.push(group.clone()),
+                None => {}
             }
         }
     }

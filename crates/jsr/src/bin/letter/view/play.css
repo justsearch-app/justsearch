@@ -16,3 +16,32 @@
 .fvStage canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
 .fvHeard .fvDoc :is(p,h6){cursor:pointer}
 ::highlight(fvSaid){background-color:var(--active);color:inherit}
+/* On a card of the Space (look/cards.js): over the picture, or in a line at the foot. */
+.footed{--foot:40px}.footed:has(.cardNo){--foot:66px}
+.cardPlays{position:absolute;left:0;right:0;top:0;pointer-events:none;border-radius:var(--corner-sheet) var(--corner-sheet) 0 0}
+.footed .cardPlays{top:auto;bottom:0;height:var(--foot);display:flex;align-items:center;gap:10px;padding:0 24px 0 10px;box-sizing:border-box;background:var(--paper);border-radius:0 0 var(--corner-sheet) var(--corner-sheet)}
+.footed .cardIn{padding-bottom:var(--foot)!important;box-sizing:border-box}
+.cardStart{position:absolute;left:50%;top:50%;height:min(52px,64%);aspect-ratio:1;min-height:0;translate:-50% -50%;padding:0;display:grid;place-items:center;border:0;border-radius:50%;background:#000a;color:#fff;cursor:pointer;pointer-events:auto;scale:var(--growpic,1)}
+.cardStart svg{width:46%;height:46%;fill:currentColor}.cardStart:hover{background:#000c}.cardStart:focus-visible{outline:3px solid #fff;outline-offset:2px}
+.footed .cardStart{position:static;flex:none;width:28px;height:28px;translate:none;background:none;color:var(--ink);scale:none}.footed .cardStart svg{width:20px;height:20px}
+.footed .cardStart:hover{background:var(--hover)}.footed .cardStart:focus-visible{outline:2px solid var(--accent);outline-offset:0}
+/* Its file is open and has the player; from afar such a line is only specks. */
+.spaceCard.reading .cardPlays,.tiny .footed .cardPlays:not(.on){visibility:hidden}.tiny .footed:not(:has(.cardPlays.on)){--foot:0px}
+.cardTrack{display:none}.footed .cardTrack{display:block;flex:1;height:3px;border-radius:2px;background:var(--rule)}
+.cardPlays.on>:is(.cardStart,.cardTrack){display:none}
+.cardPlayer{position:absolute;inset:0;border-radius:inherit}.cardPlayer:not(.ready){visibility:hidden}
+.cardPlayer.late::after{visibility:visible;content:var(--opening,'Opening…');position:absolute;left:48px;bottom:11px;padding:0 6px;border-radius:var(--corner);background:var(--paper);color:var(--sub);font-size:var(--text-note)}
+.cardPlayer>canvas{display:block;width:100%;height:100%;object-fit:contain;border-radius:inherit;background:var(--mat)}.footed .cardPlayer>canvas,.cardPlayer>canvas[hidden]{display:none}
+.cardPlayer .fvTime{zoom:var(--growpic,1);height:40px;bottom:-.5px;gap:8px;padding:0 24px 0 8px;border:0;pointer-events:auto}
+/* All of the film stays in sight: the line stands below it, where its name stands while it plays and no hand is near. */
+.spaceCard:not(.footed) .cardPlayer>.fvTime{top:100%;bottom:auto;height:calc(var(--named,35px)/var(--growpic,1));border-radius:0 0 var(--corner-sheet) var(--corner-sheet)}
+/* From afar the bar keeps its room, and the length gives way: it falls into a row that is not seen. */
+.cardPlayer>.fvTime{flex-wrap:wrap;overflow:hidden}.cardPlayer .fvTrack{min-width:48px;height:100%}
+.spaceCard:not(.footed,:hover,:has(:focus-visible)) .cardPlayer>.fvTime[data-on="1"]{opacity:0}
+.spaceCard:not(.footed):has(>.cardPlays.on):is(:hover,:has(:focus-visible,.fvTime:not([data-on="1"]))) .spaceGrip:not(.drawing *){opacity:0}
+/* What was read of a recording lies here unseen, large enough to be laid out. */
+.cardHeard{position:absolute;left:0;top:0;width:300px;height:300px;visibility:hidden;pointer-events:none}
+.cardPlays:has(.cardNo)>.cardTrack,.footed:has(.cardNo) .cardFace.bare{display:none}
+.cardNo>.unshownActs{margin-left:-8px}
+.cardNo{flex:1;padding:0;display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-start;gap:0 10px;text-align:start;pointer-events:auto;font-size:var(--text-note);color:var(--sub);background:var(--paper)}
+.cardPlays:not(.footed *)>.cardNo{position:absolute;left:0;right:0;bottom:0;padding:6px 14px}

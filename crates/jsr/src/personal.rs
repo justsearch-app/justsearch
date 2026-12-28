@@ -2,6 +2,7 @@
 pub(super) mod data;
 pub(super) mod models;
 pub(super) mod programs;
+mod renew;
 mod replace;
 pub(super) mod schedule;
 pub(super) mod state;
@@ -12,9 +13,9 @@ use jsr_api::personal::rebuild::{Mode, Pass};
 use jsr_api::{
     Mine, SettingsView,
     personal::{
-        CHECK_SCOPE_CHANGED, Forms, REGISTRY_FORM, Registered, Registry, check_compatibility,
-        index_marker_form, journal, newer_index, path_json, safe_index, scoped_check_stamp, stop,
-        utc_now, whole_exclusions,
+        CHECK_SCOPE_CHANGED, Forms, REGISTRY_FORM, Registered, Registry, ahead,
+        check_compatibility, forgetting, index_marker_form, journal, newer_index, next, path_json,
+        safe_index, scoped_check_stamp, stop, utc_now, whole_exclusions,
     },
 };
 use jsr_engine::{Error, Kind, Options, Result, RunFacts, Slice, SliceEnd, plant};
@@ -79,7 +80,15 @@ pub(super) fn settings(command: &str, args: &[OsString]) -> Result<u8> {
             Some(Edit::PrepareFirst(Some(folder.into())))
         }
         ("folders", [verb]) if *verb == "normal-order" => Some(Edit::PrepareFirst(None)),
-        ("folders", [verb, folder]) if *verb == "add" => Some(Edit::Add(folder.into())),
+        ("folders", [verb, folder]) if *verb == "add" => {
+            Some(Edit::AddWithoutPrograms(folder.into()))
+        }
+        ("folders", [verb, folder]) if *verb == "with-programs" || *verb == "without-programs" => {
+            Some(Edit::Programs {
+                folder: folder.into(),
+                leave_out: *verb == "without-programs",
+            })
+        }
         ("folders", [verb, from, to]) if *verb == "relocate" => Some(Edit::Relocate {
             from: from.into(),
             to: to.into(),
@@ -180,6 +189,12 @@ fn print_folders(settings: &Settings) {
         }
         for entry in &folder.left_out {
             println!("    left out {entry:?}");
+        }
+        if !folder.homes_without_programs().is_empty() {
+            println!(
+                "    left out what programs store in it (AppData and names that begin with a dot); \
+                 with-programs <folder> takes it in"
+            );
         }
         if let Some(entry) = exclusions.get(folder.path.as_path()) {
             println!("    left out as a whole by {entry:?}");
@@ -390,6 +405,9 @@ pub(super) fn model_path(arg: &OsStr) -> bool {
     )
 }
 
+/// Only the files asked for with "Read it next": the window starts it so on battery.
+const ASKED_ONLY: &str = "--asked-files";
+
 pub(super) fn run(args: &[OsString]) -> Result<u8> {
     if let Some((scope, rest)) = args.split_first().and_then(|(arg, rest)| {
         arg.to_str()?
@@ -410,6 +428,47 @@ pub(super) fn rebuild(args: &[OsString]) -> Result<u8> {
     run_personal(&args, mode, None)
 }
 
+/// `jsr forget mine`: what has no file any more goes now. A run that reads stops for it, and
+/// afterwards goes on where it was.
+pub(super) fn forget() -> Result<u8> {
+    let places = Places::find()?;
+    match skip_reason(&Settings::read_for_run(&places)) {
+        None | Some(("paused", _)) => {}
+        // The run says what is missing.
+        Some(_) => return run_personal(&[], Mode::Check, None),
+    }
+    let until = Instant::now() + FORGET_WAIT;
+    let mut sent = false;
+    let code = loop {
+        // Another run may answer meanwhile, for somebody who asked before. That something was
+        // left it told only them, so each request gets a run of its own.
+        if !sent || !plant("a-second-request-trusts-the-first") {
+            forgetting::ask(&places)?;
+            sent = true;
+        }
+        match run_personal(&[], Mode::Forget, None)? {
+            3 if !forgetting::asked(&places) && plant("a-second-request-trusts-the-first") => {
+                break 0;
+            }
+            3 if Instant::now() < until => std::thread::sleep(Duration::from_millis(250)),
+            code => break code,
+        }
+    };
+    if code == 3 {
+        println!("another run is still working; the next one does it");
+    }
+    Ok(code)
+}
+
+const FORGET_WAITS: [&str; 2] = [
+    "not everything could go yet; the next runs try again",
+    "there is not enough free space on the disk to write the index anew; the next runs try again",
+];
+/// How long to wait for a run that is ending to make room for this one.
+const FORGET_WAIT: Duration = Duration::from_secs(60);
+/// A window or an assistant holds an earlier state of the index only while it answers.
+const LET_GO: Duration = Duration::from_secs(10);
+
 fn has_scope(expected: Option<&str>, places: &Places, settings: Option<&Settings>) -> bool {
     expected.is_none_or(|expected| {
         settings.is_some_and(|settings| scoped_check_stamp(places, settings) == expected)
@@ -420,7 +479,13 @@ fn run_personal(args: &[OsString], mode: Mode, expected_scope: Option<&str>) -> 
     if args.iter().any(|a| model_path(a)) {
         return Err(usage(MODEL_USAGE));
     }
-    let (mut options, paths, bounds, light) = Options::parse_run(args)?;
+    let only = args.iter().any(|arg| arg == ASKED_ONLY);
+    let args: Vec<_> = args
+        .iter()
+        .filter(|arg| *arg != ASKED_ONLY)
+        .cloned()
+        .collect();
+    let (mut options, paths, bounds, light) = Options::parse_run(&args)?;
     if options.help {
         return help(mode.help());
     }
@@ -439,7 +504,8 @@ fn run_personal(args: &[OsString], mode: Mode, expected_scope: Option<&str>) -> 
     if mode == Mode::Recover {
         replace::manual_allowed(&places)?;
     }
-    if let Some((reason, message)) = skip_reason(&initial) {
+    let asked = mode == Mode::Forget || !mode.again() && forgetting::asked(&places);
+    if let Some((reason, message)) = skip_unless_asked(&initial, asked) {
         prepare_run_place(&places, false)?;
         journal.skip(reason)?;
         if let Err(error) = initial {
@@ -464,6 +530,8 @@ fn run_personal(args: &[OsString], mode: Mode, expected_scope: Option<&str>) -> 
         }
     };
     stop("run-locked");
+    // Also what was asked for while this one waited for the lock, or done by the one before.
+    let asked = mode == Mode::Forget || !mode.again() && forgetting::asked(&places);
     let started = Instant::now();
     let held = Settings::read_for_run(&places);
     if !has_scope(expected_scope, &places, held.as_ref().ok()) {
@@ -482,16 +550,33 @@ fn run_personal(args: &[OsString], mode: Mode, expected_scope: Option<&str>) -> 
     }
     let settings = held.as_ref().unwrap_or(&initial);
     let change = held.as_ref().ok().and_then(|settings| settings.change);
-    if !mode.again() && skip_reason(&held).is_none() {
+    if !mode.again() && skip_unless_asked(&held, asked).is_none() {
         recover_registry(&places)?;
     }
     if mode == Mode::Recover {
         replace::manual_allowed(&places)?;
     }
     let choices = held.as_ref().ok().map(jsr_api::personal::choices_mark);
-    let (number, stopped) = journal.start_with(change, choices.as_deref(), light, mode.again())?;
+    // A light run reads no scans, one that makes the index anew has every file before it, and one
+    // that only forgets reads nothing.
+    let reads = !mode.again() && mode != Mode::Forget && settings.work != Work::Paused;
+    let next = if light || !reads || asked && plant("forgetting-keeps-files-asked-for-waiting") {
+        None
+    } else {
+        Some(next::Taken::take(&places))
+    };
+    // A run that only forgets has looked at no file, and must not pass for one that has.
+    let purpose = match mode {
+        Mode::Again(_) => Some("rebuild"),
+        Mode::Forget if !plant("forgetting-passes-for-a-look") => Some("forget"),
+        _ if asked && settings.work == Work::Paused => Some("forget"),
+        _ => None,
+    };
+    let (number, stopped) = journal.start_with(change, choices.as_deref(), light, purpose)?;
     stop("started");
     let current_places = places.clone();
+    let again = mode.again();
+    let taken = next.clone();
     let progress = places.run.join("progress.json");
     let progress_warning = Cell::new(false);
     let slice = Slice::new(
@@ -502,8 +587,14 @@ fn run_personal(args: &[OsString], mode: Mode, expected_scope: Option<&str>) -> 
         stopped,
         move || {
             Settings::read_for_run(&current_places).map_or(true, |settings| {
-                settings.change != change || skip_reason(&Ok(settings)).is_some()
-            })
+                settings.change != change || skip_unless_asked(&Ok(settings), asked).is_some()
+            }) || !asked
+                && !again
+                && forgetting::asked(&current_places)
+                && !plant("forget-now-waits-for-the-reading")
+                || taken
+                    .as_ref()
+                    .is_some_and(|next| next.overtaken(&current_places))
         },
         move |note| {
             let saved = save_note(
@@ -524,10 +615,32 @@ fn run_personal(args: &[OsString], mode: Mode, expected_scope: Option<&str>) -> 
             Ok(())
         },
     );
+    if let Ok(slice) = &slice {
+        if !again {
+            let pace = json!(settings.pace);
+            let (at, warned) = (places.clone(), Cell::new(false));
+            slice.tell_ahead(ahead::learned(&places, &pace), move |note| {
+                if let Err(error) = ahead::save(&at, note, &pace)
+                    && !warned.replace(true)
+                {
+                    eprintln!("jsr: could not write {}: {error}", ahead::FILE);
+                }
+            });
+        }
+        if let Some(next) = next.filter(|next| only || !next.files.is_empty()) {
+            let at = places.clone();
+            slice.read_first(next.files.clone(), only, move |before, left| {
+                if let Err(error) = next.answer(&at, before, left) {
+                    eprintln!("jsr: could not say what became of the files asked for: {error}");
+                }
+            });
+        }
+    }
     let mut working = None;
     let mut opening = true;
     let mut replaced = None;
     let mut staged = Pass::default();
+    let mut forgot = Forgot::default();
     let mut models = None;
     let default_reading = options.default_reading;
     let mut system_reader = !cfg!(windows);
@@ -536,12 +649,15 @@ fn run_personal(args: &[OsString], mode: Mode, expected_scope: Option<&str>) -> 
             owned::reset_scratch(&places.run.join("scratch"))?;
         }
         stop("scratch-emptied");
-        owned::remove_pending(&places.run, &["journal.log", "looks.json", "progress.json"])?;
+        owned::remove_pending(
+            &places.run,
+            &["journal.log", "looks.json", "progress.json", ahead::FILE],
+        )?;
         owned::remove_pending(&places.data, &["indexes.json"])?;
         let slice = slice
             .as_ref()
             .map_err(|error| Error::new(error.kind, &error.message))?;
-        if skip_reason(&held).is_some() {
+        if skip_unless_asked(&held, asked).is_some() {
             return Ok(());
         }
         let selected = working.insert(working_set(settings));
@@ -557,6 +673,7 @@ fn run_personal(args: &[OsString], mode: Mode, expected_scope: Option<&str>) -> 
             options
                 .models
                 .iter()
+                .chain(options.second.iter().map(|own| &own.models))
                 .chain(options.meaning.model.iter())
                 .chain(options.look.iter().map(|look| &look.model))
                 .chain(options.listen.iter().map(|listen| &listen.model))
@@ -576,6 +693,8 @@ fn run_personal(args: &[OsString], mode: Mode, expected_scope: Option<&str>) -> 
             mode,
             &mut replaced,
             &mut staged,
+            asked,
+            &mut forgot,
         )
     })();
     let mut facts = slice
@@ -697,7 +816,9 @@ fn run_personal(args: &[OsString], mode: Mode, expected_scope: Option<&str>) -> 
     );
     if !light {
         line.push_str(&format!(
-            " waiting_reader_pages={} waiting_language_pages={} waiting_languages={}",
+            " waiting_photos={} waiting_scenes={} waiting_reader_pages={} waiting_language_pages={} waiting_languages={}",
+            facts.waiting_photos,
+            facts.waiting_scenes,
             facts.waiting_reader_pages,
             facts.waiting_language_pages,
             facts.waiting_languages.join(",")
@@ -720,6 +841,15 @@ fn run_personal(args: &[OsString], mode: Mode, expected_scope: Option<&str>) -> 
     if let Some(why) = replaced {
         line.push_str(&format!(" new_index={}", json!(why)));
     }
+    if forgot.contents != 0 {
+        line.push_str(&format!(" forgotten={}", forgot.contents));
+    }
+    if forgot.indexes != 0 {
+        line.push_str(&format!(" earlier_indexes_removed={}", forgot.indexes));
+    }
+    if let Some(why) = forgot.unfinished {
+        line.push_str(&format!(" forget_waits={why}"));
+    }
     if !facts.stopped.is_empty() {
         let stages: Vec<_> = facts.stopped.keys().map(|stage| stage.name()).collect();
         let reasons: Vec<_> = facts
@@ -733,6 +863,13 @@ fn run_personal(args: &[OsString], mode: Mode, expected_scope: Option<&str>) -> 
             json!(reasons.join("\n"))
         ));
     }
+    let exit = match forgot.unfinished {
+        Some(why) if mode == Mode::Forget && exit == 0 => {
+            println!("{}", FORGET_WAITS[usize::from(why == "no-room")]);
+            if why == "no-room" { 6 } else { 4 }
+        }
+        _ => exit,
+    };
     line.push('\n');
     stop("before-end");
     if reason != "failed" || !plant("run-failure-unjournaled") {
@@ -763,6 +900,22 @@ fn skip_reason(settings: &Result<Settings>) -> Option<(&'static str, &'static st
         Ok(settings) if settings.work == Work::Paused => Some(("paused", "work is paused")),
         Ok(_) => None,
     }
+}
+
+/// What was asked for by hand is done also while reading is paused.
+fn skip_unless_asked(
+    settings: &Result<Settings>,
+    asked: bool,
+) -> Option<(&'static str, &'static str)> {
+    skip_reason(settings).filter(|(reason, _)| !asked || *reason != "paused")
+}
+
+#[derive(Default)]
+struct Forgot {
+    contents: u64,
+    indexes: usize,
+    /// Why something the person asked for is not done yet.
+    unfinished: Option<&'static str>,
 }
 
 fn prepare_run_place(places: &Places, needs_index: bool) -> Result<()> {
@@ -912,6 +1065,8 @@ fn run_index(
     mode: Mode,
     replaced: &mut Option<&'static str>,
     staged: &mut Pass,
+    asked: bool,
+    forgot: &mut Forgot,
 ) -> Result<()> {
     let mut registry = match Registry::read(places)? {
         Some(registry) => registry,
@@ -980,6 +1135,16 @@ fn run_index(
         engine.options.helper.clone(),
     ));
     *opening = false;
+    engine.forgetting = jsr_engine::Forgetting {
+        only: asked && (mode == Mode::Forget || settings.work == Work::Paused),
+        free: free(places),
+        ..jsr_engine::Forgetting::default()
+    };
+    // Without the room for it a request can wait for weeks. The runs until then read as ever.
+    engine.forgetting.now = asked
+        && (mode == Mode::Forget
+            || engine.room_to_clean()?
+            || plant("forgetting-without-room-slows-every-run"));
     let mut out = io::stdout().lock();
     if !engine.reconcile_working_roots(working, places, &mut out)? {
         return Ok(());
@@ -1032,8 +1197,63 @@ fn run_index(
     if let Some(build) = other {
         drop(engine);
         *replaced = build.finish(staged, places, working, slice.end())?;
+        return Ok(());
+    }
+    forgot.contents = engine.forgetting.contents;
+    // Without the room nobody looked for what else was asked for: a changed file's earlier text.
+    let looked = engine.forgetting.now || plant("forgetting-answered-unlooked");
+    let finished = engine.forgetting.finished && looked;
+    let unread = engine.forgetting.unread != 0;
+    if asked && finished && !let_go(&mut engine)? {
+        forgot.unfinished = Some("open-elsewhere");
+    } else if asked && unread && (finished || plant("forgetting-answered-without-room")) {
+        forgot.unfinished = Some("unread-files");
+    } else if asked && !finished {
+        // Before what waits for a file: nothing is gone yet, and the request must stay.
+        forgot.unfinished = Some(if slice.end().is_some() {
+            "cut-short"
+        } else {
+            "no-room"
+        });
+    }
+    drop(engine);
+    if slice.light && !asked {
+        return Ok(());
+    }
+    let live = registry.entry()?.path()?;
+    let (indexes, stays) = forgetting::remove_replaced(places, &live, working, asked)?;
+    forgot.indexes = indexes;
+    if asked && stays {
+        forgot.unfinished.get_or_insert("earlier-index");
+    }
+    // The rest needs no second request: opening the index removes what nobody holds any more, and
+    // what has moved goes once the new files were read.
+    if asked && !matches!(forgot.unfinished, Some("cut-short" | "no-room")) {
+        forgetting::answered(places)?;
     }
     Ok(())
+}
+
+/// Free bytes where the index is.
+fn free(places: &Places) -> Option<u64> {
+    #[cfg(feature = "planted")]
+    if let Ok(free) = std::env::var("JSR_TEST_FREE_BYTES") {
+        return free.parse().ok();
+    }
+    jsr_sys::available_space(&places.data).ok()
+}
+
+/// Whether nobody holds an earlier state of the index any more, waiting a little for a search
+/// that is being answered.
+fn let_go(engine: &mut jsr_engine::Engine) -> Result<bool> {
+    let until = Instant::now() + LET_GO;
+    while !engine.let_go()? {
+        if Instant::now() >= until {
+            return Ok(false);
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    Ok(true)
 }
 
 const DELETED_NOW: &str = "JustSearch's data was deleted just now. Start again";

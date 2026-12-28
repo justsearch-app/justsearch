@@ -578,7 +578,10 @@ pub(super) fn holders<'a>(
     }
     let more = index.rank_words(
         &words.join(" "),
-        Some(&keys),
+        jsr_engine::Within {
+            allowed: Some(&keys),
+            mails: filter.mails().as_ref(),
+        },
         SearchOrder::Relevance,
         keys.len(),
     )?;

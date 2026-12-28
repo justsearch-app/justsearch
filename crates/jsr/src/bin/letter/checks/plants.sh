@@ -27,11 +27,38 @@ if command -v node > /dev/null 2>&1; then
  fi
  echo "filter-stays-on: what hides files failed as planted"
  side_by_side JSR_CLUE_PLANT clues.cjs <<'CASES'
+typed-day-waits a typed day takes effect
+typed-half-a-year a typed day takes effect
 clue-yesterday-is-today since yesterday begins at the midnight
+clue-space-of-before only the Space in front is searched
+clue-space-unsaid only the Space in front is searched
+clue-space-opens-the-results only the Space in front is searched
 filter-day-unexplained what hides files is named
 empty-dates-blamed what hides files is named
 CASES
  side_by_side JSR_PLAY_PLANT play.cjs <<'CASES'
+card-plays-from-its-beginning a card plays by the hand
+card-forgets-its-place a card plays by the hand
+card-recording-forgets-its-place a recording whose words were read goes on
+card-beside-another one card has the player at a time
+card-pushes-the-pens one card has the player at a time
+card-leaves-its-place-behind a video that plays on its card goes on
+card-handed-to-another-file a video that plays on its card goes on
+card-stops-when-opened a video that plays on its card goes on
+card-recording-stops-when-opened a recording that plays on its card goes on
+card-recording-begins-elsewhere a recording that plays on its card goes on
+card-heard-under-a-file a card under a file that covers it
+card-begins-again-under-a-file of two that lie over each other
+pictures-as-large-as-there-are its pictures are made as large as they are seen
+pictures-stay-small its pictures are made as large as they are seen
+pictures-anew-for-nothing its pictures are made as large as they are seen
+pictures-anew-while-it-grows its pictures are made as large as they are seen
+larger-pictures-break-the-sound its pictures are made as large as they are seen
+larger-pictures-from-elsewhere its pictures are made as large as they are seen
+paused-picture-stays-small its pictures are made as large as they are seen
+card-says-nothing-of-it a file that cannot be played on its card
+card-sound-awake-for-nothing a file that cannot be played on its card
+card-moment-is-a-left-place a video is come back to where it was left
 place-lost-on-return a recording is come back to where it was left
 film-place-lost-on-return a video is come back to where it was left
 left-film-place-before-the-found-one a video is come back to where it was left
@@ -48,11 +75,14 @@ picture-by-its-own-clock the pictures follow the sound
 reads-all-at-once it asks a little ahead only
 stops-out-of-sight it asks a little ahead only
 old-run-heard what still comes of an earlier place is not played
+old-run-heard-after-the-wait its pictures are made as large as they are seen
 plays-beside-its-program what is opened in its own program
 sound-stays-awake one plays at a time
 pause-forgets-the-place paused it stands where it was heard
 silent-without-sound a computer without sound still shows its videos
 end-has-no-return at its end it stands still
+unknown-end-has-no-return a film whose length nobody knows
+nothing-to-go-on-from a film whose length nobody knows
 button-plays-twice the keys play
 field-loses-its-keys the keys play
 closed-plays-on closed or put away it is silent
@@ -63,6 +93,19 @@ click-from-the-word a press on a sentence plays it
 choosing-words-plays a press on a sentence plays it
 found-word-loses-its-colour the sentence that is heard stands out
 next-match-unheard a found word is heard with its sentence
+CASES
+ side_by_side JSR_LETTER_PLANT collect.cjs <<'CASES'
+collect-name-stays adding and removing names
+collect-late-names a late answer
+collect-make-early make Space waits
+collect-chosen-lost make Space waits
+collect-typed-lost a name typed without Enter
+collect-too-soon collect waits
+collect-escape-lost the first choice
+collect-doubles a line proves
+collect-whole-year over two hundred
+collect-silent-double an existing Space
+collect-stays-behind making a Space
 CASES
  side_by_side JSR_LETTER_PLANT guide.cjs <<'CASES'
 guide-start-page-flashes the first start shows neither
@@ -600,6 +643,7 @@ CASES
 draw-pressed-twice-undoes a double press on Draw takes nothing back
 draw-pressed-twice-ends-it a double press on Draw takes nothing back
 draw-ended-twice-presses-on a double press on Done
+draw-over-what-plays what plays on a card stops when drawing begins
 draw-nothing-and-silent on a file that is read as text the pen says once
 draw-note-runs-over-the-page a note begun at the very edge of a page
 draw-writing-made-clean writing and scribbling stay as they were drawn
@@ -652,11 +696,21 @@ draw-keys-not-for-the-file while a file is drawn on the keys scroll
 draw-keyboard-left-behind after drawing the keyboard is with the file that is read
 CASES
  side_by_side JSR_SPACE_PLANT space.cjs <<'CASES'
+space-gone-card-tells-its-place a Space with files is removed only after a second answer
+space-card-stops-when-opened what plays on a card is handed to its file
 space-new-one-stays-empty cards moved to a new Space lie in it
 space-new-one-offered-once cards moved to a new Space lie in it
 space-drawings-gone-unsaid a card that goes with drawings on it is said to
 space-drawings-left-behind an open file that is kept no longer shows no drawing
 space-kept-and-drawn-in-two-steps a file and the first stroke on it are kept as one step
+space-found-in-pieces files of lost cards that lie elsewhere now
+space-found-asked-for-ever files of lost cards that lie elsewhere now
+space-found-place-untold where they are now is said in few words
+space-found-twice-counted where they are now is said in few words
+space-found-comes-back put away, the line comes back only
+space-found-not-on-the-card a lost card offers the place its file has now
+space-found-earlier-for-all an earlier version is offered on its card alone
+space-found-loss-unsaid what could not go on is said
 space-ground-closes-both a press on the ground beside the one open file closes it
 space-moved-to-the-old-place moved cards take the free place
 space-group-forgotten-on-the-way moved cards take the free place
@@ -666,6 +720,14 @@ space-new-keeps-the-button a new Space is named and then the search
 space-half-typed-untold the half typed name of a Space
 space-search-for-it-stays looking for a file that is gone puts
 space-copied-as-chosen cards are copied in the order they are read
+space-passages-without-headings cards are copied in the order they are read
+folder-of-the-guide the Space “How it works” is not offered as a folder
+folder-twice-at-once no second folder is offered while one is saved
+folder-announced-at-once a folder that is being saved says how far it is
+folder-goes-on-unsaid a folder that is being saved says how far it is
+folder-stop-stays a folder that is being saved says how far it is
+folder-end-untold the end of saving a folder says what is not in it
+folder-stopped-as-saved a folder that was stopped is never called saved
 space-too-much-on-pointing saved Spaces that can’t be used are said
 space-back-to-another-card a file goes back to the card
 space-two-travel-at-once a file goes back to the card
@@ -680,6 +742,12 @@ space-sorts-the-grouped cards sorted by topic are one step
 space-suggested-for-ever cards sorted by topic are one step
 space-suggestion-stays cards sorted by topic are one step
 space-kept-beside-the-group a passage goes into the group
+space-month-against-the-hand in a Space that goes by its months
+space-card-without-its-day in a Space that goes by its months
+space-day-among-cards-without in a Space that goes by its months
+space-month-of-another-space in a Space that goes by its months
+space-month-over-what-lies-there in a Space that goes by its months
+space-day-lost-on-the-way in a Space that goes by its months
 space-passage-beside-the-group a passage goes into the group
 space-keyboard-lost taking out the last card by keyboard
 space-trouble-silent saved Spaces that can’t be used
@@ -730,6 +798,9 @@ space-mended-card-beside-the-file a file kept for a lost card becomes that card
 CASES
  side_by_side JSR_MADE_PLANT made.cjs <<'CASES'
 made-year-twice a card says its day, and the year only where
+made-month-by-the-year-alone a day finds its month
+made-month-of-one-heading a day finds its month
+made-month-in-english-only a day finds its month
 made-month-without-year a day known only by its month
 made-days-mixed in a group the days go down
 made-groups-mixed the groups follow each other
@@ -740,6 +811,8 @@ made-old-is-news those that were there when the window opened
 made-news-stays news of one that is gone
 CASES
  side_by_side JSR_SPACE_PLANT files.cjs <<'CASES'
+copied-texts-as-files cards with a file are copied as files by naming the cards
+copied-missing-unsaid cards with a file are copied as files by naming the cards
 page-of-a-word-file a card offers what its result offers
 space-leaving-on-pointing a left-out card says where it stands
 file-keys-only-on-results the keys for one file mean the open file
@@ -847,9 +920,13 @@ menu-out-of-the-window a menu stands at its button
 menu-behind-the-dialog a menu stands at its button
 menu-keyboard-lost a menu stands at its button
 menu-two-at-once a menu stands at its button
+popup-read-over-the-results a few pieces stand beside their button
 popup-press-does-two-things a few pieces stand beside their button
 popup-gone-with-the-window a few pieces stand beside their button
 notice-on-the-offer an offer to take something back
+notice-goes-on-over-another news stays until it is answered
+notice-goes-on-painted-anew what goes on says how far it is in place
+notice-goes-on-behind-the-news news stays until it is answered
 notice-keyboard-lost an offer to take something back
 notice-goes-unanswered an offer to take something back
 notice-news-lost-behind-an-offer news stays until it is answered
@@ -939,6 +1016,25 @@ cutout-little-blown-up little on a page
 cutout-far-marks-first the marks nearest
 CASES
  side_by_side JSR_SURFACE_PLANT surface.cjs <<'CASES'
+surface-play-as-a-hand pressed it plays there
+surface-place-of-the-card-lost pressed it plays there
+surface-found-word-heard-for-ever pressed it plays there
+surface-passage-plays a video has the sign that plays it
+surface-player-over-the-name a video has the sign that plays it
+surface-player-goes-with-the-words what plays goes on while its card
+surface-long-reason-on-the-card a card says why its file does not play
+surface-plays-on-taken-out what plays goes on while its card
+surface-plays-on-left-out what plays goes on while its card
+surface-unseen-video-stays-small a video nobody has looked at yet
+surface-stays-large-afterwards a video nobody has looked at yet
+surface-film-in-the-room-of-a-line a video nobody has looked at yet
+surface-film-as-low-as-its-line a video nobody has looked at yet
+surface-film-covers-for-good a video nobody has looked at yet
+surface-line-of-any-height a video has the sign that plays it
+surface-playing-picture-stays-small what plays goes on while its card
+surface-film-gone-while-it-plays a video nobody has looked at yet
+surface-silent-why a card says why its file does not play
+surface-words-under-the-player a name with no room at this distance
 surface-note-in-the-margin-cut what the person drew in the margin beside the shown part
 surface-every-note-widens what the person drew in the margin beside the shown part
 surface-note-of-another-page what the person drew in the margin beside the shown part
@@ -1104,6 +1200,12 @@ ties-line-to-nothing a line to a card that is not there
 ties-through-the-cards a link goes around the card between
 ties-own-line-missing looked at, a passage shows the line
 ties-dropped-beside-the-group a result let go in a group
+ties-new-card-under-a-loose-one a new card goes below those of its group
+ties-card-beside-sent-down a new card goes below those of its group
+ties-new-card-on-a-drawing a new card goes below those of its group
+ties-card-pulled-off-its-drawing a new card goes below those of its group
+ties-new-card-on-those-below a new card goes below those of its group
+ties-group-torn-as-it-goes-down a new card goes below those of its group
 ties-sorted-over-each-other new groups are laid out
 ties-suggestion-looks-made new groups are laid out
 ties-frame-out-of-sight a view of everything
@@ -1111,6 +1213,29 @@ ties-sort-for-two new groups are laid out
 ties-arranged-apart arranged, the cards of a group
 CASES
  side_by_side JSR_LETTER_PLANT search.cjs <<'CASES'
+search-old-until-a-status files that came in while a search was on its way
+days-listed-unsaid in a list by days every row
+days-listed-by-none a document says its own day beside its name
+days-changed-as-own in a list by days every row
+missing-word-unsaid a word no file has is named
+poor-fit-unsaid a word no file has is named
+unread-unsaid-over-poor-results a word no file has is named
+less-related-like-the-rest a word no file has is named
+less-related-chosen-first in a list by days too the first result that fits
+partly-asked-with-every-search which files were read only in part is said where
+partly-of-another-filter which files were read only in part is said where
+partly-said-before-the-end which files were read only in part is said where
+partly-counted-beyond-the-filter which files were read only in part is said where
+partly-over-the-button which files were read only in part is said where
+partly-below-the-panel which files were read only in part is said where
+partly-said-twice which files were read only in part is said where
+partly-not-named-without-results which files were read only in part is said where
+less-related-folded-but-chosen where an image folds away what hardly fits
+less-related-folds-under-a-hand where an image folds away what hardly fits
+notes-by-any-word what the person wrote in their Spaces
+notes-of-the-guide what the person wrote in their Spaces
+notes-behind-the-results what the person wrote in their Spaces
+notes-lead-nowhere what the person wrote in their Spaces
 playable-said-unreadable a video found by its name is not said to be out of reach
 playable-only-opened-elsewhere a video found by its name is not said to be out of reach
 new-files-not-looked-for an ordinary no-match recovery
@@ -1244,7 +1369,14 @@ dotted-lines-shown the dotted lines of a table of contents are left out of a row
 own-day-unsaid a document says its own day beside its name
 own-day-said-twice a document says its own day beside its name
 one-of-two-days a document says its own day beside its name
-own-day-despite-the-filter a document says its own day beside its name
+own-day-despite-the-filter in a list by days every row
+own-day-as-its-name a day its name says is not said again
+own-day-beside-the-photos a day its name says is not said again
+own-day-beside-the-mails a day its name says is not said again
+mailbox-by-its-change a mailbox in a list by days stands by a mail
+unfolds-a-mail-of-any-day a mailbox found by its name unfolds
+opens-at-a-mail-of-any-day a mailbox found by its name unfolds
+changed-day-as-its-own a row holds no folder and no day of its own accord
 day-of-another-month a row holds no folder and no day of its own accord
 mail-subject-behind-pointing a saved mail is known by its subject
 buttons-left-behind the buttons stay on their row
@@ -1408,6 +1540,7 @@ chosen-words-over-each-other where the words for a chosen card do not fit
 chosen-bar-stays-short the words for a chosen card come back
 space-bar-unmeasured-after-choosing where the words of the Space
 larger-type-not-measured where the words for a chosen card do not fit
+covered-cards-play-on what plays on a card that an open file covers stops
 covered-cards-in-reach in a small window an open file has all of it
 properties-of-a-later-search what a Word file or a mail says about itself
 properties-offered-always what a Word file or a mail says about itself
@@ -1424,6 +1557,21 @@ flight-page-over-another a page opened large travels
 flight-stops-for-pages a page opened large travels
 CASES
  side_by_side JSR_LETTER_PLANT settings.cjs <<'CASES'
+update-said-while-loading a newer version is said when it is ready
+update-reread-unasked an update that reads all files again is asked for
+update-failure-unsaid an update that did not work is said once
+update-cut-short-unsaid an update that was cut short is said until it is finished
+update-install-unsaid an installed JustSearch asks once whether to stay up to date
+examples-stopped-for-good the start screen offers a few searches
+assistants-unasked-after-settings the offer of an assistant that settings held back
+updates-question-stays-after-the-press whether to be told of new versions is asked once
+updates-hidden-comes-back a newer version put away stays so after a restart
+updates-shown-after-a-no after a No the button looks once
+updates-reread-unsaid a newer version says that the files are read again
+update-failure-hidden-by-a-space an update that did not work is said once, with the way on
+updates-failure-called-newest a look that failed is never the newest version
+updates-silent-failure a weekly look without an answer is told in the settings
+updates-looked-for-twice one press looks once
 folder-end-cut-away the first window offers one press
 long-folder-name-cut the first window offers one press
 plays-on-under-the-settings what plays stops when the settings come over it
@@ -1444,7 +1592,7 @@ lacking-program-called-ready a download whose programs are missing is not called
 lacking-program-after-download the settings name the programs to install, before the download too
 refused-seal-blamed-on-the-decoder the settings name the programs to install, before the download too
 picture-search-stays-on search in pictures and in recordings are turned off and on
-status-hides-unread the ring says how many files cannot be searched
+status-hides-unread the settings say how many files cannot be searched
 scan-offer-silent scans read in another language than the files are offered once
 scan-offer-forgets-not-now scans read in another language than the files are offered once
 meaning-offer-forgets-not-now a described search that found little mentions searching by meaning once
@@ -1457,6 +1605,17 @@ reader-offer-silent scans that wait because no text reader is on this computer s
 reader-offer-forgets-not-now scans that wait because no text reader is on this computer say what is missing
 reader-offer-names-tesseract-on-windows scans that wait because no text reader is on this computer say what is missing
 folder-gone-silent a folder that is no longer at its saved location is said on the start screen
+program-files-searched-unsaid what programs store in a home folder stays out unless a switch says otherwise
+program-files-switch-ignored what programs store in a home folder stays out unless a switch says otherwise
+mail-folder-by-its-path-only the folder of a mail program stands in the settings under the name it was chosen by, two of one program under their folders
+mail-folders-alike the folder of a mail program stands in the settings under the name it was chosen by, two of one program under their folders
+program-files-by-their-sign what programs store stands as one among the names left out in a home folder
+program-mail-not-offered-later what programs store stands as one among the names left out in a home folder
+program-files-count-made-up what programs store in a home folder stays out unless a switch says otherwise
+program-mail-lost what programs store in a home folder stays out unless a switch says otherwise
+program-mail-removed-in-vain what programs store in a home folder stays out unless a switch says otherwise
+program-mail-by-its-path what programs store in a home folder stays out unless a switch says otherwise
+program-files-added-from-settings a home folder added in the settings leaves out what programs store as well
 folder-gone-lands-elsewhere a folder that is no longer at its saved location is said on the start screen
 scheduler-alarm-always settings name downloads in plain words
 download-codes-shown settings name downloads in plain words
@@ -1472,8 +1631,8 @@ language-offer-forgets-not-now pages waiting for a chosen language that is not h
 background-offer-asks-again-after-failure when background checks cannot be turned on
 background-offer-calls-refusal-on when background checks cannot be turned on
 background-offer-raw-refusal when background checks cannot be turned on
-closing-unsaid the ring says what is read and what is left
-chain-unsaid the ring says what is read and what is left
+closing-unsaid what the ring opens says on its line what closing the window does
+chain-unsaid what the ring opens says on its line what closing the window does
 background-offer-forgets-not-now with work left and no schedule, the start screen asks once
 background-offer-turns-on-by-itself with work left and no schedule, the start screen asks once
 background-offer-beside-schedule with work left and no schedule, the start screen asks once
@@ -1494,22 +1653,23 @@ examples-asked-while-reading the start screen offers a few searches this person'
 examples-stop-forgotten the start screen offers a few searches this person's files answer, and a press types one
 example-press-does-nothing the start screen offers a few searches this person's files answer, and a press types one
 places-held-offered the first window offers one press that suits most people
-progress-only-on-pointing how far the reading is stands at the ring
-progress-unsaid-in-settings how far the reading is stands at the ring
-progress-listening-unnamed how far the reading is stands at the ring
-progress-behind-what-is-read how far the reading is stands at the ring
-progress-of-the-index-before how far the reading is stands at the ring
-progress-old-count-of-pictures how far the reading is stands at the ring
-progress-each-short-check-speaks how far the reading is stands at the ring
-progress-folder-of-the-next-check how far the reading is stands at the ring
-progress-share-of-scans how far the reading is stands at the ring
-progress-no-share how far the reading is stands at the ring
+progress-unsaid-in-settings how far the reading is stands above the folders
+progress-photos-unnamed how far the reading is stands above the folders
+progress-photos-left-unsaid how far the reading is stands above the folders
+progress-long-videos-unnamed how far the reading is stands above the folders
+progress-long-videos-left-unsaid how far the reading is stands above the folders
+progress-listening-unnamed how far the reading is stands above the folders
+progress-behind-what-is-read how far the reading is stands above the folders
+progress-of-the-index-before how far the reading is stands above the folders
+progress-old-count-of-pictures how far the reading is stands above the folders
+progress-folder-of-the-next-check how far the reading is stands above the folders
+progress-share-of-scans how far the reading is stands above the folders
+progress-no-share how far the reading is stands above the folders
 progress-lives-while-paused the ring shows life
 progress-lives-at-each-short-check the ring shows life
 progress-ring-dead the ring shows life
 progress-ring-never-calm the ring shows life
 progress-turns-smoothly the ring shows life
-progress-old-total-at-the-ring a second folder added while the first is read
 progress-old-total-in-settings a second folder added while the first is read
 progress-jumps-back the number one watches never jumps back
 progress-folder-silent a folder just added says at its row
@@ -1518,7 +1678,6 @@ progress-all-at-once a folder just added says at its row
 progress-before-it-is-known a folder just added says at its row
 progress-drawn-anew the line above the folders stays while a check reports
 ring-always the still ring stands beside settings only while something is waiting or running
-ring-tip-forgets-search the still ring stands beside settings only while something is waiting or running
 needs-silent what needs the person stands in one short line with its act
 paused-start-silent with reading paused one line says so
 notice-only-once-connected beside every Connect stands in sight
@@ -1585,7 +1744,11 @@ settings-left-by-themselves folders that change while a search stands
 undo-loses-the-keyboard folders that change while a search stands
 settings-shut-while-saving the settings open again while
 ring-moves-the-buttons the buttons of the search bar keep
-removal-said-forgotten a removal held until Settings close says so
+removal-said-kept a removal held until Settings close says so
+forget-asks-nothing forgetting deleted files says first what goes and what stays
+forget-end-unsaid forgetting deleted files says first what goes and what stays
+forget-old-end-beside-the-question forgetting deleted files says first what goes and what stays
+forget-offered-before-a-check there is nothing to forget before a first check
 scans-read-in-what-is-missing the card of the scans names the languages
 removal-said-done a removal held until Settings close says so
 folder-row-no-wrap rows, the state of the reading and long names break
@@ -1675,6 +1838,74 @@ examples-over-the-head what the keyboard reaches in the settings
 feedback-over-the-cards what the keyboard reaches in the settings
 offered-download-unasked a download offered elsewhere opens its card with the question
 CASES
+ side_by_side JSR_LETTER_PLANT waiting.cjs <<'CASES'
+waiting-stands-until-a-status it goes on by itself while everything stands still
+waiting-failed-asks-at-once when everything is read and still nothing fits it says that
+waiting-short-run-hears a file not read yet says so in its row, when it is its
+waiting-time-while-paused paused and on the battery it says why nothing goes on,
+waiting-pause-throws-away no time is told before it is known, nor while everything is
+waiting-rebuild-tells-a-time no time is told before it is known, nor while everything is
+waiting-for-no-decoder a recording nobody heard yet has the sign too
+waiting-for-no-model a recording nobody heard yet has the sign too
+waiting-rebuild-lists-kinds no time is told before it is known, nor while everything is
+waiting-rebuild-hides-what-waits a recording nobody heard yet has the sign too
+waiting-second-press-opens-again the ring opens one pop-up: what can be found, when the rest
+waiting-redrawn-under-the-hand while it stands open its numbers change, its buttons stay
+waiting-stays-when-done while it stands open its numbers change, its buttons stay
+waiting-time-too-exact the times are as rough as they are known, and change only
+waiting-language-unsaid scans that need a download or a reader say so in it, with
+waiting-time-to-and-fro the times are as rough as they are known, and change only
+waiting-battery-does-nothing paused and on the battery it says why nothing goes on,
+waiting-ready-too-early only the kinds a person has are named, and none is called
+waiting-closing-unsaid the ring opens one pop-up: what can be found, when the rest
+waiting-download-not-in-the-ring a download stands in the ring’s pop-up before what it is
+waiting-kind-nobody-has only the kinds a person has are named, and none is called
+waiting-asks-all-at-once when everything is read and still nothing fits it says that
+waiting-kind-before-its-download a download stands in the ring’s pop-up before what it is
+waiting-same-search-each-minute it asks quietly once something new was read, at most once a
+waiting-failed-search-counts when everything is read and still nothing fits it says that
+waiting-nothing-found-silent when everything is read and still nothing fits it says that
+waiting-found-twice it asks quietly once something new was read, at most once a
+waiting-dropped-with-half-an-answer a search of which one word was in no file goes on asking
+waiting-half-an-answer-found a search of which one word was in no file goes on asking
+waiting-failed-kind-gets-a-time-soon a kind whose program failed is read later
+waiting-everything-without-a-kind a kind whose program failed is read later
+waiting-no-total-without-meaning the ring opens one pop-up: what can be found, when the rest
+waiting-page-cut-off the page without results says when that is ready
+waiting-offers-what-is-read a recording nobody heard yet has the sign too
+waiting-recording-has-no-sign a recording nobody heard yet has the sign too
+waiting-recording-waits-as-a-file a recording nobody heard yet has the sign too
+waiting-asks-a-broken-reader a recording nobody heard yet has the sign too
+waiting-sign-out-of-reach the sign of the open row is reached with the keyboard
+waiting-choice-lost-by-reading a row that was read meanwhile stays the chosen one
+waiting-read-while-recordings-wait when everything is read and still nothing fits it says that
+waiting-two-full-stops no German sentence ends with a time
+waiting-uncounted-called-ready recordings and pictures wait until the run has done them
+waiting-done-still-later recordings and pictures wait until the run has done them
+waiting-promise-unsaid the page without results offers it too
+waiting-page-time-stands-still the page without results says when that is ready
+waiting-press-goes-through a press that closes a pop-up over the results
+waiting-found-moves-the-search it asks quietly once something new was read, at most once a
+waiting-taken-back-asks-on a search that nothing fits can ask again by itself: what is
+waiting-again-though-found when everything is read and still nothing fits it says that
+waiting-sign-forgets-its-turn a file not read yet says so in its row, when it is its
+waiting-next-asks-again a file not read yet says so in its row, when it is its
+waiting-gap-tells-one-of-two a search that nothing fits can ask again by itself: what is
+waiting-again-without-the-filter it asks quietly once something new was read, at most once a
+waiting-list-stays-old once it was read the list with it is asked anew, but never
+waiting-scan-as-a-file a file not read yet says so in its row, when it is its
+waiting-list-anew-while-typing once it was read the list with it is asked anew, but never
+waiting-lost-with-the-list once it was read the list with it is asked anew, but never
+waiting-no-total-for-what-may-come a folder of texts after everything was read
+waiting-soon-for-what-may-come a check that has nothing left to read promises no time
+waiting-settings-say-otherwise the settings say the same rows as the pop-up
+waiting-settings-list-what-is-ready the settings say the same rows as the pop-up
+waiting-page-silent-while-paused the page without results and the pop-up above a list say
+waiting-page-offers-what-cannot-come the page without results and the pop-up above a list say
+waiting-no-way-to-stop a download stands in the ring’s pop-up before what it is
+waiting-sign-opens-the-file a file not read yet says so in its row, when it is its
+waiting-stop-when-it-cannot a download stands in the ring’s pop-up before what it is
+CASES
  side_by_side JSR_LETTER_PLANT language.cjs <<'CASES'
 language-sentence-unwrapped in another language nothing of the settings
 language-tip-unwrapped in another language nothing of the settings
@@ -1713,6 +1944,8 @@ open-window-never-asks a window left open in view asks the desk each minute
 hidden-window-asks a window left open in view asks the desk each minute
 open-window-comes-back a window left open in view asks the desk each minute
 back-not-said coming back to the window asks the desk to look at the folders again
+ring-turns-for-nobody the ring stands still while another window
+ring-stays-still the ring stands still while another window
 tab-leaves-page Tab past the last control comes back to the search field
 first-start-tab-lost Tab past the last control comes back to the search field
 dialog-tab-leaves in an open dialog Tab past the last control comes back to its first
@@ -1775,6 +2008,9 @@ shelf-guide-asked-starts-over shelf::lay::tests::asked_for_in_help_a_guide_that_
 shelf-guide-takes-any-file shelf::lay::tests::own_files_and_those_of_the_guide_are_never_kept_beside_each_other
 desktop-documents-without-pages clues::tests::documents_and_sheets_hold_what_apple_programs_write
 desktop-slides-without-odp clues::tests::presentation_kind_includes_odp_and_the_separate_word_survives
+desktop-forgets-the-space clues::tests::a_space_is_searched_by_what_the_shelf_says_and_never_as_everything
+space-mailbox-by-its-name search::tests::a_mailbox_found_by_its_name_in_a_space_shows_the_mails_kept_of_it
+space-search-among-all-cards shelf::tests::a_search_in_a_space_is_told_its_files_and_mails_and_nothing_of_what_is_left_out
 desktop-forgets-exclusion clues::tests::presentation_kind_includes_odp_and_the_separate_word_survives
 desktop-forgets-local-days clues::tests::local_labels_and_instants_are_paired_even_for_open_ended_ranges
 desktop-overdraws-scans preview::paper::tests::a_page_is_drawn_no_finer_than_it_is_seen
@@ -1782,6 +2018,8 @@ desktop-passing-blamed preview::refused_reader_tests::a_reader_that_cannot_start
 desktop-unstarted-reader-for-good views::tests::what_is_no_fault_of_the_file_can_be_tried_again
 desktop-hides-refused-reader preview::refused_reader_tests::a_reader_that_cannot_start_is_told_apart_from_a_page_without_preview
 desktop-hides-missing-photo-reader preview::refused_reader_tests::a_photo_no_program_here_reads_says_so_and_blames_neither_reader_nor_file
+desktop-recording-passed-over opening::tests::a_recording_says_that_nobody_heard_it_yet
+desktop-recording-not-unheard opening::tests::a_recording_says_that_nobody_heard_it_yet
 desktop-photo-reader-unnamed opening::tests::a_photo_no_program_here_reads_is_told_apart_from_failed_pages
 desktop-named-picture-only-meant search::tests::a_picture_counts_as_only_meant_where_nothing_else_finds_it_and_looks_are_on
 desktop-meant-without-the-model search::tests::a_picture_counts_as_only_meant_where_nothing_else_finds_it_and_looks_are_on
@@ -1794,10 +2032,14 @@ desktop-unheard-only-shown original::tests::what_was_not_looked_at_or_heard_yet_
 desktop-video-shows-first-frame shelf::tests::a_video_keeps_the_moment_it_was_found_by_until_it_is_another_file
 desktop-opening-shows-hidden opening::tests::the_first_visible_words_speak_for_a_file_and_hidden_ones_never_do
 desktop-day-from-hidden-text opening::tests::a_line_with_hidden_words_says_no_day
+desktop-long-file-undated search::tests::a_row_says_the_same_day_in_every_list_also_of_a_file_too_long_to_read
+desktop-unfolded-mail-of-any-day reading::mail_tests::a_mailbox_under_a_filter_by_days_unfolds_its_newest_mail_of_those
+desktop-first-mail-of-any-day search::tests::a_row_says_the_same_day_in_every_list_also_of_a_file_too_long_to_read
 desktop-opening-borrows-record opening::tests::opening_words_belong_to_the_listed_file
 desktop-another-file-played original::tests::what_was_put_in_the_place_of_a_video_is_not_played
 desktop-two-play-at-once play::tests::what_begins_to_play_ends_what_played
 desktop-open-keeps-pending original::tests::only_the_last_choice_survives_a_busy_worker
+shelf-found-moment-forgotten shelf::tests::a_kept_video_begins_at_its_found_moment_also_after_a_restart
 shelf-hands-out-closed shelf::tests::a_handle_answers_only_while_its_file_may_be_shown
 shelf-lost-is-any-file shelf::tests::a_handle_answers_only_while_its_file_may_be_shown
 desktop-slow-page-for-ever views::patience::tests::what_took_too_long_is_tried_twice_more_with_more_time
@@ -1805,12 +2047,16 @@ desktop-slow-page-unseen views::patience::tests::a_slow_page_nobody_looks_at_is_
 desktop-slow-page-called-broken views::wire::tests::a_page_that_took_too_long_can_be_asked_for_again
 shelf-opened-file-waits shelf::tests::what_a_person_opens_is_looked_at_before_all_the_kept_files
 shelf-index-opened-for-each-file shelf::round::tests::all_files_of_one_round_are_looked_up_in_one_opened_index
+shelf-newer-asked-for-each-file shelf::moved::tests::whole::a_newer_program_is_asked_for_once_a_round_and_a_choice_at_every_card
+shelf-newer-program-unseen shelf::moved::tests::whole::a_newer_program_is_asked_for_once_a_round_and_a_choice_at_every_card
+choices-during-a-deletion shelf::moved::tests::whole::a_newer_program_is_asked_for_once_a_round_and_a_choice_at_every_card
 shelf-round-of-an-old-index shelf::round::tests::all_files_of_one_round_are_looked_up_in_one_opened_index
 shelf-shows-left-out shelf::tests::a_kept_file_follows_its_folder_through_every_change_but_leaving_it_out
 shelf-ignores-the-disk shelf::tests::contents_the_index_has_not_read_wait_and_are_never_the_old_ones
 shelf-readings-look-alike shelf::tests::another_reading_of_the_same_file_has_another_name_and_the_page_is_told_it
 shelf-change-unsaid shelf::tests::only_other_contents_are_a_change_never_another_reading_or_a_new_date
 shelf-away-is-gone shelf::tests::a_missing_file_and_a_missing_drive_are_told_apart
+shelf-follows-a-linked-folder shelf::tests::a_missing_file_and_a_missing_drive_are_told_apart
 shelf-saves-left-out shelf::tests::a_left_out_file_tells_the_page_nothing_about_itself
 shelf-forgets-a-moved-folder shelf::tests::a_kept_file_follows_its_folder_through_every_change_but_leaving_it_out
 shelf-asks-a-dead-drive-again shelf::tests::a_drive_that_never_answers_is_away_and_holds_up_no_other
@@ -1857,6 +2103,31 @@ shelf-mail-known-as-of-old shelf::mail::tests::a_mail_found_again_is_known_as_it
 shelf-lost-mail-is-its-mailbox shelf::mail::tests::a_mail_asked_for_that_is_not_there_is_not_its_mailbox_and_is_not_kept
 shelf-mail-called-by-its-number shelf::mail::tests::two_mails_of_one_mailbox_are_two_cards_and_taking_one_out_leaves_the_other
 shelf-quote-mends-a-card shelf::mend::tests::words_taken_out_of_a_file_are_never_the_file_of_a_lost_card
+shelf-found-never shelf::moved::tests::whole::a_renamed_folder_is_offered_once_the_check_has_ended_and_its_cards_go_on_there
+shelf-found-check-the-wrong-way-round shelf::moved::tests::whole::a_renamed_folder_is_offered_once_the_check_has_ended_and_its_cards_go_on_there
+shelf-found-during-a-check shelf::moved::tests::nothing_is_looked_for_while_a_check_goes_on_or_no_card_is_lost
+shelf-lost-file-waits shelf::moved::tests::a_file_that_was_just_lost_asks_for_one_check
+shelf-found-stays-offered shelf::moved::tests::an_offer_ends_with_the_index_it_came_from
+shelf-found-by-an-old-index shelf::moved::tests::whole::the_index_is_passed_once_for_the_same_lost_cards
+shelf-found-by-an-old-index shelf::moved::tests::whole::what_was_offered_is_taken_only_if_it_is_still_so
+shelf-ignores-the-disk shelf::moved::tests::whole::what_was_offered_is_taken_only_if_it_is_still_so
+shelf-found-other-window-unheard shelf::moved::tests::whole::a_card_the_other_window_took_out_just_now_does_not_come_back
+shelf-found-old-contents-kept shelf::moved::tests::a_card_that_got_another_file_is_no_longer_known_by_the_old_one
+shelf-found-in-the-trash shelf::moved::tests::nothing_in_the_trash_is_offered
+shelf-found-empty-file shelf::moved::tests::an_empty_file_is_never_offered
+shelf-found-while-still-listed shelf::moved::tests::nothing_is_offered_while_the_old_place_is_still_listed
+shelf-found-before-all-is-read shelf::moved::tests::nothing_is_offered_before_each_file_that_can_be_it_is_read
+shelf-found-other-contents shelf::moved::tests::a_place_whose_file_is_another_one_by_now_is_not_offered
+shelf-found-elsewhere-while-away shelf::moved::tests::a_place_left_out_or_empty_or_away_is_not_offered
+shelf-found-one-of-several shelf::moved::tests::of_several_places_only_the_one_that_is_meant_is_offered
+shelf-found-onto-another-card shelf::moved::tests::a_file_this_space_has_a_card_of_is_not_offered
+shelf-found-for-two-cards shelf::moved::tests::of_two_lost_cards_of_the_same_contents_each_file_is_offered_to_one
+shelf-found-earlier-unsaid shelf::moved::tests::a_card_whose_file_changed_goes_on_with_the_newest_and_says_what_is_earlier
+shelf-found-change-forgotten shelf::moved::tests::that_a_file_changed_is_known_after_a_restart
+shelf-found-another-mail shelf::moved::tests::a_mail_is_found_in_its_mailbox_at_another_place
+shelf-found-is-no-step shelf::moved::tests::all_that_is_taken_is_one_step_and_each_card_stays_what_it_was
+shelf-found-over-what-was-done shelf::moved::tests::a_card_that_was_changed_or_taken_out_meanwhile_is_left_alone
+shelf-found-gone-stays-offered shelf::moved::tests::whole::what_was_offered_is_taken_only_if_it_is_still_so
 shelf-mends-by-name shelf::mend::tests::only_contents_known_to_be_the_same_mend_a_card_never_a_name
 shelf-undo-leaves-the-mended-place shelf::mend::tests::a_kept_file_with_the_same_contents_mends_the_card_and_all_that_hangs_on_it
 shelf-undo-brings-what-was-taken-out shelf::two::a_mended_card_stays_mended_in_both_windows_and_a_step_back_undoes_only_that
@@ -1867,6 +2138,8 @@ shelf-undo-leaves-the-drawing shelf::drawn::tests::what_is_drawn_is_kept_told_an
 shelf-drawing-on-no-card shelf::drawn::tests::a_file_kept_anew_begins_without_what_was_on_its_card
 shelf-one-act-in-pieces shelf::drawn::tests::what_was_moved_in_several_messages_goes_back_in_one_step
 shelf-strokes-end-the-steps shelf::drawn::tests::a_page_of_notes_does_not_end_the_way_back_to_what_was_done_before_it
+shelf-mending-loses-the-note shelf::mend::tests::what_an_assistant_said_stays_on_a_card_whose_file_is_kept_again
+shelf-makes-room-for-no-card shelf::mend::tests::nothing_makes_room_for_a_card_that_is_there_already
 shelf-mending-loses-the-drawing shelf::mend::tests::what_was_drawn_on_a_lost_card_is_on_it_when_its_file_is_found_again
 shelf-words-with-the-drawing shelf::drawn::tests::drawings_go_where_their_card_goes_and_never_into_another_one
 shelf-chosen-again-without-the-drawing shelf::drawn::tests::a_card_that_was_left_out_for_a_while_has_what_both_windows_drew
@@ -1884,10 +2157,36 @@ shelf-ties-left-out-for-good shelf::two::what_belongs_to_a_folder_left_out_for_a
 shelf-undo-tells-before-looking shelf::two::what_comes_back_or_in_is_not_told_while_its_folder_is_left_out
 shelf-steps-old-numbers shelf::two::a_step_names_what_it_did_also_after_the_other_window
 shelf-last-words-lost shelf::tests::a_changed_or_gone_file_keeps_its_last_words_and_a_left_out_one_has_none
+shelf-forgotten-words-stay shelf::tests::forget_now_takes_the_last_words_of_a_gone_file_and_of_no_other
+shelf-forgets-what-is-away shelf::tests::forget_now_takes_the_last_words_of_a_gone_file_and_of_no_other
+shelf-gone-unseen-keeps-its-words shelf::tests::forget_now_takes_the_last_words_of_a_gone_file_and_of_no_other
+shelf-forgotten-until-the-next-look shelf::tests::forget_now_takes_the_last_words_of_a_gone_file_and_of_no_other
 shelf-left-out-words-kept shelf::tests::a_changed_or_gone_file_keeps_its_last_words_and_a_left_out_one_has_none
 shelf-copies-left-out shelf::copy::tests::chosen_cards_are_copied_as_files_and_what_is_missing_is_said
+shelf-day-said-over shelf::tests::a_kept_card_has_the_day_of_its_file_unless_one_was_said
+shelf-copies-names-alone shelf::copy::tests::in_words_several_cards_come_with_their_headings_days_and_notes_and_one_alone_as_its_name
+shelf-copies-groups-mixed shelf::copy::tests::in_words_several_cards_come_with_their_headings_days_and_notes_and_one_alone_as_its_name
 shelf-copy-passes-over-gone shelf::copy::tests::chosen_cards_are_copied_as_files_and_what_is_missing_is_said
 shelf-copy-empties-the-clipboard shelf::copy::tests::nothing_to_copy_leaves_the_clipboard_as_it_was
+folder-into-an-existing-one shelf::folder::tests::a_space_goes_into_a_new_folder_with_its_groups_in_the_order_of_their_days
+folder-order-as-it-lies shelf::folder::tests::a_space_goes_into_a_new_folder_with_its_groups_in_the_order_of_their_days
+folder-copy-is-of-today shelf::folder::tests::a_space_goes_into_a_new_folder_with_its_groups_in_the_order_of_their_days
+folder-files-of-no-day shelf::folder::names::tests::the_day_stands_once_before_the_name
+folder-names-as-they-are shelf::folder::names::tests::a_name_is_safe_on_every_system_and_keeps_its_ending
+folder-equal-names-meet shelf::folder::names::tests::two_of_one_name_are_told_apart_also_where_only_the_letters_size_differs
+folder-months-by-the-alphabet shelf::folder::names::tests::months_stand_in_the_order_of_their_time
+folder-months-as-they-lie shelf::folder::tests::months_are_read_in_the_order_of_their_time_wherever_they_lie
+folder-letter-by-its-file shelf::folder::tests::a_mail_that_is_a_file_already_is_called_by_its_subject
+folder-overview-unescaped shelf::folder::tests::every_link_of_the_overview_leads_to_its_file_and_nothing_in_it_is_more_than_words
+folder-links-as-the-name-is shelf::folder::tests::every_link_of_the_overview_leads_to_its_file_and_nothing_in_it_is_more_than_words
+folder-mail-is-its-mailbox shelf::folder::tests::a_mail_becomes_a_file_of_its_own_and_never_its_mailbox
+folder-mail-by-its-old-number shelf::folder::tests::a_mail_becomes_a_file_of_its_own_and_never_its_mailbox
+folder-tells-what-is-left-out shelf::folder::tests::what_can_not_come_is_named_and_what_is_left_out_is_only_counted
+folder-follows-links shelf::folder::tests::what_can_not_come_is_named_and_what_is_left_out_is_only_counted
+folder-takes-what-changed shelf::folder::tests::a_file_that_changes_while_it_is_copied_does_not_come
+folder-keeps-half-a-file shelf::folder::tests::without_room_or_stopped_half_way_no_file_is_there_that_is_not_whole
+folder-does-not-stop shelf::folder::tests::without_room_or_stopped_half_way_no_file_is_there_that_is_not_whole
+desktop-folder-into-the-profile desk::tests::a_folder_is_saved_anywhere_but_among_what_justsearch_keeps_for_itself
 shelf-added-unsaid shelf::two::what_an_assistant_added_comes_into_the_open_window_and_is_told_until_it_is_answered
 shelf-added-is-every-card shelf::two::what_an_assistant_added_comes_into_the_open_window_and_is_told_until_it_is_answered
 shelf-added-is-one-with-the-persons shelf::two::a_file_the_person_puts_in_as_well_stays_theirs_and_goes_with_nothing_an_assistant_added
@@ -1909,6 +2208,8 @@ desktop-chain-sums-stages chain::tests::work_moving_on_to_a_later_stage_is_progr
 desktop-chain-first-index-from-zero chain::tests::a_first_index_is_progress
 desktop-chain-counts-vectors-without-model chain::tests::only_work_a_run_can_do_now_counts
 desktop-chain-counts-looks-without-model chain::tests::pictures_wait_only_for_a_model_that_is_there
+desktop-chain-counts-photos-without-reader chain::tests::photos_wait_only_for_a_reader_that_is_there
+desktop-ahead-of-the-last-run chain::tests::a_kind_can_be_done_as_soon_as_its_model_is_here
 desktop-chain-counts-sounds-without-model chain::tests::recordings_wait_only_for_a_model_that_is_there
 desktop-chain-ignores-pause chain::tests::the_chain_goes_on_after_a_quiet_minute_on_mains_while_work_is_on
 desktop-chain-on-battery chain::tests::the_chain_goes_on_after_a_quiet_minute_on_mains_while_work_is_on
@@ -1924,7 +2225,15 @@ desktop-chain-at-full-priority desk::gentle_tests::a_chained_run_starts_at_the_l
 desktop-first-run-at-full-priority desk::gentle_tests::the_first_run_from_the_window_starts_at_the_lowest_priority_too
 desktop-errands-side-by-side errand::a_second_errand_is_refused_while_the_first_goes_on_and_taken_once_it_has_answered
 desktop-strange-words-open-a-window tests::only_a_launcher_s_words_open_a_window_and_others_are_answered_in_the_terminal
+desktop-partly-names-left-out partly::tests::files_read_in_part_are_told_as_far_as_the_filters_reach_and_none_of_a_folder_left_out
 desktop-unread-names-left-out unread::tests::unread_files_stand_by_reason_and_none_of_a_folder_left_out_is_named
+desktop-chain-rests-after-making-room chain::tests::a_run_that_made_room_for_a_file_asked_for_stops_no_chain
+desktop-chain-rests-after-forgetting chain::tests::a_run_that_gave_way_to_a_forgetting_stops_no_chain
+desktop-read-next-without-end waiting::tests::a_request_begins_a_run_once_and_again_only_while_runs_end_well
+desktop-download-time-at-once waiting::tests::a_download_says_its_time_once_it_ran_a_while_and_by_what_came_lately
+desktop-battery-for-good waiting::tests::what_was_asked_for_on_battery_ends_with_the_mains
+desktop-again-takes-the-closest waiting::tests::only_a_file_that_fits_is_found_by_an_earlier_search
+desktop-stopped-download-failed model_tools::tests::a_download_somebody_stopped_is_no_failure
 desktop-full-disk-unexplained support::tests::a_full_disk_says_so_in_plain_words
 desktop-broken-file-unexplained support::tests::each_way_a_file_can_be_broken_is_told_as_that
 desktop-restart-forgets-settings resume::tests::a_restart_knows_whether_settings_stood_open
@@ -1970,8 +2279,16 @@ desktop-paper-notes-lost views::tests::what_no_sheet_of_a_word_file_shows_is_tol
 desktop-whole-file-called-damaged views::tests::only_a_file_that_was_refused_is_called_damaged
 desktop-named-file-lost-with-its-view identity::tests::a_file_found_by_its_name_is_read_in_a_newer_index_only_while_it_is_listed_as_before
 desktop-named-file-unchecked identity::tests::a_file_found_by_its_name_is_read_in_a_newer_index_only_while_it_is_listed_as_before
+program-files-unseen kept::tests::a_home_folder_names_what_programs_keep_and_an_ordinary_one_nothing
+mail-left-out-with-the-programs kept::tests::mail_among_the_files_of_programs_is_offered_as_a_folder_of_its_own
 desktop-last-change-lost desk::tests::what_was_changed_a_moment_before_the_window_closes_is_still_saved
 desktop-last-stroke-lost desk::tests::what_was_done_in_a_space_just_before_closing_is_not_dropped
+updates-last-answer-lost desk::tests::an_answer_about_new_versions_is_saved_when_the_window_closes_at_once
+updates-compared-as-words updates::tests::a_version_is_newer_by_its_numbers_and_a_trial_build_has_none
+updates-unstarted-unsaid updates::tests::an_update_that_could_not_begin_is_said_by_the_next_window
+updates-unstarted-stays-closed updates::tests::after_restart_the_window_comes_back_also_where_nothing_could_begin
+updates-copy-stays-in-the-way updates::tests::an_update_that_could_not_begin_is_said_by_the_next_window
+updates-weekly-failure-told updates::tests::a_weekly_look_fails_without_a_word_and_a_pressed_one_says_so
 desktop-folder-name-means-files leave_out::tests::a_name_is_saved_as_what_here_has_it
 feedback-draft-outlives-send feedback::tests::what_was_sent_is_no_draft_any_more_and_what_was_written_since_is_one
 desktop-given-up-still-waits original::tests::a_file_whose_reading_was_given_up_is_not_called_unread
@@ -1979,6 +2296,7 @@ desktop-refusal-without-reason views::tests::a_file_that_cannot_be_shown_says_wh
 desktop-scan-words-twice views::tests::what_a_scan_says_itself_is_not_counted_again
 desktop-log-as-code views::tests::a_note_a_log_and_code_are_told_apart_by_their_names
 desktop-model-outlives-removal search::tests::a_removed_meaning_model_stops_at_once
+desktop-search-holds-the-index search::tests::what_a_search_holds_is_let_go_and_no_question_is_lost_by_it
 desktop-typing-waits-for-meaning search::tests::a_keystroke_is_asked_by_words_and_the_window_asks_meaning_itself
 desktop-heavy-file-forgotten heavy::tests::the_file_that_was_being_drawn_is_shown_as_words_and_then_not_at_all
 desktop-heavy-file-gone-when-closed heavy::tests::the_file_that_was_being_drawn_is_shown_as_words_and_then_not_at_all
@@ -1998,6 +2316,8 @@ net-forgets-the-program window::net::tests::what_the_program_itself_takes_on_for
 net-rests-too-early window::net::tests::while_the_memory_still_grows_nobody_rests_and_no_drawing_starts_the_count_anew
 net-waits-for-the-limit window::net::tests::a_silent_page_that_soon_takes_too_much_is_ended_before_it_does
 net-counts-sleep window::net::tests::after_the_computer_slept_the_page_gets_its_whole_time
+window-outlives-closing window::leaving::tests::a_closed_window_ends_its_program_though_its_thread_hangs
+last-message-cut-off window::leaving::tests::the_last_message_stays_until_it_is_read
 CASES
  # One window for one profile.
  python3 -I -B tools/checks.py built jsr-api --features planted --lib <<'CASES' || exit 1

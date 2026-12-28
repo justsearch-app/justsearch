@@ -74,7 +74,7 @@ function freshEditing(old){
      const named=old?.folders.filter(o=>!o.choice&&o.name===f.name)||[],was=named.find(o=>o.folder===f.folder)||(named.length===1?named[0]:null);
      return {...f,leaving:!!was?.leaving,was:kept(f.omitted,was?.folder??f.folder),omitted:was?redone(was.omitted,was.was,kept(f.omitted,was.folder)):[...f.omitted],remove:!!was?.remove,replacement:was?.replacement};
    })};
- if(old){e.confirmRebuild=old.confirmRebuild;e.confirmPause=old.confirmPause}
+ if(old){e.confirmRebuild=old.confirmRebuild;e.confirmForget=old.confirmForget;e.forgetSent=old.forgetSent;e.confirmPause=old.confirmPause}
  return e;
 }
 const cardsNow=()=>Object.keys(CARDS).filter(c=>c==='help'||c==='keys'||status&&(status.installed||!['assistants','delete'].includes(c)));
@@ -182,7 +182,7 @@ function refreshPanel(message=''){
 // Its parts stay and only what changed is written: a check reports three times a second, and what is drawn anew loses
 // its tip and the keyboard.
 function coverage(){
- const box=make('div','coverage'),said=make('strong'),count=make('span','readCount'),also=make('span','soft'),failed=failuresLead();said.tabIndex=0;
+ const box=make('div','coverage'),said=make('strong'),count=make('span','readCount'),also=make('span','soft'),failed=failuresLead(),rows=make('ul','waitRows');said.tabIndex=0;
  const refresh=button(t('Check now'),()=>{send({kind:'refresh'});refresh.disabled=true;said.focus({preventScroll:true})},'act');
  box.sync=()=>{
   const p=Progress.of(status),f=status.files;
@@ -204,9 +204,11 @@ function coverage(){
   box.classList.toggle('warning',!!trouble);
   refresh.hidden=p.state==='running';refresh.disabled=status.work==='paused'||!status.chosen;
   failed.sync(p.unread);
+  // The same rows as in the ring's pop-up, for as long as something waits.
+  const left=status.index?.found==='damaged'?[]:Waiting.rows(status);Waiting.draw(rows,left.some(r=>r.state!=='ready')?left:[]);
   if(had&&refresh.hidden&&document.activeElement===document.body)said.focus({preventScroll:true});
  };
- box.append(said,count,also,make('span','spare'),refresh);box.failed=failed;return box;
+ box.append(said,count,also,make('span','spare'),refresh);box.failed=failed;box.rows=rows;return box;
 }
 // What became of the files, in numbers that together are all of them. What waits to be read comes from the check; a file
 // without words is one that was read and has none, one of a kind that isn't read, or one that is not on this computer. Scans that wait are
@@ -254,10 +256,10 @@ function folderWord(f){
  const step=Progress.folder(f,status);if(step)return step;
  return ({incomplete:t('Not fully checked'),leaving:t('Leaving'),'not-seen':f.last?t('Can’t be reached'):t('Nothing found in it'),never:t('Not checked yet'),'left-out':t('Left out')})[f.look]||'';
 }
-// The search leaves it out at once; its saved words are not taken off the disk (crates/api, personal.rs).
-const READ_STAYS=t('What was read from it stays on this computer until “Delete all JustSearch data”.');
+// The search leaves it out at once; a later check takes its saved words off the disk (crates/engine, forgetting.rs).
+const READ_GOES=t('What was read from it is forgotten in one of the next checks.');
 function folderTip(f){
- if(f.remove)return t('It is no longer searched once you close settings. {stays} Your files stay where they are. If you close the whole window first, the folder stays.',{stays:READ_STAYS});
+ if(f.remove)return t('It is no longer searched once you close settings. {read} Your files stay where they are. If you close the whole window first, the folder stays.',{read:READ_GOES});
  if(f.replacement)return t('Searched at {name} once you close settings. No files are moved.',{name:f.replacement.name});
  return Progress.folder(f,status)?'':folderNote(f)||'';
 }
@@ -292,6 +294,9 @@ const drawFolders=()=>keepKeyboard(setCard('files'),()=>$('folderChoices')?.repl
 function folderChoices(){
  const node=make('div','groups'),folders=editing.folders;node.id='folderChoices';
  const shortNames=distinctNames(folders.map(f=>f.name));
+ // The mail of a program by that program, as it was chosen; two of the same by their folders.
+ const mails=folders.map(f=>mailProgram(f.name));
+ mails.forEach((program,i)=>{if(program&&mails.indexOf(program)===mails.lastIndexOf(program))shortNames[i]=t('Mail from {program}',{program})});
  const again=(i,said)=>{
   folderList.held.add(folders[i].name);drawFolders();
   const lines=$('folderChoices').querySelectorAll('.folder'),line=lines[Math.min(i,lines.length-1)];
@@ -338,7 +343,7 @@ function filesCard(){
  const now=coverage(),field=filesField(now.failed),two=make('div','filesBoth'),left=make('div'),line=make('div','addRow'),add=button('',pick,'act add');add.id='addFolder';
  add.append(icon('plus'),t('Add folder'));explainOn(add,t('Or drop a folder into this window.'));line.append(add,offerPlaces());
  left.append(folderChoices(),line);two.append(left,readingPart());keepUp(()=>{now.sync();field.sync()});
- return [field,now,field.key,now.failed.box,two,neverRead()];
+ return [field,now,field.key,now.failed.box,now.rows,two,neverRead()];
 }
 // What is left out everywhere, in a few words; its names when they are to be changed.
 function neverRead(){
@@ -364,7 +369,7 @@ function readerLine(){
 function readingPart(){
  const part=make('section'),fresh=newFilesRow(),fast=switchRow(t('Read faster'),{say:t('Other programs get slower'),run:on=>{editing.pace=on?'full':'gentle';commitNow([{op:'pace',pace:editing.pace}])}});
  part.tabIndex=-1;part.setAttribute('aria-label',t('Reading'));panel.parts.cards.reading=part;keepUp(()=>{fresh.sync();fast.set(editing.pace==='full')});
- part.append(...[fresh,fresh.ask,backgroundSection(),fast,rebuildControl()].filter(Boolean));return part;
+ part.append(...[fresh,fresh.ask,backgroundSection(),fast,rebuildControl(),forgetControl()].filter(Boolean));return part;
 }
 function lookCard(){
  if(status.displayError)return [make('p','warning',t('Display choices are unavailable. {why}',{why:told(status.displayError)}))];

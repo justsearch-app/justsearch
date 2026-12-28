@@ -97,10 +97,12 @@ impl Home {
         success(self.jsr(args), args)
     }
 
+    #[allow(dead_code)]
     pub fn json(&self, args: &[&str]) -> Value {
         serde_json::from_str(&self.ok(args)).unwrap()
     }
 
+    #[allow(dead_code)]
     pub fn report(&self, flags: &[&str]) -> Value {
         let args = ["run"]
             .into_iter()
@@ -214,6 +216,7 @@ pub fn success(output: Output, args: &[&str]) -> String {
     String::from_utf8(output.stdout).unwrap()
 }
 
+#[allow(dead_code)]
 pub fn lines(text: &str) -> Vec<Value> {
     text.lines()
         .map(|line| serde_json::from_str(line).unwrap())

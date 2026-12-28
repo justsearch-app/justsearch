@@ -1,4 +1,5 @@
 //! From ordered folder events and bounded helper answers to committed word search.
+pub mod ahead;
 mod citations;
 mod locations;
 pub use jsr_record::clock;
@@ -24,6 +25,7 @@ mod model;
 mod options;
 mod pieces;
 mod run;
+mod shares;
 mod slice;
 pub use slice::{PriorStop, Progress, RunBounds, RunFacts, Slice, SliceEnd, WorkStage};
 mod text_slice;
@@ -31,19 +33,20 @@ pub use text_slice::{TextSlice, TextWindow};
 mod view;
 pub use jsr_store::{Error, Kind, Result};
 pub use model::{Folder, Place, Served, Summary, hex, place_key};
-pub use options::{Bounds, Options, TABLE_LEVEL0_FILES};
+pub use options::{Bounds, Options, SecondReader, TABLE_LEVEL0_FILES};
 pub use run::{
-    Engine, FolderSource, GeneratedSource, Input, Source, SourceEvent, SourceFile,
-    canonical_folders, format_path, saved_in_older_form, saved_personal_form, typed_path,
+    Engine, FolderSource, Forgetting, GeneratedSource, Input, Source, SourceEvent, SourceFile,
+    canonical_folders, format_path, saved_in_older_form, saved_personal_form, time_now, typed_path,
 };
 /// The kinds of a video that was looked at, by so many frames, and of a recording that was heard.
-pub use run::{FILM, FRAMES, SOUND, heard_times};
+pub use run::{FILM, FRAMES, SOUND, heard_times, unheard};
 pub use run::{FORM as ENGINE_FORM, PERSONAL_FORM as PERSONAL_ENGINE_FORM};
 pub use view::{
-    DisplayContext, DisplayText, Hit, Index, MailEntry, MailList, MailNear, MailPlace, MailSeen,
-    MailsAsked, MailsFrom, MatchedPassage, SavedCreator, SavedMailScanLabels, SavedPropertyValue,
-    SearchFilter, SearchOrder, SearchScope, SheetCell, SheetExcerpt, SheetFocus, Typed, WordGroups,
-    WordList, head_lines, mail_at, mail_name, path_fields,
+    Chosen, ChosenFile, DisplayContext, DisplayText, Hit, Index, MailDays, MailEntry, MailList,
+    MailNear, MailPlace, MailSeen, MailsAsked, MailsFrom, MatchedPassage, OwnTime, OwnTimes,
+    SavedCreator, SavedMailScanLabels, SavedPropertyValue, SearchFilter, SearchOrder, SearchScope,
+    SheetCell, SheetExcerpt, SheetFocus, Typed, Within, WordGroups, WordList, head_lines, mail_at,
+    mail_name, path_fields,
 };
 pub use view::{has_query_quotes, own_lines, whole_other, without_phrase_quotes};
 pub(crate) fn damage(message: impl Into<String>) -> Error {

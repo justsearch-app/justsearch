@@ -80,6 +80,13 @@ impl From<String> for Trouble {
     }
 }
 
+/// Whether the run that is going is a full or a light one. Null while none is.
+pub(super) fn going_kind(runs: &Value) -> Value {
+    let last = runs.as_array().and_then(|runs| runs.last());
+    last.filter(|run| run["end"].is_null() && run["reason"].is_null())
+        .map_or(Value::Null, |run| run["kind"].clone())
+}
+
 /// The web view needs the last outcome, not the journal's backend error or paths.
 pub(super) fn last_run(runs: &Value) -> Option<Value> {
     let last = runs.as_array()?.last()?;
@@ -201,6 +208,17 @@ mod tests {
             Some(json!({"reason":"died"}))
         );
         assert_eq!(last_run(&json!([])), None);
+    }
+
+    #[test]
+    fn the_kind_of_the_run_that_is_going_is_known_and_of_an_ended_one_not() {
+        let ended = json!({"run":1,"kind":"full","end":"2026-12-28T04:00:00Z","reason":"done"});
+        let light = json!({"run":2,"kind":"light","end":null,"reason":null});
+        let died = json!({"run":3,"kind":"light","end":null,"reason":"died"});
+        assert_eq!(going_kind(&json!([ended, light])), "light");
+        assert_eq!(going_kind(&json!([light, ended])), Value::Null);
+        assert_eq!(going_kind(&json!([ended, died])), Value::Null);
+        assert_eq!(going_kind(&Value::Null), Value::Null);
     }
 
     #[test]

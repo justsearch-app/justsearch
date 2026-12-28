@@ -238,7 +238,7 @@ fn folder_of_gone(root: &Path, path: &Path) -> Option<PathBuf> {
     let folder = path.parent().filter(|_| missing(root, path) == GONE)?;
     let real = folder
         .symlink_metadata()
-        .is_ok_and(|m| m.is_dir() && !jsr_sys::linked(&m));
+        .is_ok_and(|m| m.is_dir() && !jsr_sys::leads_elsewhere(&m));
     (real && folder.starts_with(root)).then(|| folder.to_path_buf())
 }
 
@@ -397,7 +397,7 @@ fn unvouched(read: bool, outcome: &str, length: u64) -> bool {
 /// opening it: known by the size and time in the index, as its picture is. None for any other.
 fn as_listed(programs: &Path, item: &Item) -> Result<Option<(Original, Mine)>> {
     let vouch = |read, outcome: &str, length| !unvouched(read, outcome, length);
-    let listed = listed(programs, item, vouch)?;
+    let listed = listed(programs, item, Original::at, vouch)?;
     Ok(listed.map(|listed| (listed.original, listed.mine)))
 }
 
@@ -416,12 +416,13 @@ pub struct Listed {
 /// are not compared as for opening it.
 pub fn to_play(programs: &Path, item: &Item) -> Result<Listed> {
     let vouch = |read: bool, outcome: &str, _| !read && outcome != "unread-kind";
-    listed(programs, item, vouch)?.ok_or_else(|| UNSUPPORTED.to_owned())
+    listed(programs, item, Original::free, vouch)?.ok_or_else(|| UNSUPPORTED.to_owned())
 }
 
 fn listed(
     programs: &Path,
     item: &Item,
+    open: fn(PathBuf) -> std::io::Result<Original>,
     without: impl Fn(bool, &str, u64) -> bool,
 ) -> Result<Option<Listed>> {
     let path = item.path()?;
@@ -430,7 +431,7 @@ fn listed(
     }
     let (mine, index) = item.recorded(programs)?;
     let reading = item.read(&index)?;
-    let original = Original::at(path).map_err(|_| unreachable(item))?;
+    let original = open(path).map_err(|_| unreachable(item))?;
     let read = reading.fingerprint.is_some();
     if without(read, &reading.outcome, original.length) {
         return Ok(None);

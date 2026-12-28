@@ -191,3 +191,67 @@ fn desktop_consent_binds_one_displayed_entry_revision() {
         serde_json::from_slice(&fs::read(home.places.models.join("agreed.json")).unwrap()).unwrap();
     assert_eq!(consent, json!({"form":1,"agreed":{MODEL:one["digest"]}}));
 }
+
+/// A download the window began, with half of its first piece here, and the tool still at it.
+fn begun(home: &Home, tools: &Path) -> std::process::Child {
+    let listing = home.json(&["models", "--json"]);
+    let digest = listing["models"][0]["digest"].as_str().unwrap().to_owned();
+    fs::write(tools.join("script"), b"pause|body\nfail|the second time\n").unwrap();
+    fs::write(tools.join("body"), vec![b'x'; 4000]).unwrap();
+    let child = home
+        .command(&["models", "fetch", MODEL, "--agree-digest", &digest])
+        .arg("--hears-stop")
+        .env("PATH", tools)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let since = std::time::Instant::now();
+    while !tools.join("paused").exists() {
+        assert!(since.elapsed().as_secs() < 14, "no download began");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    child
+}
+
+#[test]
+fn a_download_ends_when_told_to_and_what_was_loaded_stays() {
+    use std::io::Write;
+    let home = Home::new();
+    let tools = stand_in(&home);
+    let mut child = begun(&home, &tools);
+    let mut input = child.stdin.take().unwrap();
+    input.write_all(b"stop\n").unwrap();
+    assert_eq!(child.wait().unwrap().code(), Some(17));
+    // Its tool has ended with it, else it would go on to load.
+    fs::write(tools.join("release"), b"").unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    assert!(!tools.join("released").exists(), "the tool went on");
+    let model = &home.json(&["models", "--json"])["models"][0];
+    assert_eq!(
+        (&model["state"], &model["why"]),
+        (&json!("failed"), &json!("stopped"))
+    );
+    // The next one goes on from there.
+    let digest = model["digest"].as_str().unwrap();
+    home.command(&["models", "fetch", MODEL, "--agree-digest", digest])
+        .env("PATH", &tools)
+        .output()
+        .unwrap();
+    let calls = fs::read_to_string(tools.join("calls")).unwrap();
+    assert!(calls.lines().nth(1).unwrap().ends_with(" 2000"), "{calls}");
+}
+
+#[test]
+fn a_download_goes_on_when_the_window_closes() {
+    let home = Home::new();
+    let tools = stand_in(&home);
+    let mut child = begun(&home, &tools);
+    drop(child.stdin.take());
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    assert!(child.try_wait().unwrap().is_none());
+    fs::write(tools.join("release"), b"").unwrap();
+    assert_ne!(child.wait().unwrap().code(), Some(17));
+    assert!(tools.join("released").exists());
+}

@@ -158,6 +158,8 @@ pub(crate) fn lines(
     for (kind, what) in [
         ("looks", "Pictures waiting to be looked at"),
         ("sounds", "Recordings waiting to be heard"),
+        ("photos", "Photos waiting for a closer reading"),
+        ("scenes", "Places in long videos waiting to be looked at"),
     ] {
         if let Some(n) = state["files"]["waiting"][kind].as_u64().filter(|n| *n > 0) {
             line!("{what} {n}");

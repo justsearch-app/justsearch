@@ -3,7 +3,7 @@
 
 mod containers;
 pub use containers::{
-    Attachment, Inside, LIST_MISMATCH, Pictured, attachments, pdf_in, pictures_in,
+    Attachment, Inside, LIST_MISMATCH, MailFile, Pictured, attachments, pdf_in, pictures_in,
 };
 mod notebook;
 mod onenote;

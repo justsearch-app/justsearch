@@ -11,6 +11,12 @@ pub fn reader_argument(arg: &std::ffi::OsStr) -> bool {
     !bytes.is_empty() && bytes.iter().all(known)
 }
 
+#[cfg(all(windows, feature = "media"))]
+pub mod media;
+#[cfg(windows)]
+mod native;
+#[cfg(all(windows, feature = "page"))]
+pub mod page;
 #[cfg(windows)]
 mod reader;
 #[cfg(windows)]

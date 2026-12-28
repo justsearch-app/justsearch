@@ -109,11 +109,14 @@ removes it again).
 shows the defaults and your choices. Use `mine` in `jsr search mine <query>`,
 `jsr list mine`, `jsr text mine <folder> <path>` and `jsr check mine`.
 When a program update changes the index format, the next run starts a new index from your
-files. The old one stays on disk, unused, until you delete it; the run prints its path.
+files. The old one is removed once the new one has been in use for a week and has everything it had.
 Nothing is copied, so reading scans again can take an hour or
 more, and files on a disconnected drive are missing until it is back. Search uses the new
 index as it fills, and `jsr state` says why it was made again. If `jsr check mine` finds
 damage, start over the same way with `jsr rebuild`.
+
+JustSearch keeps the text it read. When a file is deleted or changed, its earlier text is
+[forgotten about a week later](using.md#where-things-are), or at once with `jsr forget mine`.
 See [the CLI README](../crates/jsr/README.md) for all settings commands and the saved forms.
 
 ## Search from an assistant

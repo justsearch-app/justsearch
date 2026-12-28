@@ -375,7 +375,9 @@ fn place_of<'a>(
     index: &'a SearchIndex,
     request: &ReadRequest,
 ) -> Result<(&'a Folder, Vec<u8>), Error> {
-    if let Some(mine) = &index.mine {
+    if let Some(mine) = &index.mine
+        && (!index.one_round || plant("shelf-newer-asked-for-each-file"))
+    {
         crate::personal::refuse_newer(mine.places())?;
     }
     let gone = |kind, message| gone(request, kind, message);

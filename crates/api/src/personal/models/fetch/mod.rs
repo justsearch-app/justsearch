@@ -24,6 +24,17 @@ pub fn curl() -> Option<PathBuf> {
     curl::find()
 }
 
+/// Ends the download this program is at. Its curl ends too, and what was loaded stays.
+pub fn stop_download() {
+    curl::stop();
+}
+
+/// Whether this is a plain https address at one of these hosts, as a redirect has to be.
+pub fn allowed(address: &str, hosts: &[&str]) -> bool {
+    let hosts: Vec<_> = hosts.iter().map(|&host| host.to_owned()).collect();
+    curl::allow(address, &hosts).is_ok()
+}
+
 pub(super) fn run(
     places: &Places,
     entry: &Entry,

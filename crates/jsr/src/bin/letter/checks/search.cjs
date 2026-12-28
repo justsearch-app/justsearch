@@ -5,6 +5,7 @@ const test=require('node:test'),assert=require('node:assert/strict'),fs=require(
 const shipped=require('./shipped.cjs'),{p}=shipped;
 // Fault injection mutates the test copy in memory, never the shipped asset: before, after, and the file.
 const plants={
+ 'search-old-until-a-status':["follow(data,data);if(list.dirty",'if(list.dirty','look/refresh.js'],
  'locked-on-pointing-only':["sign.append(icon(why.sign),why.words);","sign.append(icon(why.sign));",'look/results.js'],
  'part-opens-from-the-top':['part||={x:0,y:0,w:1,h:1}','part={x:0,y:0,w:1,h:1}','look/opened.js'],
  'empty-page-stays-empty':["if(row.kind==='docx')aim(face);",'','look/covers.js'],
@@ -32,7 +33,7 @@ const plants={
  'images-beyond-lost':['list.beyond=Math.max(0,images.length-list.room);','list.beyond=Math.min(1,Math.max(0,images.length-list.room));','look/results.js'],
  'pile-reads-its-image':['if(isPile(i)){showImages();return}','','look/results.js'],
  'play-sign-on-the-number':['.pile>.face.film::before{display:none}','','look/results.css'],
- 'copied-day-as-sent':["!f.mail&&row.kind!=='mail'&&row.kind!=='msg'||f.mail?.date?f.date:''",'f.date','look/results.js'],
+ 'copied-day-as-sent':["!f.mail&&row.kind!=='mail'&&row.kind!=='msg'||f.mail?.date?f.date:''","!f.mail||f.mail.date||!listedDay(row)?f.date:''",'look/results.js'],
  'mailbox-named-twice':['phrase:[sender','phrase:[!saved&&row.file.name,sender','look/item.js'],
  'pile-opens-by-keys':['if(!chooseAgain&&isPile(list.index)&&','if(false&&','letter.js'],
  'images-left-with-question':['\n else if(list.images){showImages(false);return true}','','letter.js'],
@@ -73,8 +74,8 @@ const plants={
  'looks-alone-unexplained':["if(list.alike.length&&!list.ranked.length)act.push(","if(false)act.push(",'look/search.js'],
  'looks-push-certain-images':['return list.more?[all,[]]:','return list.more?[[...all,...list.alike],[]]:','look/results.js'],
  'images-jobs-without-previews':["if(!look.previews||!list.floor||","if(!list.floor||",'look/pictures.js'],
- 'best-not-chosen':['chosen||list.ranked.find(r=>!isHeld(r))||list.ranked[0]','chosen||list.rows[0]','look/results.js'],
- 'eight-rows-forgotten':['Math.min(list.rows.length,list.tiles+ROWS)','list.rows.length','look/results.js'],
+ 'best-not-chosen':['chosen||ranked.find(r=>!isHeld(r))||ranked[0]','chosen||list.rows[0]','look/results.js'],
+ 'eight-rows-forgotten':['Math.min(near,list.tiles+ROWS)','list.tiles?near:Math.min(near,list.tiles+ROWS)','look/results.js'],
  'picture-question-ignored':['list.pictures||=!!data.pictures;','','look/search.js'],
  'left-taken-from-typing':['&&list.steered&&i>0','&&i>0','look/results.js'],
  'up-forgets-the-image':["Math.min(list.lastTile||0,tiles-1)","0",'look/results.js'],
@@ -104,7 +105,7 @@ const plants={
  'name-gives-way-first':['flex:0 99999 auto;min-width:5em','flex:0 1 auto;min-width:0','look/results.css'],
  'field-undo-letter-by-letter':['const on=was&&now&&','const on=false&&','look/search.js'],
  'field-undo-forgets-the-program':["Infinity,now);if(w.all","Infinity,now);w.at=w.all.length-1;if(!now)w.all.pop();if(w.all",'look/search.js'],
- 'locked-told-all-at-once':["[...toldOf(text),o.row.file.plays?","[text,'',o.row.file.plays?",'look/opened.js'],
+ 'locked-told-all-at-once':["[...toldOf(text),Item.","[text,'',Item.",'look/opened.js'],
  'gone-in-words-of-its-own':["now==='gone'?{","false?{",'look/opened.js'],
  'gone-still-opens':['way=firstAct(row)','now=row.now,_=row.now=null,way=firstAct(row),__=row.now=now','look/rowtools.js'],
  'gone-still-in-the-menu':['way=firstAct(row)','way=firstAct({...row,now:null})','look/menu.js'],
@@ -129,10 +130,17 @@ const plants={
  'row-bold-when-chosen':['.row[aria-selected=true]{background:var(--active)}','.row[aria-selected=true]{background:var(--active);font-weight:600}','look/results.css'],
  'menu-without-folder':["box.setAttribute('aria-describedby',p.id);box.append(p)","0",'look/parts.js'],
  'dotted-lines-shown':["text.replace(/(?:\\s*[.…_]){4,}\\s*/gu,' … ')","text",'look/results.js'],
- 'own-day-unsaid':["?'':writtenDay(row);","?'':'';",'look/results.js'],
- 'own-day-said-twice':["return own&&![own,compact(row.dated.line)].some(said=>below.includes(said))?own:''","return own",'look/results.js'],
+ 'own-day-unsaid':["listed.said:'':writtenDay(row,f.mail);","listed.said:'':f.mail?writtenDay(row,f.mail):'';",'look/results.js'],
+ 'own-day-said-twice':["return own&&![own,!listed&&compact(row.dated.line||'')].some(said=>said&&below.includes(said))?own:''","return own",'look/results.js'],
  'one-of-two-days':["return b?t('{a} or {b}',{a:a.slice(-5)===b.slice(-5)?a.slice(0,-5):a,b}):a||''","return a||''",'look/item.js'],
- 'own-day-despite-the-filter':["own=clue.when||clue.newest?'':writtenDay(row)","own=writtenDay(row)",'look/results.js'],
+ 'own-day-despite-the-filter':["own=listed?listed.own&&!f.mail?.date?listed.said:'':writtenDay(row,f.mail)","own=writtenDay(row,f.mail)",'look/results.js'],
+ 'own-day-as-its-name':["row.dated?.named?","0?",'look/item.js'],
+ 'own-day-beside-the-photos':["(row.taken||mail","(mail",'look/item.js'],
+ 'own-day-beside-the-mails':["row.taken||mail?.date||","row.taken||",'look/item.js'],
+ 'unfolds-a-mail-of-any-day':["daysOf(o.row):null,line","null:null,line",'look/opened.js'],
+ 'opens-at-a-mail-of-any-day':["const at=row.within?","const at=0?",'look/layout.js'],
+ 'mailbox-by-its-change':["if(mailbox(row))return {own:false,","if(0)return {own:false,",'look/item.js'],
+ 'changed-day-as-its-own':["date&&!f.mail&&!row.taken?t('Changed {day}',{day:date}):date","date",'look/results.js'],
  'day-of-another-month':['months.includes(d.getMonth())','months.includes(d.getMonth()||months[0])','look/item.js'],
  'mail-subject-behind-pointing':['if(f.detail&&!text.includes(f.detail)&&','if(false&&','look/results.js'],
  'buttons-left-behind':["list.mounted.clear();commandState=[]}","list.mounted.clear()}",'look/results.js'],
@@ -164,7 +172,7 @@ const plants={
  'part-jumps-from-the-hand':["results.scrollTop=rowTop(lead.index)-Move.mix(y0,y1,p);","",'look/opened.js'],
  'part-below-the-window':["if(over>0)y1=Math.max(2,y0-over)","",'look/opened.js'],
  'part-shows-other-mails':["line:mail==null?Math.max(1,line-BEFORE):line","line:Math.max(1,line-BEFORE)",'look/opened.js'],
- 'partly-read-unsaid':["k.startsWith('cut ')?n+v:n","n",'look/empty.js'],
+ 'partly-read-unsaid':["k.startsWith('cut ')?n+v:n","k==='cut chars'?n+v:n",'look/search.js'],
  'pictures-download-unsaid':["$('results').querySelector('.picturesEmpty')?.sync();","",'model-tools.js'],
  'large-button-beside-the-page':["!n.classList.contains('fvLimits')","true",'look/opened.js'],
  'part-hides-what-is-unread':['o.limits=data.image.limits;','','look/opened.js'],
@@ -181,7 +189,7 @@ const plants={
  'move-with-reduced-motion':["if(calm()||!ms)","if(!ms)",'look/move.js'],
  'move-swallows-a-busy-moment':["gone+=passed(own,now);","gone+=now-own.last;own.last=now;",'look/move.js'],
  'move-waits-for-the-last':["  finish();\n  if(calm()","  if(calm()",'look/move.js'],
- 'pictures-then-every-row':["const shownRows=()=>list.all?","const shownRows=()=>list.all||list.way==='page'?",'look/results.js'],
+ 'pictures-then-every-row':["return list.all?near","return list.all||list.way==='page'?near",'look/results.js'],
  'more-forgotten-on-refresh':["const all=refresh&&question===list.question&&list.all;","const all=false;",'look/search.js'],
  'lines-face-lost':["Covers.faceOf(row)||linesFace(row)","Covers.faceOf(row)",'look/results.js'],
  'cover-all-at-once':["timer=0;if(running)return;","timer=0;",'look/covers.js'],
@@ -222,7 +230,7 @@ const plants={
  'pst-kept-unsaid':[" const outlook=row?.kind==='pst';"," const outlook=false;",'look/item.js'],
  'pages-called-file':["case 'rtf':case 'pages':return","case 'rtf':return",'look/item.js'],
  'sheet-name-ignored':["const named=sheet&&sheet!==text?","const named=false?",'look/item.js'],
- 'mail-row-file-date':["date:mail.date||date,","date,",'look/item.js'],
+ 'mail-row-file-date':["date:mail.date||date,","date:mail.others?date:mail.date||date,",'look/item.js'],
  'mail-row-says-greeting':["own.find(l=>!said(l.text)&&asked(l))","own.find(l=>!said(l.text)&&(asked(l)||!Number.isInteger(l.matchedByte)))",'look/item.js'],
  'mail-row-hides-others':["if(others.length){\n   const other=","if(false){\n   const other=",'look/item.js'],
  'photo-day-of-its-file':["const dayOf=row=>takenLabel(row)||dateLabel(row.changed);","const dayOf=row=>dateLabel(row.changed);",'look/item.js'],
@@ -234,7 +242,7 @@ const plants={
  'video-as-unread':["if(row.kind==='video')return t('Found by name');","",'look/item.js'],
  'video-like-a-photo':["(film?' film':'')","''",'look/results.js'],
  'meter-for-background':["$('meter').hidden=!(list.slow&&searching());","$('meter').hidden=!status.busy&&!(list.slow&&searching());",'look/search.js'],
- 'meter-ends-with-the-words':["||!!list.data?.follows&&list.settled!==list.id&&!list.error;",";",'look/search.js'],
+ 'meter-ends-with-the-words':["||!!list.data?.follows&&list.settled!==list.id&&!list.error;","||!list.slow&&!!list.data?.follows&&list.settled!==list.id&&!list.error;",'look/search.js'],
  'meter-never-ends':["if(data.id===list.id){list.settled=data.id;explain()}","if(false){}",'look/search.js'],
  'meter-ends-for-an-older-search':["if(data.id===list.id){list.settled=data.id;explain()}","{list.settled=list.id;explain()}",'look/search.js'],
  'meter-blinks-at-meaning':["list.slow=slow&&list.waiting;","list.slow=false;",'look/search.js'],
@@ -284,6 +292,28 @@ const plants={
  'cells-caption-whole-sentence':["grid.whole===true?t('All cells, without formulas'):t('Some rows and columns, without formulas'));","description);",'look/opened.js'],
  'kept-mail-shows-folder':["if(!outlook&&(row?.kind!=='mbox'||","if(!outlook&&(true||",'look/item.js'],
  'kept-mail-opens-by-keys':["if(k){tell(k.words);return}","if(k&&!k){tell(k.words);return}",'look/original.js'],
+ 'days-listed-unsaid':["if(!clue.start&&!clue.end&&!clue.newest)return null;","if(!mailbox(row)||!clue.newest)return null;",'look/item.js'],
+ 'days-listed-by-none':["if(!clue.start&&!clue.end&&!clue.newest)","if(!clue.when&&!clue.newest)",'look/item.js'],
+ 'days-changed-as-own':["{own:false,said:day&&t('Changed {day}',{day})}","{own:true,said:day}",'look/item.js'],
+ 'missing-word-unsaid':["if(words.length&&words.length<4)","if(words.length&&words.length<4&&data.content?.mode!=='both')",'look/search.js'],
+ 'poor-fit-unsaid':["if(far)out","if(false)out",'look/search.js'],
+ 'unread-unsaid-over-poor-results':["unread=gaps.length?gaps","unread=false?gaps",'look/search.js'],
+ 'less-related-like-the-rest':["near=less>0?less:n;","near=less>0&&list.tiles?less:n;",'look/results.js'],
+ 'partly-asked-with-every-search':["if(partly.key!==key){","{",'look/search.js'],
+ 'partly-of-another-filter':["if(data.id!==partly.id)return;","",'look/search.js'],
+ 'partly-said-before-the-end':["!unmet.hidden&&moreRows.hidden&&","!unmet.hidden&&",'look/results.js'],
+ 'partly-below-the-panel':["partlyEnd.textContent=end;Layout.later()","partlyEnd.textContent=end",'look/results.js'],
+ 'partly-said-twice':["&&!missed(list.data).length&&","&&",'look/results.js'],
+ 'partly-not-named-without-results':["if(line){line.querySelector('.partlyRead').textContent=partlyRead(list.data);line.hidden=!line.textContent.trim();Layout.later()}","",'look/search.js'],
+ 'partly-counted-beyond-the-filter':["partly.none||!(clues.kind","true||!(clues.kind",'look/search.js'],
+ 'partly-over-the-button':["line.hidden=!line.textContent.trim();Layout.later()","line.hidden=!line.textContent.trim()",'look/search.js'],
+ 'less-related-folded-but-chosen':["if(shown&&list.index>=shown){","if(false){",'look/results.js'],
+ 'less-related-folds-under-a-hand':["if(list.handled||first<0","if(first<0",'look/results.js'],
+ 'less-related-chosen-first':["list.ranked.filter(r=>r.less)];","list.ranked.filter(r=>r.less)].sort((a,b)=>list.ranked.indexOf(a)-list.ranked.indexOf(b));",'look/results.js'],
+ 'notes-by-any-word':["return words.every(","return words.some(",'look/notes.js'],
+ 'notes-of-the-guide':["S.spaces.filter(s=>!Guide.apart(s.id,S.current))","[...S.spaces]",'look/notes.js'],
+ 'notes-behind-the-results':["Space.overview();Layout.fold();","Space.overview();",'look/notes.js'],
+ 'notes-lead-nowhere':["Space.choose(note.space);\n","{}\n",'look/notes.js'],
 };
 const {scene,Node,html,text,tipOf,unread,photo,paper,mixed,homeSpace,keptFile,paperRow,later,NONE,laid,inside,pressTile,openSpace}=require('./scene.cjs')(plants);
 test('a photo says when and near which town it was taken',()=>{
@@ -335,6 +365,8 @@ test('the moving line stays until the last results are here, by meaning and by l
  says('settled',first);assert.equal(moves(),true);
  s.run('fetchPage(0)');s.answer([s.row('/h/a.txt')],{follows:true});assert.equal(moves(),true,'the pictures are still out');
  says('settled');assert.equal(moves(),false);
+ // Nor is a word called missing before the last ones are here.
+ s.ask('miete');s.answer([s.row('/h/a.txt')],{nowhere:['miete'],follows:true});assert.equal(s.els.searchedInstead.hidden,true);
 });
 test('folders of the same name are told apart by their nearest differing parents, the whole path on pointing',()=>{
  const s=scene(),panel=s.els.panel;
@@ -377,7 +409,7 @@ test('a file with a password and one that is not on this computer say so in two 
  s.answer([s.row('/h/a/Protokoll 1.pdf',unread('failed encrypted with a password')),s.row('/h/b/Protokoll 2.pdf',{found_by:'name',has_record:false,outcome:'not on this machine'}),
   s.row('/h/c/Protokoll 3.odt',{found_by:'name',has_record:false,outcome:'waiting'}),s.row('/h/d/Protokoll 4.docx',unread('failed not a readable docx'))]);
  // That each has its sign is asked above.
- ['Password needed','Stored elsewhere','',''].forEach((words,i)=>{const sign=s.run('list').mounted.get(i).querySelector('.state');if(sign)assert.equal(sign.textContent,words)});
+ ['Password needed','Stored elsewhere','Not read yet',''].forEach((words,i)=>{const sign=s.run('list').mounted.get(i).querySelector('.state');if(sign)assert.equal(sign.textContent,words)});
 });
 // The part of a file under its row (look/opened.js). `stand` lets the movement come to rest.
 const stand=s=>s.run('Move.finish()'),opened=s=>s.run('list.opened&&list.opened.row.file.name.split(".")[0]');
@@ -409,7 +441,7 @@ test('equal names in folders of equal names show the parents that differ, also a
   s.answer([dated('/h/Copper/Filed/Proof.jpg'),...Array.from({length:11},(_,i)=>dated('/h/Blatt '+i+'.txt'))],{more:true,next:12,total:13});
   s.answer([dated('/h/Willow/Filed/Proof.jpg',{copies:[]})],{from:12,next:13,total:13});
   const [typed]=s.rows();
-  assert.equal(typed.aside,'Copper / Filed, 5 January 2022');assert.equal(typed.tip,'/h/Copper/Filed/Proof.jpg\n2 copies');
+  assert.match(typed.aside,/^Copper \/ Filed, .*5 January 2022$/);assert.equal(typed.tip,'/h/Copper/Filed/Proof.jpg\n2 copies');
   assert.match(typed.said,/Copper \/ Filed.*2 copies.*Changed 5 January 2022/);
  }
 });
@@ -453,7 +485,7 @@ test('a row holds no folder and no day of its own accord; the whole path and the
  s.answer([s.row('/h/Copper/Last.txt')],{from:3,next:4,total:4});
  assert.deepEqual(s.rows().map(r=>r.aside),[null,null,null,null]);
  assert.deepEqual(s.rows().map(r=>r.tip),['/h/Copper/Filed/Proof.jpg\n2 copies','/h/Mail.eml\nOriginal subject\n2 copies','/h/Untimed.jpg\n2 copies','/h/Copper/Last.txt']);
- for(const [q,day] of [['proof 2022','5 January 2022'],['proof january','5 January 2022'],['proof januar 2022','5 January 2022'],['proof 2023',null],['proof march',null],['proof 5',null]]){
+ for(const [q,day] of [['proof 2022','Changed 5 January 2022'],['proof january','Changed 5 January 2022'],['proof januar 2022','Changed 5 January 2022'],['proof 2023',null],['proof march',null],['proof 5',null]]){
   s.ask(q);s.answer([dated('/h/Copper/Filed/Proof.jpg')]);assert.equal(s.rows()[0].aside,day,q);
  }
 });
@@ -468,9 +500,54 @@ test('a document says its own day beside its name, both days where it reads two 
  assert.equal(show('retainer',of(['2014-04-24'],'Bonn, 24.4.2014',{lines:[{line:2,text:'Bonn,  24.4.2014 retainer',matchedByte:17}]})),null,'the line below says it');
  assert.equal(show('retainer 2022',of(['2014-04-24'],'Bonn, 24.4.2014'))[0],'24 April 2014');
  assert.equal(s.rows()[0].aside,'24 April 2014','not the day its file was changed beside it');
- s.run("deskClues.applied=()=>({when:'2022'})");
- assert.equal(show('retainer',of(['2014-04-24'],'Bonn, 24.4.2014')),null);
- assert.equal(s.rows()[0].aside,'5 January 2022','a filter by day goes by the day the file was changed');
+ // "Choose dates" with none chosen yet is no list by days.
+ s.run("deskClues.applied=()=>({when:'custom',start:null,end:null})");assert.equal(show('retainer',of(['2014-04-24'],'Bonn, 24.4.2014'))[0],'24 April 2014');
+ show('retainer',s.row('/h/Case/Other.pdf',{changed:'2022-01-05T12:00:00Z'}));assert.equal(s.els.results.querySelector('.apart'),null);
+});
+test('in a list by days every row says the day it stands by: its own, else that it is the day of the change',()=>{
+ const s=scene(),by=clue=>s.run('deskClues.applied=()=>('+JSON.stringify(clue)+')'),apart=()=>s.els.results.querySelectorAll('.apart').map(n=>[n.textContent,n.dataset.tip??null]);
+ const day=(d,line)=>({dated:{days:[d],line}}),letter=(name,more)=>s.row('/h/Case/'+name,{changed:'2026-12-26T12:00:00Z',...more}),june=day('2024-06-06','Bonn, 6 June 2024');
+ by({newest:true});s.ask('letter');
+ s.answer([letter('Letter.pdf',june),letter('Reply.pdf'),s.row('/h/Case/Scan.pdf',{changed:'2026-12-25T12:00:00Z',...day('2023-02-01')}),s.row('/h/a.txt',{changed:null})]);
+ assert.deepEqual(apart(),[['6 June 2024','In the file: “Bonn, 6 June 2024”'],['Changed 26 December 2026',null],['1 February 2023','From 1 February 2023']]);
+ // Taken in by the day it was changed: that one stands there, not a day outside of those asked for.
+ by({when:'month',start:'2026-11-27',end:'2026-12-26'});s.ask('letter 2');s.answer([letter('Letter.pdf',june),letter('Reply.pdf',day('2026-12-01'))]);
+ assert.deepEqual(apart().map(a=>a[0]),['Changed 26 December 2026','1 December 2026']);
+ by({when:'custom',start:'2024-06-06',end:null});s.ask('letter 3');s.answer([letter('Letter.pdf',june)]);
+ assert.deepEqual(apart().map(a=>a[0]),['6 June 2024'],'the first day asked for is among them');
+ // Here a day is said though its name says it, too: the days stand under one another.
+ s.ask('letter 4');s.answer([letter('2024-06-06.pdf',{dated:{days:['2024-06-06'],named:true}})]);assert.deepEqual(apart().map(a=>a[0]),['6 June 2024']);
+ // A mail says its day once, and one without any the day its file was changed.
+ by({newest:true});s.ask('photos');
+ s.answer([s.row('/h/Mail/1.msg',{kind:'msg',title:'Photos',changed:'2026-01-05T10:00:00Z',...day('2025-11-27'),lines:[{line:2,text:'From: Ada <ada@x.example> · 2025-11-27'}]}),
+  s.row('/h/Mail/2.msg',{kind:'msg',title:'Pictures',changed:'2026-01-05T10:00:00Z',lines:[{line:2,text:'From: Ada <ada@x.example>'}]})]);
+ assert.deepEqual(apart().map(a=>a[0]),['27 November 2025','Changed 5 January 2026']);
+ s.answer([letter('Letter.pdf',june)],{daysFollow:true});assert.match(s.els.count.textContent,/Some files still stand by the day they were changed/);
+});
+test('a mailbox in a list by days stands by a mail and never by its own change',()=>{
+ const s=scene(),apart=()=>s.els.results.querySelectorAll('.apart').map(n=>n.textContent);
+ const box=(name,date,more)=>s.row('/h/Mail/'+name,{kind:'mbox',changed:'2026-12-26T12:00:00Z',lines:[{line:4,text:'the photos',matchedByte:4}],sources:[{first:4,last:5,mail:{number:1,subject:name,from:'Ada <ada@x.example>',date}}],...more});
+ s.run('deskClues.applied=()=>({newest:true})');s.ask('photos');
+ s.answer([box('a.mbox','2025-11-27'),box('b.mbox',null),box('c.mbox',null,{lines:[],sources:[],dated:{days:['2026-10-01']}})]);
+ assert.deepEqual(apart(),['27 November 2025','No date','1 October 2026']);
+});
+test('a mailbox found by its name unfolds and opens at a mail of the days asked for',()=>{
+ const s=scene(),job=()=>s.sent.filter(m=>m.kind==='read').at(-1).job;
+ const box=()=>s.row('/h/Mail/Archive.mbox',{kind:'mbox',found_by:'name',has_record:true,opening:{outcome:'full'}});
+ s.run("deskClues.applied=()=>({when:'custom',start:'2024-06-01',end:null})");s.ask('archive');s.answer([box()]);
+ s.key('Enter');assert.deepEqual([...job().days],['2024-06-01',null]);
+ readBack(s,'Delivery on Friday',{from:9,mail:{line:9}});stand(s);assert.match(s.els.results.querySelector('.openedWords').textContent,/Delivery on Friday/);
+ assert.equal(s.run('Layout.wish(theSearch().rows[0]).at.line'),9);
+ // None of those days in it: that is said.
+ s.ask('archive 2');s.answer([box()]);s.key('Enter');s.window.letter({kind:'reading',id:job().id,ticket:job().ticket,error:'No mail in this mailbox is from these days.'});stand(s);
+ assert.match(s.els.results.querySelector('.openedSaid').textContent,/No mail in this mailbox is from these days/);
+});
+test('a day its name says is not said again beside it, and photos and mails say theirs in their own words',()=>{
+ const s=scene(),apart=row=>{s.ask('photos');s.answer([row]);return [s.els.results.querySelectorAll('.apart').map(n=>n.textContent).join(' | '),/Dated/.test(s.rows()[0].said)]};
+ const dated={days:['2024-06-06']},of=(name,more)=>s.row('/h/Case/'+name,{changed:'2026-12-26T12:00:00Z',dated,...more});
+ assert.deepEqual(apart(of('2024-06-06 Letter.pdf',{dated:{...dated,named:true}})),['',false]);
+ assert.deepEqual(apart(of('a.jpg',{kind:'picture',taken:'2024-06-06'})),['',false]);
+ assert.deepEqual(apart(of('1.msg',{kind:'msg',title:'Photos',lines:[{line:2,text:'From: Ada <ada@x.example> · 2024-06-06'}]})),['6 June 2024',false]);
 });
 test('a saved mail is known by its subject, sender and day, not by the number in its file name',()=>{
  const s=scene();s.ask('photos');
@@ -480,6 +557,9 @@ test('a saved mail is known by its subject, sender and day, not by the number in
  assert.deepEqual(s.rows().map(r=>[r.name.textContent,r.lead]),[['Photos from the weekend','From Gareth Price'],['Photos from the weekend','the photos are attached'],['A2.eml','From: Ada <ada@x.example> … more photos']]);
  assert.equal(s.rows()[0].aside,'27 November 2025','two mails of one subject: when, and below it from whom, once');assert.equal(s.rows()[2].aside,null);
  assert.match(s.rows()[0].tip,/msg0341\.eml/);
+ // Found by words that don't say whose they are, two of one subject name their senders.
+ s.ask('attached');s.answer(['Gareth Price','Ada Lind'].map((who,i)=>s.row('/h/Mail/B'+i+'.eml',{kind:'mail',title:'Photos from the weekend',lines:[{line:5,text:'attached at last',matchedByte:0},{line:2,text:'From: '+who+' <a@x.example> · 2025-11-27'}]})));
+ assert.deepEqual(s.rows().map(r=>r.aside),['Gareth Price, 27 November 2025','Ada Lind, 27 November 2025']);
  s.ask('msg0341');const kept={kind:'mail',title:'Photos from the weekend'};
  s.answer([s.row('/h/Mail/2025-11-27 msg0341.eml',{...kept,lines:[]}),s.row('/h/Mail/2025-12-01 msg0341.eml',{...kept,found_by:'name',lines:[]})]);
  assert.deepEqual(s.rows().map(r=>r.name.textContent),['2025-11-27 msg0341.eml','2025-12-01 msg0341.eml'],'asked for by its file name, it keeps it');
@@ -1199,7 +1279,7 @@ test('a line of a mailbox names its mail: subject, sender and day',()=>{
   s.row('/h/Mail/Old.mbox',{kind:'mbox',lines:[{line:2,text:'Nachzahlung',sourceJump:'k',matchedByte:0}],sources:[{jump:'k',line:2,mail:{number:1,subject:'',from:'<a@example.de>'}}]})]);
  const rows=s.rows();
  assert.equal(rows[0].name.textContent,'Nebenkosten 2018');
- assert.match(rows[0].tip,/^\/h\/Mail\/Archive\.mbox\nFrom Hausverwaltung Seeblick$/);assert.equal(rows[0].aside,null);
+ assert.match(rows[0].tip,/^\/h\/Mail\/Archive\.mbox\nFrom Hausverwaltung Seeblick$/);assert.equal(rows[0].aside,'3 May 2019','a mail always says its day');
  assert.doesNotMatch(rows[0].tip,/verwaltung@/);
  assert.equal(rows[1].name.textContent,'(no subject)');
  assert.match(rows[1].tip,/From a@example\.de$/);
@@ -1214,7 +1294,7 @@ test('a mail in a big Inbox shows its subject and the day it was sent, never the
   sources:[{jump:'a',line:2655,mail:reply},{jump:'b',line:2584,mail:first}]})]);
  const row=s.els.results.querySelector('.row');
  assert.equal(row.querySelector('.topic').textContent,'AW: Wasserschaden Küche – Termin Gutachter','the subject is the name she recognises');
- assert.equal(row.querySelector('.apart'),null,'no day unasked');
+ assert.equal(row.querySelector('.apart').textContent,'12 November 2025');
  const day=d=>s.run(`dateLabel('${d}T12:00:00')`);
  assert.ok(row.attrs['aria-label'].includes(day('2025-11-12')));assert.ok(!row.attrs['aria-label'].includes(day('2025-12-20')),'the day the mailbox file changed says nothing about the mail');
  assert.match(row.querySelector('.lead').textContent,/^der Gutachter kommt .* — Also here: Wasserschaden Küche$/,'the line holding her words comes first; the other mail that matches is the extra a narrow row cuts first');
@@ -1227,6 +1307,9 @@ test('a mail in a big Inbox shows its subject and the day it was sent, never the
  // A mail saved as a file of its own was copied here later than it was sent.
  const f=scene();f.ask('photos 2025');f.answer([f.row('/h/Mail/1.msg',{kind:'msg',title:'Photos',changed:'2026-01-05T10:00:00Z',lines:[{line:2,text:'From: Ada <ada@x.example> · 2025-11-27'}]})]);
  assert.equal(f.rows()[0].aside,'27 November 2025');
+ // No line of the answer holds the day it was sent, and it is known all the same.
+ f.ask('photos');f.answer([f.row('/h/Mail/1.msg',{kind:'msg',title:'Photos',changed:'2026-01-05T10:00:00Z',dated:{days:['2025-11-27']},lines:[{line:9,text:'the photos',matchedByte:4}]})]);
+ assert.deepEqual(f.els.results.querySelectorAll('.apart').map(n=>n.textContent),['27 November 2025']);
  // Found by words far below its first lines, it doesn't say when it was sent; the day it was copied here is not told instead.
  const g=scene(),body=(n,kind='mail')=>g.row('/h/Mail/'+n+'.'+kind,{kind,title:'Photos',changed:'2026-01-05T10:00:00Z',lines:[{line:9,text:'the photos '+n,matchedByte:4}]});
  for(const words of ['photos','photos 2026']){g.ask(words);g.answer([body('a'),body('b','msg')]);assert.deepEqual(g.rows().map(r=>r.aside||''),['',''],words)}
@@ -1808,6 +1891,45 @@ test('a search without a result says that some files were read only in part',()=
  assert.doesNotMatch(said({}),/part of/);assert.doesNotMatch(said({'cut chars':1,exact:false}),/part of/,'not of an index that can’t say');
  s.run("setRoute('names')");assert.doesNotMatch(said({'cut chars':1}),/part of/,'names were searched whole');
 });
+test('which files were read only in part is said where a search ends without what was looked for, and asked for only then',()=>{
+ const s=scene(),kind=s.run('deskClues');let clues={};kind.applied=()=>clues;
+ const covers={exact:true,folders_incomplete:0,folders_not_seen:0,'cut chars':3},content={mode:'words',not_covered:covers};
+ const asked=()=>s.sent.filter(m=>m.kind==='partly').map(m=>m.ask),end=()=>{const p=s.run('partlyEnd');return p.hidden?'':p.textContent};
+ const above=()=>s.els.searchedInstead.hidden?'':s.els.searchedInstead.textContent,none=()=>s.els.results.querySelector('.none').querySelector('p').textContent;
+ const tell=(told,id=asked().at(-1).id)=>s.window.letter({kind:'partly',id,...told}),mail=(name,since)=>({name,since});
+ const rows=(n,more={})=>Array.from({length:n},(_,i)=>({...paper(s,'N'+i),...more}));
+ // More rows wait: not the end, and nothing is asked. All of them stand there: said, first how many, then which.
+ s.ask('miete');s.answer(rows(12),{content});assert.deepEqual([end(),asked().length],['',0]);
+ s.run('moreRows').click();assert.equal(end(),'Only part of 3 files was read, the rest is not found.');assert.equal(asked().length,1);
+ s.run('globalThis.grown=0;{const l=Layout.later;Layout.later=()=>{grown++;l()}}');
+ tell({mails:[mail('Archive.mbox','2023-10-01')],others:2,alone:null});
+ assert.equal(end(),'Only mails from 1 October 2023 on were read in “Archive.mbox”. Only part of 2 other files was read.');
+ assert.equal(s.run('grown'),1,'and the panel makes room for a second line');
+ // Known by now for every search of this index, and said once: above, where a word is in no file.
+ s.ask('miete zebra');s.answer(rows(2),{content,nowhere:['zebra']});
+ assert.equal(above(),'No file read here has “zebra”. Only mails from 1 October 2023 on were read in “Archive.mbox”. Only part of 2 other files was read.');
+ assert.equal(end(),'');assert.equal(asked().length,1);
+ // Not while meaning is still to come.
+ s.ask('miete 2');s.answer(rows(2),{content,follows:true});assert.equal(end(),'');s.run('list.settled=list.id;explain()');assert.match(end(),/^Only mails from/);
+ // Another filter asks again; an answer to the one before is not taken, and a refused one leaves the number.
+ clues={kind:'documents'};s.ask('miete 3');s.answer(rows(2),{content});assert.equal(asked().length,2);assert.equal(JSON.stringify(asked()[1].clues),'{"kind":"documents"}');
+ assert.equal(end(),'','the number is of all folders, not of this filter');
+ tell({mails:[mail('Old.mbox','2020-01-01')],others:0,alone:null},asked()[0].id);tell({error:'x'});assert.match(end(),/^Only part of 3 files/);
+ tell({mails:[],others:1,alone:'server.log'});assert.equal(end(),'Only part of “server.log” was read.');
+ tell({mails:[mail('Office.pst',null)],others:0,alone:null});assert.equal(end(),'Only the newest mails were read in “Office.pst”.','Outlook’s own file, whose days can’t be told');
+ clues={kind:'pdf'};s.ask('miete 4');s.answer(rows(2),{content});tell({mails:[],others:0,alone:null});assert.equal(end(),'','what the filter leaves aside is not missed');
+ clues={space:1};s.ask('miete 5');s.answer(rows(1),{content});s.ask('miete 6');s.answer(rows(1),{content});assert.equal(asked().length,5,'a Space can hold others by now');
+ // The page without results learns it in place.
+ clues={};s.ask('aquobex');s.answer([],{content,names_searched:true,name_matches:0});assert.match(none(),/[.] Only part of 3 files was read, the rest is not found[.]$/);
+ const button=s.els.results.querySelector('.none').querySelector('button');s.run('grown=0');tell({mails:[mail('Archive.mbox','2023-10-01')],others:0,alone:null});assert.equal(s.run('grown'),1,'and the button stays in sight');
+ assert.match(none(),/[.] Only mails from 1 October 2023 on were read in “Archive[.]mbox”[.]$/);assert.equal(s.els.results.querySelector('.none').querySelector('button'),button,'nothing else is drawn anew');
+ clues={start:'2020-01-01',end:'2020-12-31'};s.ask('aquobex 2');s.answer([],{content,names_searched:true,name_matches:0});assert.doesNotMatch(none(),/Only/,'not known yet');
+ tell({mails:[mail('Archive.mbox','2023-10-01')],others:0,alone:null});assert.match(none(),/Only mails from 1 October 2023 on/);
+ // A place kept free for the sentence takes the button no air.
+ assert.match(fs.readFileSync(path.join(__dirname,'../look/results.css'),'utf8'),/[.]none h1[+][.]bar,[.]none h1[+]p\[hidden\][+][.]bar[{]margin-top/);
+ // Nothing was cut: nothing is said or asked.
+ const before=asked().length;s.ask('miete 7');s.answer(rows(2),{content:{mode:'words',not_covered:{...covers,'cut chars':0}}});assert.deepEqual([end(),asked().length],['',before]);
+});
 test('an image that can’t be shown stands in the line with its name and why',()=>{
  const s=scene();s.ask('hafen');s.answer([...Array.from('PPP',(c,i)=>photo(s,'Hafen'+i)),paper(s,'T')]);
  const tell=(i,error,lost=null)=>s.window.letter({kind:'preview',id:s.run('pages.id'),ticket:s.run('list.rows['+i+'].ticket'),page:1,small:'tile',error,lost,why:null}),face=i=>s.run('list').mounted.get(i).querySelector('.face');
@@ -2019,6 +2141,79 @@ test('the pin of a mailbox’s row means the mail it was found by, whose card sa
  assert.match(said.name.textContent,/^Rent 2\.2024Anna Beispiel, .*2024$/u);assert.match(said.name.attrs['aria-label'],/Anna Beispiel/u);
  assert.equal(said.node.querySelector('.cardSays'),null,'a mail without words says no folder instead');
 });
+test('a word no file has is named, what has little to do with the question waits behind its own button, and what is not read is said',()=>{
+ const s=scene(),line=()=>s.els.searchedInstead.hidden?'':s.els.searchedInstead.textContent,more=()=>s.run('moreRows'),shown=()=>s.run('shownRows()');
+ const rows=(near,less)=>[...Array.from({length:near},(_,i)=>paper(s,'N'+i)),...Array.from({length:less},(_,i)=>({...paper(s,'L'+i),less:true}))];
+ const none={mode:'both',not_covered:{exact:true,waiting:160,recognition:{waiting:0,failed:0}}};
+ s.ask('miete zebrafinch');s.answer(rows(3,20),{nowhere:['zebrafinch'],less:20,content:none});
+ assert.equal(line(),'No file read here has “zebrafinch”. 160 files aren’t read yet');assert.deepEqual(s.els.searchedInstead.querySelectorAll('button').map(b=>b.textContent),['160 files aren’t read yet'],'what is not read opens what can be done about it');
+ assert.equal(shown(),3);assert.equal(more().textContent,'Show 20 less related');assert.equal(more().attrs['aria-label'],'Show 20 less related results');
+ more().click();assert.equal(shown(),23);assert.equal(more().hidden,true);
+ // First all that have to do with it, then the rest.
+ s.ask('miete');s.answer(rows(12,9),{less:9,content:none});
+ assert.equal(line(),'','every word is there, and the first ones fit');assert.equal(shown(),8);assert.equal(more().textContent,'Show more 4');
+ more().click();assert.equal(shown(),12);assert.equal(more().textContent,'Show 9 less related');more().click();assert.equal(shown(),21);
+ // The arrow goes on the same way.
+ s.ask('miete 2');s.answer(rows(2,3),{less:3});for(let i=0;i<2;i++)s.key('ArrowDown');assert.equal(s.run('list.index'),2);assert.equal(shown(),5);
+ // Nothing fits: the closest stand there at once, and that they are no more.
+ s.ask('qqzzxy');s.answer(rows(0,20),{nowhere:['qqzzxy'],less:20});
+ assert.equal(line(),'No file read here has “qqzzxy”. These are the closest.');assert.equal(shown(),8);assert.equal(more().textContent,'Show 12 less related');
+ s.ask('so annoyed');s.answer(rows(0,2),{less:2});assert.equal(line(),'Nothing really fits. These are the closest.');
+ s.ask('a b c');s.answer(rows(1,0),{nowhere:['aa','bb','cc']});assert.equal(line(),'No file read here has “aa”, “bb” or “cc”.');
+ // Said once the search by meaning has answered too, and the page without results says it itself.
+ s.ask('later');s.answer(rows(1,0),{nowhere:['later'],follows:true});s.run('list.settled=list.id;explain()');assert.match(line(),/“later”/);
+ s.ask('gone');s.answer([],{nowhere:['gone']});assert.equal(line(),'');
+});
+test('in a list by days too the first result that fits is chosen, and the newest that hardly fits comes last',()=>{
+ for(const images of [0,3]){
+  const s=scene();s.ask('miete');
+  s.answer([{...paper(s,'L1'),less:true},paper(s,'N1'),{...paper(s,'L2'),less:true},...Array.from({length:images},(_,i)=>photo(s,'P'+i)),paper(s,'N2')],{less:2});
+  assert.equal(s.run('list.tiles'),images);
+  if(!images)assert.equal(s.run('list.rows[list.index].file.name.split(".")[0]'),'N1');
+  assert.equal(s.run('list.rows.slice(list.tiles).map(r=>r.file.name.split(".")[0]).join()'),'N1,N2,L1,L2');
+ }
+});
+test('images with little to do with the question are no part of the line on top',()=>{
+ const s=scene();s.ask('miete');s.answer([paper(s,'T'),...['A','B','C'].map(n=>photo(s,n)),{...photo(s,'D'),less:true}],{less:1});
+ assert.equal(s.run('list.tiles'),3);
+});
+test('where an image folds away what hardly fits, no folded row stays chosen, and none folds under a hand',()=>{
+ const poor=s=>['L1','L2','L3'].map(n=>({...paper(s,n),less:true})),at=s=>s.run('[list.index,shownRows(),list.tiles,[...list.mounted.keys()].join()]');
+ const said=v=>JSON.parse(JSON.stringify(v));
+ // The image comes a moment later, or with the answer.
+ let s=scene();s.ask('temple');s.answer(poor(s),{less:3});assert.deepEqual(said(at(s)),[0,3,0,'0,1,2']);
+ looks(s,[alike(s,'P')]);assert.deepEqual(said(at(s)),[0,1,1,'0']);assert.equal(s.run('moreRows').textContent,'Show 3 less related');
+ s=scene();s.ask('temple');s.answer(poor(s),{less:3,alike:[alike(s,'P')]});assert.deepEqual(said(at(s)),[0,1,1,'0']);
+ // Nothing by words at first, then all that is known by meaning, asked again in place.
+ s=scene();s.ask('temple');s.answer([]);assert.equal(s.run('list.all'),false);
+ // Somebody went down to the second one: it stays, and so does what stood there.
+ s=scene();s.ask('temple');s.answer(poor(s),{less:3});s.key('ArrowDown');looks(s,[alike(s,'P')]);
+ assert.equal(s.run('list.rows[list.index].file.name.split(".")[0]'),'L2');assert.equal(s.run('shownRows()'),4);
+});
+test('what the person wrote in their Spaces is found above the files and leads to its place',()=>{
+ const s=scene(),text=(id,words,more={})=>({id,kind:'text',page:0,at:[100,200],ink:0,wide:200,text:words,...more});
+ const tell=(more={})=>s.window.letter({...homeSpace([keptFile('x',{strokes:[text(3,'Ask Renner about the zebrafinch',{page:1})]}),
+   keptFile('q',{handle:'s:2',name:'Lease.pdf',excerpt:true,passage:{words:'the zebrafinch may stay',page:2},space:2}),keptFile('z',{handle:'s:3',state:'left-out',said:{note:'zebrafinch secret'}})]),
+  spaces:[{id:1,name:'Home'},{id:2,name:'Renner'}],grounds:[{space:2,strokes:[text(1,'Zebrafinch reminder:\nask Renner'),text(2,'milk')]}],drew:0,...more});
+ const notes=()=>s.els.ownNotes.hidden?[]:s.els.ownNotes.querySelectorAll('.ownNote').map(n=>n.textContent);
+ tell();s.ask('zebrafinch renner');s.answer([]);
+ assert.deepEqual(notes(),['Ask Renner about the zebrafinchKept.pdf in Home','Zebrafinch reminder: ask RennerRenner'],'every word, the present Space first');
+ s.ask('zebrafinch');s.answer([]);assert.equal(notes().length,3);assert.ok(!notes().join().includes('secret'));
+ s.ask('milk zebrafinch');s.answer([]);assert.deepEqual(notes(),[]);
+ s.ask('');assert.deepEqual(notes(),[]);
+ s.ask('reminder');s.answer([]);const went=[];s.window.went=went;s.run('Surface.bringBox=b=>window.went.push(b)');
+ assert.equal(s.run('Layout.isOpen()'),true);s.els.ownNotes.querySelectorAll('.ownNote')[0].click();
+ assert.equal(s.run('Layout.isOpen()'),false,'the results step aside, or the note stays behind them');
+ assert.equal(s.run('Shelf.S.current'),2);assert.equal(went.length,1);assert.equal(went[0].x,10);
+ // Only the Space in front is asked for, and so are the notes; with another one in front the same words are asked anew.
+ s.run("$('clueFolder').value='space';Space.choose(1);deskClues.restore({space:1})");s.ask('zebrafinch');s.answer([]);assert.deepEqual(notes(),['Ask Renner about the zebrafinchKept.pdf in Home']);
+ s.run('Layout.fold();Space.choose(2)');assert.equal(s.run('deskClues.applied().space'),2);assert.equal(s.run('Layout.isOpen()'),false,'nobody opened them');s.answer([]);assert.equal(notes().length,2);
+ s.run('deskClues.reset(false)');s.ask('reminder');s.answer([]);
+ // Taken away meanwhile.
+ tell({grounds:[],current:2});assert.deepEqual(notes(),[]);
+ // The guide's lesson is none of the person's own.
+ s.run('Guide.apart=(a,b)=>a===2');tell({current:1});s.ask('stay zebrafinch');s.answer([]);assert.deepEqual(notes(),[]);
+});
 test('in the empty search field a blank plays on or pauses what is open; beside words, or with nothing to play, it is a blank',()=>{
  const s=scene();let n=0,there=true;s.window.FileView.again=()=>there&&!!++n;const blank=more=>{const e={prevented:false};s.key(' ',{preventDefault(){e.prevented=true},...more});return e};
  assert.ok(blank().prevented);assert.equal(n,1);assert.ok(blank({repeat:true}).prevented);assert.equal(n,1,'held down it is one press');
@@ -2031,4 +2226,10 @@ test('a video found by its name is not said to be out of reach, and Play opens i
   const box=s.els.results.querySelector('.openedSaid'),b=box.querySelector('button');assert.equal(/found by name only/.test(box.textContent),!plays);assert.equal(b.textContent,plays?'Play':'Open original');
   if(plays){b.click();assert.equal(s.large(),'harbour.webm')}
  }
+});
+test('files that came in while a search was on its way are searched too once it is over, though no other status comes',()=>{
+ const s=scene(),which=()=>s.run('list.id');s.ask('rent');const first=which();
+ s.window.letter({...s.status,index:{...s.status.index,commit:4}});assert.equal(which(),first,'one at a time');s.turn();assert.equal(which(),first,'still on its way');
+ s.answer([]);s.turn();const then=which();assert.notEqual(then,first,'nothing was found: asked again');assert.equal(s.run('list.question'),'rent');
+ s.answer([]);s.turn();s.turn();assert.equal(which(),then,'and once');
 });

@@ -11,13 +11,15 @@
 #intro .pick .path{flex:0 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* What leads to a folder gives way first; a very long name of the folder itself goes on in the next line. */
 #intro .path .nameHead{flex-shrink:9999}#intro .path .nameTail{flex:0 1 auto;min-width:0;text-align:start;white-space:pre-wrap;overflow-wrap:anywhere}
+#intro .pick.within button{visibility:hidden}
+#intro .keptFiles{margin:0;padding:10px 0;border-radius:0;text-align:start;background:none}
 .places,.onlyPlaces{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px;margin:14px 0 12px}
 :is(.places,.onlyPlaces,#examples) button{min-height:28px;padding:5px 11px;border:1px solid var(--rule);border-radius:99vw;font-size:var(--text-note)}
-/* The ring: a sign that something waits or runs. It fills as far as the reading is; the number stands beside it. */
+/* The ring: a sign that something waits or runs. It fills as far as the reading is; words only where it needs a person. */
 .ring{position:relative;min-width:32px;padding-inline:7px;color:var(--accent)}
 .ring::before{content:"";width:10px;height:10px;border:2px solid;border-right-color:transparent;border-radius:50%;transform:rotate(45deg)}
 .ring.paused::before{border-color:var(--muted);border-right-color:transparent}
-.ring:is(.share,.turns)::before,.ring:is(.share,.turns)::after{content:"";order:-1;width:14px;height:14px;border:0;transform:none;-webkit-mask:radial-gradient(closest-side,transparent calc(100% - 3px),currentColor calc(100% - 2.5px));mask:radial-gradient(closest-side,transparent calc(100% - 3px),currentColor calc(100% - 2.5px))}
+.ring:is(.share,.turns)::before,.ring:is(.share,.turns)::after{content:"";order:-1;width:14px;height:14px;border:0;transform:none}
 .ring:is(.share,.turns)::before{z-index:1;background:conic-gradient(currentColor calc(var(--share)*360deg),transparent 0)}
 /* Under the filled part the open ring, in the same place. While something is read a pale light goes round in it, paler
    than the share and behind it: work goes on, and nothing is claimed of how far. Four steps a second: each costs a
@@ -25,21 +27,37 @@
 .ring:is(.share,.turns)::after{margin-left:-21px;border-radius:50%;background:var(--rule)}
 .ring.turns::after{background:conic-gradient(var(--rule) 15%,color-mix(in srgb,currentColor 55%,var(--rule)) 60%,var(--rule));animation:goesRound calc(var(--pace-open)*15) steps(24) infinite}
 @keyframes goesRound{to{transform:rotate(1turn)}}
-.ring.paused{color:var(--muted)}
-.ringSaid{font-size:var(--text-small);font-variant-numeric:tabular-nums;color:var(--sub)}.ringSaid:empty{display:none}
+/* Beside a run that goes on for hours these steps were most of what an open window cost. Nobody looks at them while
+   another window is in front. */
+.elsewhere .wheel.turns,.elsewhere .ring.turns::after{animation-play-state:paused}
+.ring.paused{color:var(--muted)}.ring.must{color:var(--alert)}.ring[aria-expanded=true]{background:var(--hover)}
+.ringSaid{font-size:var(--text-small);font-variant-numeric:tabular-nums;color:var(--sub)}.ring.must .ringSaid{color:inherit;font-weight:500}.ringSaid:empty{display:none}
 /* Where little room is left, what is typed needs it: the ring shows it alone. So beside a long name of the Space,
    and in a narrow window over results. */
 #find .search{container:bar/inline-size}@container bar (max-width:385px){.ringSaid{display:none}}
 @media(max-width:760px){#work:not(.home) .ringSaid{display:none}}
 .ring .mark{display:none;position:absolute;top:6px;right:6px;width:7px;height:7px;border-radius:50%;background:var(--alert)}
 .ring.needs .mark{display:block}.ring.needs::before{border-right-color:currentColor}
+/* What one waits for, in the one pop-up of all signs (look/waiting.js): kind by kind, then what can be done about it. */
+.waitRows{list-style:none;margin:10px 0 0;padding:0}.waitRows li{display:flex;align-items:center;gap:11px;min-height:34px;border-top:1px solid var(--rule)}
+.waitRows li>span{flex:1;min-width:0;font-weight:500;color:var(--ink)}.waitRows li>em{font-style:normal;text-align:end;font-variant-numeric:tabular-nums}.waitRows li.later>span{font-weight:400;color:var(--sub)}
+.waitRows li>svg{flex:none;width:15px;height:15px;color:var(--accent);stroke-width:2.4}
+.waitActs{display:flex;flex-wrap:wrap;gap:4px;margin:8px -8px -6px}.waitActs:empty{display:none}.waitActs .offered{margin-inline-start:8px}.waitActs .end{margin-inline-start:auto}
+/* The small ring beside a kind, a file or a download: as full as that is, where it is known. */
+/* This one and the ring are drawn as a band. */
+.wheel,.ring:is(.share,.turns)::before,.ring:is(.share,.turns)::after{-webkit-mask:radial-gradient(closest-side,transparent calc(100% - 3px),currentColor calc(100% - 2.5px));mask:radial-gradient(closest-side,transparent calc(100% - 3px),currentColor calc(100% - 2.5px))}
+.wheel{flex:none;width:15px;height:15px;border-radius:50%;background:conic-gradient(var(--accent) calc(var(--share,0)*360deg),var(--rule) 0)}
+.wheel.turns{background:conic-gradient(var(--rule) 15%,var(--accent) 85%,var(--rule));animation:goesRound calc(var(--pace-open)*15) steps(24) infinite}
+/* The other signs that open it: what isn't read yet in the line above the results, at a file, and at a download. */
+.waitSign{display:inline-flex;align-items:center;gap:6px;min-height:26px;padding:2px 8px;font:inherit;font-weight:500;color:inherit;text-align:start}.waitSign:is(:hover,[aria-expanded=true]){background:var(--hover)}
+#searchedInstead .waitSign{margin-inline-start:-4px;padding-inline:5px;align-items:baseline;text-decoration:underline dotted;text-underline-offset:3px}
 /* Nothing typed: no status line, nor room for one. */
 #work.home .meta{display:none}
 /* One short line: the first of #line that has something to say, what must be acted on before a question. Over results
    the only question is the one about meaning. Folded, look/layout.css leaves what must be acted on. */
 #line>p,#examples{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:2px 6px;max-width:46rem;margin:0 auto;font-size:var(--text-note);color:var(--sub);text-align:center}
 #line button{min-height:28px;padding:3px 8px;font-size:var(--text-note);font-weight:500;color:var(--accent)}
-#line>p>span{min-width:0;margin-right:6px;overflow-wrap:anywhere;font-weight:500;color:var(--ink)}
+#line small{min-width:0;font-size:inherit;overflow-wrap:anywhere}#line>p>span{min-width:0;margin-right:6px;overflow-wrap:anywhere;font-weight:500;color:var(--ink)}
 #line>.must:not([hidden])~p,#line>.ask:not([hidden])~.ask,#work.home #meaningOffer,#work:not(.home) .ask,#work:not(.start) #examples{display:none}
 /* Examples: three quiet pills under the field of the start page. With something kept they would cover it. */
 #examples{gap:8px}#examples button{padding-inline:14px}#examples button:hover{color:var(--ink)}

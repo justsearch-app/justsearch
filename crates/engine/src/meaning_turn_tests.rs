@@ -49,6 +49,7 @@ fn waiting(engine: &mut Engine, limit: usize) -> Result<Vec<Vec<u8>>> {
         turn,
         long: VecDeque::new(),
         summary_bytes: 0,
+        replaced: None,
     };
     let mut keys = Vec::new();
     while keys.len() < limit {
@@ -112,6 +113,7 @@ fn a_page_of_ineligible_rows_yields_before_another_page_is_read() -> Result<()> 
         turn: Turn::Listed,
         long: VecDeque::new(),
         summary_bytes: 0,
+        replaced: None,
     };
     for key in &listing[..Page::FIRST] {
         assert!(ledger.save_try(
@@ -187,6 +189,7 @@ fn photos_get_their_part_from_the_first_long_file_on() -> Result<()> {
             turn: if number == 4 { Turn::Long } else { turn },
             long: VecDeque::new(),
             summary_bytes: 0,
+            replaced: None,
         };
         for at in order.into_iter().take(if number == 4 { 2 } else { 6 }) {
             let (key, _) = ledger.next_waiting()?.ok_or(damage("a file is missing"))?;
@@ -297,6 +300,7 @@ fn actual_full_ledger_passes_prefix_and_preferred_boundaries_to_the_stage() -> R
         turn: Turn::ShortFirst,
         long: VecDeque::new(),
         summary_bytes: 0,
+        replaced: None,
     };
     assert!(
         ledger.spread_prefixes(),
@@ -314,5 +318,40 @@ fn actual_full_ledger_passes_prefix_and_preferred_boundaries_to_the_stage() -> R
         !ledger.listed_preferred(&b),
         "preferred must end before other folders"
     );
+    Ok(())
+}
+
+#[test]
+fn words_read_while_vectors_wait_leave_few_pieces() -> Result<()> {
+    let options = Options {
+        // Each file is a commit of its own.
+        commit_bytes: 1,
+        ..Options::default()
+    };
+    let mut engine = Engine::on_disk(Arc::new(MemoryDisk::new()), options)?;
+    let source = GeneratedSource {
+        files: 60,
+        changed: 0,
+    };
+    full(&mut engine, 1, false)?;
+    let out = &mut std::io::sink();
+    let mut folders = [Folder {
+        id: 1,
+        path: b"/letters".to_vec(),
+        seen: true,
+        complete: true,
+    }];
+    engine.folder_row(&folders[0])?;
+    engine.walk(0, &mut folders[0], &source, out)?;
+    engine.commit(out)?;
+    let mut pending = std::mem::take(&mut engine.read_plan).ordered(1);
+    assert_eq!(pending.len(), 60);
+    let slice = engine.slice.clone().ok_or_else(|| damage("no slice"))?;
+    slice.work(WorkStage::Reading, 4);
+    let mut none = |_: &mut Engine, _: Duration, _: &mut dyn Write| Ok(());
+    engine.read_slice(&folders, &source, 0, &mut pending, true, &mut none, out)?;
+    assert!(pending.is_empty());
+    let pieces = engine.writer.reader().pieces()?.len();
+    assert!(pieces <= CROWDED, "{pieces}");
     Ok(())
 }

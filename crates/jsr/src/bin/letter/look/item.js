@@ -31,7 +31,7 @@ const monthNames=['en','de'].flatMap(l=>['long','short'].map(month=>Array.from({
  new Intl.DateTimeFormat(l,{month}).format(new Date(2026,i,15)).replace('.','').toLocaleLowerCase())));
 function askedDay(raw,words=theSearch().question){
  const d=raw?new Date(raw):null,clue=deskClues.applied();if(!d||!Number.isFinite(+d))return false;
- if(clue.when||clue.newest)return true;
+ if(clue.start||clue.end||clue.newest)return true;
  const said=wordsIn(String(words||'').toLocaleLowerCase());
  const years=said.filter(w=>/^(19|20)\d\d$/.test(w)),months=said.map(w=>monthNames.find(m=>m.includes(w))?.indexOf(w)).filter(i=>i!==undefined);
  return years.length+months.length>0&&(!years.length||years.includes(String(d.getFullYear())))&&(!months.length||months.includes(d.getMonth()));
@@ -39,9 +39,18 @@ function askedDay(raw,words=theSearch().question){
 // The day a photo was taken, as its camera noted, comes before the day its file was changed.
 const takenLabel=row=>row.taken?dateLabel(row.taken+'T12:00:00'):'';
 const dayOf=row=>takenLabel(row)||dateLabel(row.changed);
-// The day a document says of itself; both of them where it reads two ways: "9 June or 6 September 2014".
-function writtenDay(row){
- const days=(row.dated?.days||[]).map(d=>dateLabel(d+'T12:00:00')).filter(Boolean),[a,b]=days;
+// In a list by days: the day this row stands by. Its own, where it has one and that is in the days asked for;
+// else the day it was changed, and that is said. A mailbox never stands by a change: only its mails have days.
+function listedDay(row){
+ const clue=deskClues.applied(),own=row.dated?.days[0];if(!clue.start&&!clue.end&&!clue.newest)return null;
+ if(own&&(!clue.start||own>=clue.start)&&(!clue.end||own<=clue.end))return {own:true,said:dateLabel(own+'T12:00:00')};
+ if(mailbox(row))return {own:false,said:mailSubject(row)===null?'':t('No date')};
+ const day=dateLabel(row.changed);return {own:false,said:day&&t('Changed {day}',{day})};
+}
+// The day a file is of, where its name doesn't say it; both of them where it reads two ways: "9 June or 6 September
+// 2014". That of a photo or of a mail its row shows is said in their own words.
+function writtenDay(row,mail){
+ const days=(row.taken||mail?.date||row.dated?.named?[]:row.dated?.days||[]).map(d=>dateLabel(d+'T12:00:00')).filter(Boolean),[a,b]=days;
  return b?t('{a} or {b}',{a:a.slice(-5)===b.slice(-5)?a.slice(0,-5):a,b}):a||'';
 }
 function photoWords(row){
@@ -301,9 +310,12 @@ function drawnOrNot(row,data){
  return harmed.has(key)!==was;
 }
 const noPhotoReader=t('JustSearch can’t show iPhone photos (HEIC) on this computer. Found by name and date only.');
+// A recording waits to be heard only where the speech model is here; one that nothing decodes waits for nothing.
+const unheard=row=>!!row.opening?.unheard&&Progress.kinds(status).some(k=>k.kind==='listening'&&k.left&&k.able);
 function nameOnly(row){
  if(harmed.has(versionOf(row)))return HARMED;
  const o=row.opening,x=o?.outcome||row.outcome||'';
+ if(unheard(row))return t('Not read yet. Found by name so far.');
  if(o?.text)return t('Begins “{words}”',{words:o.text});
  if(o?.recognition?.no_photo_reader)return noPhotoReader;
  if(o?.recognition?.waiting)return t('This scan is not read yet. Found by name so far.');
@@ -357,7 +369,7 @@ function namedResult(row,f,folder){
  const excerpt=w?(w.pages?t('{first}; page {page}: {next}',{first:w.lines[0],page:w.pages[1],next:w.lines[1]}):t('{first}; next line: {next}',{first:w.lines[0],next:w.lines[1]})):cells?cells.map(([c,v])=>t('Cell {cell}: {value}',{cell:c,value:compact(v)})).join('; '):f.lead;
  // Its lead may say the day already.
  const date=f.date&&!(row.taken&&excerpt.includes(f.date))&&(f.mail?.date?t('Sent {day}',{day:f.date}):row.taken?t('Taken {day}',{day:f.date}):t('Changed {day}',{day:f.date}));
- const own=writtenDay(row);
+ const own=writtenDay(row,f.mail);
  return spokenClues([f.topic,f.kind,excerpt,f.detail,folder,f.phrase,own&&t('Dated {day}',{day:own}),date,row.file.full]);
 }
 // Narrower than the search grammar: the row can prove two whole, simple
@@ -449,6 +461,17 @@ const Item=(()=>{
  };
  // Not there now: nothing can be opened, kept or compared. `row.now` is what a result turned out to be.
  const lost=row=>['gone','away','left-out'].includes(row?.now);
+ // Where files of lost cards are now, each {name,elsewhere:{name,parent,full}}: the folder, or the new name where one was only
+ // called something else, and the whole places for pointing. earlier: it is an earlier version, said on its card.
+ function foundSaid(list,earlier=false){
+  const all=[...new Map(list.map(f=>[f.elsewhere.full,f])).values()],parents=[...new Set(all.map(f=>f.elsewhere.parent||''))],one=all.length===1&&all[0];
+  const tip=one?one.elsewhere.full:parents.join('\n'),n=new Set(list.map(f=>f.elsewhere.full+(f.mail?.print||''))).size,mails=list.every(f=>f.mail);
+  if(one&&!one.mail&&one.elsewhere.name!==one.name){const name=one.elsewhere.name;return {n,tip,words:earlier?t('An earlier version is called “{name}”',{name}):t('1 file was found again as “{name}”',{name})}}
+  const folder=foldersOf(all[0].elsewhere).at(-1)||parents[0],folders=num(parents.length);
+  return {n,tip,words:earlier?t('An earlier version is in “{folder}”',{folder})
+   :parents.length>1?mails?t('{n} mails were found again in {folders} folders',{n:num(n),folders}):t('{n} files were found again in {folders} folders',{n:num(n),folders})
+   :mails?many(n,'{n} mail was found again in “{folder}”','{n} mails were found again in “{folder}”',{folder}):many(n,'{n} file was found again in “{folder}”','{n} files were found again in “{folder}”',{folder})};
+ }
  // Looking for one by its name: the search as Layout.restore takes it.
  const sought=f=>({question:f.mail?f.mail.subject||senderName(f.mail.from):stemOf(f.name),route:'files',clues:{},chosen:null,scroll:0,open:true});
  // Why a found file shows no words: a sign, and the sentence for pointing. What only the person can change is said in
@@ -456,7 +479,7 @@ const Item=(()=>{
  function wordless(row,worded){
   const x=row.opening?.outcome||row.outcome||'',r=row.opening?.recognition;
   if(worded||row.opening?.text||row.found_by==='meaning'||r?.no_photo_reader)return null;
-  const sign=x===passwordOutcome?'lock':x==='not on this machine'?'away':x==='waiting'||r?.waiting||x.startsWith('unopened reading')?'clock':
+  const sign=x===passwordOutcome?'lock':x==='not on this machine'?'away':x==='waiting'||r?.waiting||unheard(row)||x.startsWith('unopened reading')?'clock':
     r?.failed||/^(failed |over |died$|unopened )/u.test(x)||x==='no-text'&&row.kind!=='picture'?'alert':'';
   return sign?{sign,words:{lock:t('Password needed'),away:t('Stored elsewhere')}[sign]||'',more:nameOnly(row)}:null;
  }
@@ -483,7 +506,7 @@ const Item=(()=>{
  // Everything that can be done with one, always with these words and in this order, whoever offers it.
  // null is a line between two groups. A name that depends on the item is a function of what it is.
  const ORDER=[
-  ['words',t('Keep the selected words')],['open',is=>is.passage?t('Open at this passage'):Commands.name('open')],['original',()=>Commands.name('original')],['folder',()=>Commands.name('folder')],['find',t('Find in this file')],null,
+  ['there',is=>is.elsewhere?.earlier?t('Use the earlier version'):t('Use it there')],['words',t('Keep the selected words')],['open',is=>is.passage?t('Open at this passage'):Commands.name('open')],['original',()=>Commands.name('original')],['folder',()=>Commands.name('folder')],['find',t('Find in this file')],null,
   ['keep',t('Keep in the Space')],['takeOut',t('Take out of the Space')],['move',movedTo],['group',t('Group')],null,
   ['quote',t('Copy with source')],['subject',t('Copy subject')],['path',t('Copy path')],['place',t('Copy short path and page')],['properties',t('File properties')],null,
   ['compare',()=>Commands.name('compare')],['against',is=>t('Compare with {file}',{file:is.other})],['stop',t('Stop comparing')],
@@ -498,7 +521,8 @@ const Item=(()=>{
   return {id,icon:FIRST[id],name:typeof name==='function'?name():name,more:kept?.words||'',run:run[id]};
  }
  // can: what the place that asks can do now, {open(){…}, path(){…}}; move is a list of [name, what it does, whether the Space is a new one].
- // is: {passage, other: the name of the one to compare with, keys: those that work where the menu is}. For Menu.open.
+ // is: {passage, other: the name of the one to compare with, elsewhere: where its file is now, keys: those that work where the
+ // menu is}. For Menu.open.
  function actions(can,is={}){
   const out=[];let line=false;
   for(const one of ORDER){
@@ -506,9 +530,9 @@ const Item=(()=>{
    const [id,name]=one,does=can[id];if(!does||!does.length&&Array.isArray(does))continue;
    if(line){out.push(null);line=false}
    if(id==='move'){for(const [to,run,fresh] of does)out.push([name(to,fresh),run]);continue}
-   out.push([typeof name==='function'?name(is):name,does,is.keys?.includes(id)?{key:Commands.key(KEYS[id]||id)}:{}]);
+   out.push([typeof name==='function'?name(is):name,does,is.keys?.includes(id)?{key:Commands.key(KEYS[id]||id)}:id==='there'?{tip:is.elsewhere?.full}:{}]);
   }
   return out;
  }
- return {STATES,lost,sought,wordless,names,first,place,movedTo,actions};
+ return {STATES,lost,foundSaid,sought,wordless,names,first,place,movedTo,actions};
 })();

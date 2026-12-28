@@ -31,6 +31,27 @@ fn place_rows(engine: &Engine) -> Result<Vec<(Vec<u8>, Place)>> {
         .collect()
 }
 
+/// A folder with one file of this name.
+struct One(&'static str, Vec<u8>);
+impl Source for One {
+    fn events(
+        &self,
+        _: &Folder,
+        _: &Options,
+    ) -> Result<Box<dyn Iterator<Item = Result<SourceEvent>> + '_>> {
+        Ok(Box::new(std::iter::once(Ok(SourceEvent::File(
+            SourceFile {
+                path: self.0.into(),
+                size: self.1.len() as u64,
+                mtime: 1,
+            },
+        )))))
+    }
+    fn open(&self, _: &Folder, _: &[u8]) -> std::io::Result<Input> {
+        Ok(Input::Generated(self.1.clone()))
+    }
+}
+
 fn first_place(engine: &Engine) -> Result<(Vec<u8>, Place)> {
     place_rows(engine)?
         .into_iter()
@@ -142,6 +163,7 @@ fn ledger<'a>(engine: &'a mut Engine, out: &'a mut dyn Write) -> MeaningLedger<'
         turn: Turn::Listed,
         long: VecDeque::new(),
         summary_bytes: 0,
+        replaced: None,
     }
 }
 
@@ -366,26 +388,8 @@ fn search_scope_respects_nested_path_parts() -> Result<()> {
 /// meaning ledger test would not catch missing code rows or a parked engine prefix.
 #[test]
 fn a_committed_partial_book_is_findable_on_both_real_search_paths() -> Result<()> {
-    struct Book(Vec<u8>);
-    impl Source for Book {
-        fn events(
-            &self,
-            _: &Folder,
-            _: &Options,
-        ) -> Result<Box<dyn Iterator<Item = Result<SourceEvent>> + '_>> {
-            Ok(Box::new(std::iter::once(Ok(SourceEvent::File(
-                SourceFile {
-                    path: b"book.txt".to_vec(),
-                    size: self.0.len() as u64,
-                    mtime: 1,
-                },
-            )))))
-        }
-        fn open(&self, _: &Folder, _: &[u8]) -> std::io::Result<Input> {
-            Ok(Input::Generated(self.0.clone()))
-        }
-    }
-    let source = Book(
+    let source = One(
+        "book.txt",
         (0..66)
             .map(|n| format!("section{n:02} ").repeat(200))
             .collect::<Vec<_>>()
@@ -460,5 +464,215 @@ fn a_committed_partial_book_is_findable_on_both_real_search_paths() -> Result<()
                 <= last_served
         );
     }
+    Ok(())
+}
+
+#[test]
+fn by_meaning_too_a_mailbox_is_found_by_the_mails_of_the_days_asked_for() -> Result<()> {
+    // As a mailbox is read: each mail with its subject, its sender and its day.
+    let mail = |subject: &str, date: &str, word: &str| {
+        let words = format!("{word} ").repeat(600);
+        format!("{subject}\nFrom: Ada · {date}\n{words}\n")
+    };
+    let old = mail("Old", "2019-05-03", "alder");
+    let new = mail("New", "2024-06-12", "birch");
+    let map = |start: usize, mail: &str, n: usize, date: &str| {
+        let (first, words) = ((n - 1) * 1000, 600);
+        format!(
+            "{start} {} {start} {} {} {} {n} {date} {first} {} {words}\n",
+            start + mail.len() - 1,
+            start + 3,
+            start + 10,
+            start + 13,
+            first + 700
+        )
+    };
+    let map = map(0, &old, 1, "2019-05-03") + &map(old.len(), &new, 2, "2024-06-12");
+    let source = One("Box.mbox", format!("{old}{new}").into_bytes());
+    let disk = Arc::new(MemoryDisk::new());
+    let options = Options::default();
+    let mut e = Engine::on_disk(disk.clone(), options.clone())?;
+    e.run(&[PathBuf::from(ROOT)], &source, &mut std::io::sink())?;
+    let (place, row) = first_place(&e)?;
+    let served = row.served.ok_or(damage("missing mailbox"))?;
+    // The reader of this folder makes plain text of it; its map of the mails comes with it here.
+    let bytes = e.writer.reader().record(&served.record)?;
+    let bytes = bytes.ok_or(damage("missing record"))?;
+    let record = jsr_record::Record::read(&bytes, bytes.len(), None)?;
+    let mut parts = record.parts;
+    parts.push(jsr_record::Part {
+        name: crate::messages::PART,
+        bytes: map.as_bytes(),
+    });
+    parts.sort_by_key(|part| part.name);
+    let read = jsr_record::Key {
+        fingerprint: record
+            .fingerprint
+            .try_into()
+            .map_err(|_| damage("fingerprint"))?,
+        kind: record.kind,
+        form: record.form,
+        given: record.given,
+        maker: b"mbox 14",
+        bounds: record.bounds,
+    };
+    let read = jsr_record::encode(&read, &parts)?;
+    let key = jsr_record::Record::read(&read, read.len(), None)?.key;
+    keep(&mut e, key, &read)?;
+    let (_, before) = first_place(&e)?;
+    let mut with_mails = before.clone();
+    decide::whole_version(
+        &mut with_mails,
+        served.fingerprint.clone(),
+        key.into(),
+        served.lengths,
+    )?;
+    e.put(&place, Some(&before), Some(&with_mails), None, None)?;
+    e.commit(&mut std::io::sink())?;
+    let served = with_mails.served.ok_or(damage("missing mailbox"))?;
+    let version = served.meaning_version()?;
+    let text = &format!("{old}{new}");
+    let group = groups(text).next().ok_or(damage("missing group"))?;
+    let second = text.find("birch").ok_or(damage("missing second mail"))?;
+    // The mail of 2019 is what is asked for word by word, that of 2024 comes near it.
+    let mut vectors = Vec::new();
+    for passage in &group.passages {
+        let middle = usize::midpoint(passage.range.start, passage.range.end);
+        let near = usize::from(middle > second);
+        let mut vector = vec![0.0; DIMENSIONS];
+        vector[near] = 1.0;
+        vectors.extend(vector);
+    }
+    let count = group.passages.len();
+    assert!(count > 2, "each mail fills passages of its own");
+    let key = group_key(version.fingerprint, group.given)?;
+    let record = Vectors {
+        maker: MAKER,
+        sources: group.sources,
+        numbers: DIMENSIONS as u32,
+        vectors,
+        tokens: vec![2; count],
+        notes: None,
+    };
+    let bytes = record
+        .encode(version.fingerprint)
+        .map_err(|e| damage(e.0))?;
+    keep(&mut e, &key, &bytes)?;
+    serve_kept(&mut e)?;
+    let index = crate::Index::reader(Reader::open(disk, options.store())?)?;
+    let mut question = vec![0.0; DIMENSIONS];
+    (question[0], question[1]) = (0.8, 0.6);
+    let day = |days: i128| days * 86_400_000_000_000 + 43_200_000_000_000;
+    let own = crate::OwnTime {
+        first: day(18_019),
+        last: day(19_886),
+        alone: true,
+    };
+    let own = Arc::new(crate::OwnTimes::from([(place, own)]));
+    let found = |from: Option<i128>, to: Option<i128>, exact| -> Result<Vec<String>> {
+        let filter = crate::SearchFilter {
+            changed_from: from,
+            changed_to: to,
+            own: Some(own.clone()),
+            ..crate::SearchFilter::default()
+        };
+        let mails = filter.mails();
+        let within = crate::Within {
+            allowed: None,
+            mails: mails.as_ref(),
+        };
+        let hits = index.search_meaning_filtered(&question, MAKER, "alder", 5, exact, within)?;
+        // Which of the two mails is shown.
+        let words = hits.0.iter().map(|hit| {
+            let holds = |word| hit.lines.iter().any(|line| line.text.contains(word));
+            format!("{} {}", holds("alder"), holds("birch"))
+        });
+        Ok(words.collect())
+    };
+    for exact in [true, false] {
+        assert_eq!(found(None, None, exact)?, ["true false"]);
+        let june = (Some(day(19_875)), Some(day(19_904)));
+        assert_eq!(found(june.0, june.1, exact)?, ["false true"]);
+        let between = found(Some(day(19_000)), Some(day(19_100)), exact)?;
+        assert!(between.is_empty(), "no mail of those days: {between:?}");
+    }
+    Ok(())
+}
+
+fn earlier(engine: &mut Engine) -> Result<Vec<Vec<u8>>> {
+    let (key, _) = first_place(engine)?;
+    MeaningLedger {
+        engine,
+        out: &mut std::io::sink(),
+        folders: Vec::new().into_iter(),
+        page: None,
+        turn: Turn::Listed,
+        long: VecDeque::new(),
+        summary_bytes: 0,
+        replaced: None,
+    }
+    .earlier_groups(&key)
+}
+
+/// A file changes, by the hour or by the day: its vectors of before are found by the run that
+/// read the change and by a later one, however often it changed since, until they are forgotten.
+#[test]
+fn the_vectors_from_before_a_change_are_found_until_they_are_forgotten() -> Result<()> {
+    const DAY: i128 = 86_400_000_000_000;
+    let disk = Arc::new(MemoryDisk::new());
+    let read = |personal: bool, day: i128, text: &str| -> Result<Engine> {
+        let options = Options {
+            now: Some((20_000 + day) * DAY),
+            ..Options::default()
+        };
+        let mut engine = Engine::on_disk(disk.clone(), options)?;
+        engine.personal_form = personal;
+        let source = One("mail.txt", text.as_bytes().to_vec());
+        engine.run(&[PathBuf::from(ROOT)], &source, &mut std::io::sink())?;
+        Ok(engine)
+    };
+    let mut engine = read(true, 0, "one")?;
+    let (_, place) = first_place(&engine)?;
+    let (_, before, bytes) = vector(&engine, &place, 0)?;
+    keep(&mut engine, &before, &bytes)?;
+    serve_kept(&mut engine)?;
+    drop(engine);
+    let found = std::slice::from_ref(&before);
+
+    let mut engine = read(true, 0, "one two")?;
+    assert_eq!(earlier(&mut engine)?, found, "in the same run");
+    drop(engine);
+    // Of another length each time: a file of the same size and time is not read again.
+    let longer = |n: usize| format!("one two{}", " more".repeat(n));
+    for n in 1..=6 {
+        let mut engine = read(true, 1, &longer(n))?;
+        assert_eq!(engine.readers_run, 1);
+        assert_eq!(earlier(&mut engine)?, found, "change {n}");
+    }
+    let mut engine = read(true, 1, &longer(6))?;
+    assert!(engine.replaced.is_empty());
+    assert_eq!(earlier(&mut engine)?, found, "nothing changed since");
+    drop(engine);
+
+    let mut engine = read(true, 9, &longer(6))?;
+    assert_eq!(earlier(&mut engine)?, Vec::<Vec<u8>>::new(), "forgotten");
+    Ok(())
+}
+
+/// An index of the person's own making keeps no notes; the run that reads the change knows.
+#[test]
+fn an_index_without_notes_finds_the_vectors_of_this_run_s_changes() -> Result<()> {
+    let mut engine = Engine::on_disk(Arc::new(MemoryDisk::new()), Options::default())?;
+    let read = |engine: &mut Engine, text: &str| {
+        let source = One("mail.txt", text.as_bytes().to_vec());
+        engine.run(&[PathBuf::from(ROOT)], &source, &mut std::io::sink())
+    };
+    read(&mut engine, "one")?;
+    let (_, place) = first_place(&engine)?;
+    let (_, before, bytes) = vector(&engine, &place, 0)?;
+    keep(&mut engine, &before, &bytes)?;
+    serve_kept(&mut engine)?;
+    read(&mut engine, "one two")?;
+    assert_eq!(earlier(&mut engine)?, [before]);
     Ok(())
 }

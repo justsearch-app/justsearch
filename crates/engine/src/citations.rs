@@ -186,6 +186,8 @@ pub struct CitationQuery {
     pub integers: Vec<RangeInclusive<u64>>,
     /// Times the question names: a mail of such a day holds their words.
     pub times: Vec<AskedTime>,
+    /// Of a mailbox only the mails of these days.
+    pub mails: Option<crate::MailDays>,
     /// The kind of answer the question asks for ("wann": a day, "wie viel":
     /// a sum): the largest of that kind a line holds, if any (`WordList::answering`).
     pub answer: Option<fn(&str) -> Option<u64>>,
@@ -278,6 +280,7 @@ pub struct CompiledQuery<'a> {
     little: u32,
     /// The question asks for the newest mail.
     newest: bool,
+    pub(crate) mails: Option<&'a crate::MailDays>,
     answer: Option<fn(&str) -> Option<u64>>,
 }
 
@@ -363,6 +366,7 @@ impl CitationQuery {
             times,
             little,
             newest: roles.contains(&WordRole::Newest),
+            mails: self.mails.as_ref(),
             answer: self.answer,
         }
     }
@@ -2218,6 +2222,7 @@ mod tests {
             },
             integers: Vec::new(),
             times: Vec::new(),
+            mails: None,
         }
     }
 

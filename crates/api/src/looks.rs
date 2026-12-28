@@ -2,11 +2,12 @@
 //! words say nothing of it, or a video that shows it (README, "Pictures by what they show").
 //! Only suggestions, after every file the question's words, places and times find.
 use crate::{Error, Moment, NamePage, NameSearch, Request, SearchError};
-use jsr_engine::{FRAMES, LookOptions, plant};
+use jsr_engine::{LookOptions, plant};
 pub use jsr_look::DIMENSIONS;
 use jsr_look::{Failure, Passage, Runner, alike};
+use jsr_scans::film;
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     sync::{Arc, Mutex, OnceLock, PoisonError, mpsc},
     time::{Duration, Instant},
 };
@@ -26,13 +27,21 @@ const NEAR: f32 = 0.05;
 const APART: f32 = 0.067;
 /// The mean direction of 87 outdoor photos and 26 scanned pages, none of a person's own.
 const ORDINARY: &[u8; DIMENSIONS * 4] = include_bytes!("ordinary.f32le");
-/// Pictures remembered between two states of an index, about 30 MB.
-const KEPT: usize = 100_000;
+/// Looks remembered between two states of an index, about 90 MB. An index with more of its own keeps
+/// them all: beyond this only what it doesn't hold goes.
+const KEPT: usize = 300_000;
 
 /// A picture, whose page is 1, or one frame of a video.
 type Shown = (Content, u32);
-/// What the looks kept in an index say, by content: a look never changes.
-type Kept = HashMap<Shown, Option<Arc<[u8]>>>;
+/// What the looks kept in an index say of one content: a look never changes. A picture has one, a
+/// video one for each of its frames.
+struct Seen {
+    looks: Vec<Option<Arc<[u8]>>>,
+    /// The state of an index that was asked for all of them. What it had none of it will never have,
+    /// the next one may.
+    asked: Option<u64>,
+}
+type Kept = HashMap<Content, Seen>;
 static KEEP: OnceLock<Mutex<Kept>> = OnceLock::new();
 
 /// Whether the question may ask for what a picture shows: words that are not quoted.
@@ -100,6 +109,34 @@ fn ordinary(direction: &Direction) -> f32 {
     products.map(|(v, m)| v * f32::from_le_bytes(*m)).sum()
 }
 
+fn unseen(looks: usize) -> Seen {
+    Seen {
+        looks: vec![None; looks],
+        asked: None,
+    }
+}
+
+/// Of an index with more than is remembered nothing goes that it holds: the search is about to need it.
+fn forget_others(keep: &mut Kept, here: &[Content]) {
+    let here: HashSet<_> = here.iter().collect();
+    keep.retain(|content, _| here.contains(content) && !plant("looks-forget-what-is-asked"));
+}
+
+/// Which looks of these contents to ask this state of the index for: once for each it may have.
+fn wanted(keep: &Kept, here: &[Content], state: u64) -> Vec<Shown> {
+    let mut wanted = Vec::new();
+    for content in here {
+        let Some(seen) = keep.get(content) else {
+            continue;
+        };
+        if seen.asked != Some(state) || plant("looks-asked-again") {
+            let missing = (1..).zip(&seen.looks).filter(|(_, look)| look.is_none());
+            wanted.extend(missing.map(|(n, _)| (*content, n)));
+        }
+    }
+    wanted
+}
+
 impl NameSearch<'_> {
     /// Read the looks this state of the index has and the program has not seen yet.
     pub fn looks(&self) -> Result<(), Error> {
@@ -111,20 +148,38 @@ impl NameSearch<'_> {
     }
 
     fn read_looks(&self, keep: &mut Kept) -> Result<(), Error> {
-        // One without a look yet may get it in the next state.
-        let pictures = self.picture_contents().iter().map(|content| (*content, 1));
-        let frames = self
-            .videos()
-            .flat_map(|(_, video)| (1..=FRAMES).map(|n| (video.content, n)));
-        let new: Vec<Shown> = pictures
-            .chain(frames)
-            .filter(|shown| !matches!(keep.get(shown), Some(Some(_))))
-            .collect();
-        if keep.len() + new.len() > KEPT {
-            keep.clear();
+        let index = &self.index.index;
+        let known = keep.len();
+        for content in self.picture_contents() {
+            keep.entry(*content).or_insert_with(|| unseen(1));
         }
-        for (shown, look) in new.iter().zip(self.index.index.looks(&new)?) {
-            keep.insert(*shown, look.map(Arc::from));
+        let (videos, records): (Vec<_>, Vec<_>) = self
+            .videos()
+            .filter(|(_, video)| !keep.contains_key(&video.content))
+            .map(|(_, video)| (video.content, video.record.clone()))
+            .unzip();
+        for (video, seconds) in videos.into_iter().zip(index.video_seconds(&records)?) {
+            let all = film::frames(seconds.unwrap_or(0.0));
+            keep.insert(video, unseen(all as usize));
+        }
+        let pictures = self.picture_contents().iter().copied();
+        let here: Vec<_> = pictures
+            .chain(self.videos().map(|(_, video)| video.content))
+            .collect();
+        if keep.len() > known && keep.values().map(|seen| seen.looks.len()).sum::<usize>() > KEPT {
+            forget_others(keep, &here);
+        }
+        let state = u64::from_str_radix(&self.index.at[..16], 16).unwrap_or_default();
+        let wanted = wanted(keep, &here, state);
+        for ((content, n), look) in wanted.iter().zip(index.looks(&wanted)?) {
+            if let Some(seen) = keep.get_mut(content) {
+                seen.looks[*n as usize - 1] = look.map(Arc::from);
+            }
+        }
+        for content in &here {
+            if let Some(seen) = keep.get_mut(content) {
+                seen.asked = Some(state);
+            }
         }
         Ok(())
     }
@@ -155,16 +210,14 @@ impl NameSearch<'_> {
         // A copy shows nothing new.
         let mut seen = std::collections::BTreeSet::new();
         for (hit, content) in self.pictures_with_contents().filter(|_| pictures) {
-            let look = keep.get(&(*content, 1)).and_then(Option::as_ref);
+            let look = keep.get(content).and_then(|seen| seen.looks[0].as_ref());
             let like = look.and_then(|look| alike(direction, look));
             shown.push((hit, None));
             found.push(like.filter(|_| hit.allowed(&filter) && seen.insert(*content)));
         }
         for (hit, video) in self.videos().filter(|_| videos) {
-            let frames: Vec<_> = (1..=FRAMES)
-                .map(|n| keep.get(&(video.content, n)).cloned().flatten())
-                .collect();
-            let best = best_frame(direction, &frames);
+            let looks = keep.get(&video.content).map_or(&[][..], |seen| &seen.looks);
+            let best = best_frame(direction, looks);
             shown.push((hit, best.map(|(_, n)| (n, &video.record))));
             let like = best.map(|(like, _)| like);
             found.push(like.filter(|_| hit.allowed(&filter) && seen.insert(video.content)));
@@ -388,6 +441,36 @@ mod tests {
         let (like, n) = best_frame(&direction, &frames).unwrap();
         assert!(like > 0.99 && n == 3, "{like} {n}");
         assert_eq!(best_frame(&direction, &[None, None]), None);
+    }
+
+    #[test]
+    fn what_an_index_holds_is_never_forgotten_and_each_state_of_it_is_asked_once() {
+        let [picture, film, other] = [1u8, 2, 3].map(|n| [n; 32]);
+        let mut keep = Kept::from([
+            (picture, unseen(1)),
+            (film, unseen(108)),
+            (other, unseen(1)),
+        ]);
+        // The first eight came without a picture, a later one has its look.
+        keep.get_mut(&film).unwrap().looks[21] = Some(Arc::from([1u8; DIMENSIONS].as_slice()));
+        let here = [picture, film];
+        let asked = wanted(&keep, &here, 7);
+        assert_eq!(asked.len(), 1 + 107);
+        assert_eq!(
+            (asked[0], asked[1], asked[107]),
+            ((picture, 1), (film, 1), (film, 108))
+        );
+        assert!(!asked.contains(&(film, 22)));
+        keep.get_mut(&film).unwrap().asked = Some(7);
+        assert_eq!(wanted(&keep, &here, 7), [(picture, 1)]);
+        assert_eq!(
+            wanted(&keep, &here, 8),
+            asked,
+            "the next state may have more"
+        );
+        forget_others(&mut keep, &here);
+        assert_eq!(keep.len(), 2);
+        assert_eq!(keep[&film].looks.iter().flatten().count(), 1);
     }
 
     #[test]

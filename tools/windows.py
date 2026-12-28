@@ -185,12 +185,14 @@ def watchdog_stop(wdir, reason, log):
 
 
 def qemu_command(run_dir, disk, cds, serial, reboot):
+    # A run's copy is thrown away, so the machine need not wait until each write is on the disk.
+    cache = "writeback" if reboot else "unsafe"
     cmd = ["qemu-system-x86_64", "-name", f"jsr-windows,process=jsr-windows", "-machine", "q35,accel=kvm",
            "-cpu", "host,hv_relaxed,hv_spinlocks=0x1fff,hv_vapic,hv_time", "-smp", "4", "-m", "6G",
            "-nodefaults", "-nic", "none", "-vga", "std", "-display", "none", "-monitor", "none",
            "-serial", f"file:{serial}", "-rtc", "base=utc", "-run-with", "exit-with-parent=on",
            "-qmp", f"unix:{run_dir / 'qmp'},server=on,wait=off",
-           "-drive", f"file={disk},if=none,id=sys,format=qcow2,cache=writeback,discard=unmap",
+           "-drive", f"file={disk},if=none,id=sys,format=qcow2,cache={cache},discard=unmap",
            "-device", "ide-hd,drive=sys,bus=ide.0,bootindex=0"]
     for i, cd in enumerate(cds):
         cmd += ["-drive", f"file={cd},if=none,id=cd{i},media=cdrom,readonly=on,format=raw",

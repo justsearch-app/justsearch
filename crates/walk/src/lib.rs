@@ -2,7 +2,7 @@
 use std::collections::VecDeque;
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, File};
-use std::io::{self, Read};
+use std::io;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -11,14 +11,12 @@ use std::time::SystemTime;
 pub struct Bounds {
     pub depth: usize,
     pub entries: u64,
-    pub marker_read_bytes: usize,
 }
 impl Default for Bounds {
     fn default() -> Self {
         Self {
             depth: 64,
             entries: 10_000_000,
-            marker_read_bytes: 4096,
         }
     }
 }
@@ -125,6 +123,10 @@ fn availability(directory: bool, attributes: u32) -> Availability {
     }
 }
 
+fn planted(name: &str) -> bool {
+    cfg!(feature = "planted") && std::env::var("JSR_PLANT").as_deref() == Ok(name)
+}
+
 struct Frame {
     listing: Option<Listing>,
     parts: Vec<OsString>,
@@ -144,7 +146,7 @@ pub type Exclusion<'a> = dyn Fn(&[OsString], bool) -> bool + 'a;
 pub struct Walk {
     root: PathBuf,
     marker: OsString,
-    prefix: Vec<u8>,
+    own: Vec<PathBuf>,
     bounds: Bounds,
     stack: Vec<Frame>,
     statistics: Statistics,
@@ -164,9 +166,10 @@ fn listed(root: &Path, parts: &[OsString], dir: Option<&Opened>) -> PathBuf {
 }
 impl Walk {
     /// Root must be a real directory. A root open failure is an error, not an empty walk.
-    /// Marker must be one ordinary path component. Its prefix is supplied, never inferred.
-    pub fn new(root: &Path, marker: &OsStr, prefix: &[u8], bounds: Bounds) -> io::Result<Self> {
-        Self::start(root, marker, prefix, bounds, None, None)
+    /// `own` are the directories of JustSearch itself: one of them that holds a file named
+    /// `marker` or like a place's marker is excluded. Marker must be one ordinary path component.
+    pub fn new(root: &Path, marker: &OsStr, own: &[PathBuf], bounds: Bounds) -> io::Result<Self> {
+        Self::start(root, marker, own, bounds, None, None)
     }
     /// As `new` for a root the caller has opened as `opened`; every subdirectory is opened by
     /// `child` from the directory above it and read as it opened it. `root` is the intended
@@ -176,47 +179,34 @@ impl Walk {
     pub fn checked(
         root: &Path,
         marker: &OsStr,
-        prefix: &[u8],
+        own: &[PathBuf],
         bounds: Bounds,
         opened: Opened,
         child: OpenChild,
     ) -> io::Result<Self> {
-        Self::start(root, marker, prefix, bounds, Some((opened, child)), None)
+        Self::start(root, marker, own, bounds, Some((opened, child)), None)
     }
 
     /// Also checks for cancellation inside a directory listing, before any more work.
     pub fn checked_until(
         root: &Path,
         marker: &OsStr,
-        prefix: &[u8],
+        own: &[PathBuf],
         bounds: Bounds,
         opened: Opened,
         child: OpenChild,
         stop: Box<dyn Fn() -> bool>,
     ) -> io::Result<Self> {
-        Self::start(
-            root,
-            marker,
-            prefix,
-            bounds,
-            Some((opened, child)),
-            Some(stop),
-        )
+        Self::start(root, marker, own, bounds, Some((opened, child)), Some(stop))
     }
     fn start(
         root: &Path,
         marker: &OsStr,
-        prefix: &[u8],
+        own: &[PathBuf],
         bounds: Bounds,
         checked: Option<(Opened, OpenChild)>,
         stop: Option<Box<dyn Fn() -> bool>>,
     ) -> io::Result<Self> {
-        if bounds.marker_read_bytes == 0 {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "zero marker read size",
-            ));
-        }
         let mut components = Path::new(marker).components();
         if !matches!(components.next(), Some(std::path::Component::Normal(_)))
             || components.next().is_some()
@@ -235,7 +225,7 @@ impl Walk {
         let mut walk = Self {
             root: root.to_owned(),
             marker: marker.to_owned(),
-            prefix: prefix.to_vec(),
+            own: own.to_vec(),
             bounds,
             stack: Vec::new(),
             statistics: Statistics::default(),
@@ -267,44 +257,25 @@ impl Walk {
         path.extend(parts);
         path
     }
-    fn marked(&self, path: &Path) -> io::Result<bool> {
-        let ignore = cfg!(feature = "planted")
-            && std::env::var("JSR_PLANT").as_deref() == Ok("walk-ignores-place-marker");
-        if !ignore && jsr_sys::place_marker(path)?.is_some() {
-            return Ok(true);
+    /// Whether this directory is one of JustSearch's own. A marker's name alone says nothing,
+    /// for anyone can give a file that name: it only says which directories to compare.
+    fn own(&self, path: &Path) -> io::Result<bool> {
+        if planted("walk-ignores-place-marker") {
+            return Ok(false);
         }
-        let marker = path.join(&self.marker);
-        match fs::symlink_metadata(&marker) {
-            Ok(md) if md.is_file() => {
-                #[cfg(windows)]
-                {
-                    use std::os::windows::fs::MetadataExt;
-                    if jsr_sys::windows_file_unavailable(md.file_attributes()) {
-                        return Err(io::Error::other("index marker is not on this machine"));
-                    }
+        for marker in [OsStr::new(jsr_sys::PLACE_MARKER), &self.marker] {
+            match fs::symlink_metadata(path.join(marker)) {
+                Ok(md) if md.is_file() => {
+                    return Ok(
+                        planted("walk-trusts-any-marker") || jsr_sys::one_of(path, &self.own)?
+                    );
                 }
-                if self.prefix.is_empty() {
-                    return Ok(true);
-                }
-                let mut file = File::open(marker)?;
-                let mut buffer = vec![0; self.prefix.len().min(self.bounds.marker_read_bytes)];
-                for expected in self.prefix.chunks(buffer.len()) {
-                    match file.read_exact(&mut buffer[..expected.len()]) {
-                        Ok(()) => {
-                            if &buffer[..expected.len()] != expected {
-                                return Ok(false);
-                            }
-                        }
-                        Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => return Ok(false),
-                        Err(e) => return Err(e),
-                    }
-                }
-                Ok(true)
+                Ok(_) => {}
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e),
             }
-            Ok(_) => Ok(false),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
-            Err(e) => Err(e),
         }
+        Ok(false)
     }
     /// A directory of a checked walk: listed as it was opened, and checked.
     fn enter(&mut self, parts: Vec<OsString>, opened: io::Result<Opened>) -> Frame {
@@ -404,7 +375,7 @@ impl Walk {
             notices: VecDeque::new(),
             dir,
         };
-        match self.marked(&listed(&self.root, &frame.parts, frame.dir.as_ref())) {
+        match self.own(&listed(&self.root, &frame.parts, frame.dir.as_ref())) {
             Ok(true) => {
                 frame.listing = Some(Listing::Excluded);
                 frame.notices.push_back(Event::Excluded {

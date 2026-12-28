@@ -6,12 +6,13 @@ use crate::{
     identity::Item,
     original::{Listed, to_play},
     search::Rack,
+    support::{MISSING, program},
     views::within,
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
 use jsr_scans::{
     film,
-    playing::{self, About, Failed, Playing},
+    playing::{self, About, Failed, Playing, Source},
 };
 use jsr_sys::window::{Original, Port};
 use serde::Deserialize;
@@ -30,6 +31,8 @@ const PLAYERS: usize = 12;
 const ASKED: u32 = 8;
 /// A drive that is gone may never answer.
 const LOOK: Duration = Duration::from_secs(8);
+/// What plays the file is started for the first time, maybe on a computer that has much to do.
+const BEGIN: Duration = Duration::from_secs(30);
 const AWAY: &str = "This file can’t be reached. Check its drive.";
 const CHANGED: &str = "This file has changed. Search again to play it.";
 const NOT_HERE: &str = "This can’t be played here";
@@ -53,6 +56,8 @@ pub enum Ask {
         player: u32,
         run: u32,
         at: f64,
+        /// How many dots of the screen its picture is wide there.
+        wide: u32,
     },
     More {
         player: u32,
@@ -69,7 +74,7 @@ pub enum Ask {
 #[derive(Default)]
 struct Wishes {
     still: Option<f64>,
-    start: Option<(u32, f64)>,
+    start: Option<(u32, f64, u32)>,
     /// The run that parts are asked of, and how many.
     more: (u32, u32),
     stop: bool,
@@ -78,7 +83,7 @@ struct Wishes {
 
 enum Wish {
     Still(f64),
-    Start(u32, f64),
+    Start(u32, f64, u32),
     More(u32),
     Stop,
 }
@@ -88,8 +93,8 @@ impl Wishes {
         if std::mem::take(&mut self.stop) {
             return Some(Wish::Stop);
         }
-        if let Some((run, at)) = self.start.take() {
-            return Some(Wish::Start(run, at));
+        if let Some((run, at, wide)) = self.start.take() {
+            return Some(Wish::Start(run, at, wide));
         }
         if self.more.1 > 0 {
             self.more.1 -= 1;
@@ -205,8 +210,13 @@ impl Players {
                     desk.wish(|w| w.still = Some(at));
                 }
             }
-            Ask::Start { player, run, at } => {
-                start(&open, player, run, at);
+            Ask::Start {
+                player,
+                run,
+                at,
+                wide,
+            } => {
+                start(&open, player, (run, at, wide));
             }
             Ask::More { player, run } => {
                 if let Some(desk) = open.get(&player) {
@@ -240,7 +250,7 @@ impl Players {
 }
 
 /// One thing plays at a time, whatever the window asks for.
-fn start(open: &HashMap<u32, Arc<Desk>>, player: u32, run: u32, at: f64) {
+fn start(open: &HashMap<u32, Arc<Desk>>, player: u32, how: (u32, f64, u32)) {
     for (_, desk) in open.iter().filter(|(n, _)| **n != player) {
         if !jsr_engine::plant("desktop-two-play-at-once") {
             desk.wish(Wishes::halt);
@@ -248,8 +258,8 @@ fn start(open: &HashMap<u32, Arc<Desk>>, player: u32, run: u32, at: f64) {
     }
     if let Some(desk) = open.get(&player) {
         desk.wish(|w| {
-            w.start = Some((run, at));
-            w.more = (run, 0);
+            w.start = Some(how);
+            w.more = (how.0, 0);
             w.still = None;
             w.stop = false;
         });
@@ -259,7 +269,7 @@ fn start(open: &HashMap<u32, Arc<Desk>>, player: u32, run: u32, at: f64) {
 /// Whether the window may offer to play it: where the system has no programs for it, or no way to
 /// seal them off, asking says so.
 pub fn offered(path: &std::path::Path) -> bool {
-    cfg!(target_os = "linux") && crate::original::plays(path)
+    crate::original::plays(path)
 }
 
 /// The file that is played, held open.
@@ -284,8 +294,23 @@ fn said(why: Failed) -> String {
         Failed::Lacks(why) if why.starts_with("bwrap: ") => format!("{NOT_HERE}. {SHUT_IN}"),
         // What is missing on this computer, for whoever asks.
         Failed::Lacks(why) => format!("{NOT_HERE}. {why}"),
+        Failed::Open => format!("{NOT_HERE}. {SHUT_IN}"),
         Failed::Refused => NOT_HERE.into(),
     }
+}
+
+impl Played {
+    /// Its file once more, for the programs of one run.
+    fn source(&self) -> Outcome<Source> {
+        source(&self.original, &self.mine)
+    }
+}
+
+fn source(original: &Original, mine: &jsr_api::Mine) -> Outcome<Source> {
+    Ok(Source {
+        file: original.reader().map_err(|_| AWAY)?,
+        helper: program(mine.programs()).ok_or(MISSING)?,
+    })
 }
 
 impl Work {
@@ -305,16 +330,17 @@ impl Work {
         let looked = within(LOOK, move || {
             let listed = to_play(&programs, &own)?;
             let words = spoken(&listed);
-            let file = listed.original.reader().map_err(|_| AWAY)?;
-            let about = playing::about(&file).map_err(said)?;
+            let source = source(&listed.original, &listed.mine)?;
             let played = Played {
                 original: listed.original,
                 mine: listed.mine,
                 kind: listed.kind,
             };
-            Ok::<_, String>((played, about, words))
+            Ok::<_, String>((played, source, words))
         });
-        let (listed, about, words) = looked.unwrap_or_else(|| Err(AWAY.into()))?;
+        let (listed, source, words) = looked.unwrap_or_else(|| Err(AWAY.into()))?;
+        let about = within(BEGIN, move || playing::about(&source).map_err(said));
+        let about = about.unwrap_or_else(|| Err(AWAY.into()))?;
         let listed = Arc::new(listed);
         // The moment of a video that looks like the question.
         let seconds = about.seconds.unwrap_or(film::UNKNOWN_SECONDS);
@@ -334,17 +360,19 @@ impl Work {
         while let Some(wish) = self.desk.next() {
             match wish {
                 Wish::Stop => now = None,
-                Wish::Start(run, at) => {
+                Wish::Start(run, at, wide) => {
                     drop(now.take());
                     self.confirm(item, listed)?;
-                    let file = listed.original.reader().map_err(|_| AWAY)?;
+                    let source = listed.source()?;
                     if about.pictures && size.is_none() {
-                        // Its size is that of any picture in it.
+                        // Its size is that of any picture in it, and the first one is had at once.
                         let stop = || self.desk.lock().closed;
-                        let (w, h, _) = playing::still(&file, at, &stop).map_err(said)?;
+                        let still = |at| playing::still(&source, at, &stop);
+                        let (w, h, _) = still(0.0).or_else(|_| still(at)).map_err(said)?;
                         size = Some((w, h));
                     }
-                    let begun = Playing::start(&file, at, size, about.sound);
+                    let small = size.map(|size| playing::seen(size, wide));
+                    let begun = Playing::start(&source, at, small, about.sound);
                     now = Some((run, begun.map_err(|_| NOT_HERE)?));
                 }
                 Wish::More(run) => {
@@ -363,15 +391,16 @@ impl Work {
                         part.pictures.iter().map(|p| STANDARD.encode(p)).collect();
                     self.tell(
                         "part",
-                        json!({"run":run,"pictures":pictures,"sound":STANDARD.encode(&part.sound)}),
+                        json!({"run":run,"pictures":pictures,"sound":STANDARD.encode(&part.sound),
+                            "most":size.map(|(wide, _)| wide)}),
                     );
                 }
                 // While it plays, the pictures of it are the ones to be seen.
                 Wish::Still(_) if now.is_some() || !about.pictures => {}
                 Wish::Still(at) => {
                     self.confirm(item, listed)?;
-                    let file = listed.original.reader().map_err(|_| AWAY)?;
-                    match playing::still(&file, at, &|| self.desk.overtaken()) {
+                    let source = listed.source()?;
+                    match playing::still(&source, at, &|| self.desk.overtaken()) {
                         Ok((w, h, rgb)) => {
                             size = Some((w, h));
                             let png = crate::preview::encode(&rgb, w as usize, h as usize, true);
@@ -434,12 +463,12 @@ mod tests {
     fn what_was_asked_of_a_run_that_is_over_is_forgotten() {
         let mut wishes = Wishes {
             still: Some(1.0),
-            start: Some((2, 5.0)),
+            start: Some((2, 5.0, 300)),
             more: (2, 2),
             ..Wishes::default()
         };
         assert_eq!(order(&mut wishes), ["start", "more", "more", "still"]);
-        wishes.start = Some((3, 5.0));
+        wishes.start = Some((3, 5.0, 300));
         wishes.more = (3, 2);
         wishes.halt();
         assert_eq!(order(&mut wishes), ["stop"]);
@@ -448,10 +477,10 @@ mod tests {
     #[test]
     fn what_begins_to_play_ends_what_played() {
         let open = HashMap::from([(1, Arc::<Desk>::default()), (2, Arc::<Desk>::default())]);
-        start(&open, 1, 7, 0.0);
+        start(&open, 1, (7, 0.0, 300));
         assert_eq!(order(&mut open[&1].lock()), ["start"]);
         order(&mut open[&2].lock());
-        start(&open, 2, 8, 4.0);
+        start(&open, 2, (8, 4.0, 300));
         assert_eq!(order(&mut open[&1].lock()), ["stop"]);
         assert_eq!(order(&mut open[&2].lock()), ["start"]);
     }
@@ -467,10 +496,14 @@ mod tests {
     fn the_window_asks_by_number_and_handle_only() {
         let ask = |text: &str| serde_json::from_str::<Ask>(text).is_ok();
         assert!(ask(r#"{"op":"open","player":1,"handle":"1:0:0"}"#));
-        assert!(ask(r#"{"op":"start","player":1,"run":2,"at":3.5}"#));
+        assert!(ask(
+            r#"{"op":"start","player":1,"run":2,"at":3.5,"wide":600}"#
+        ));
         assert!(!ask(
             r#"{"op":"open","player":1,"handle":"a","path":"/etc/passwd"}"#
         ));
-        assert!(!ask(r#"{"op":"start","player":1,"run":2,"at":null}"#));
+        assert!(!ask(
+            r#"{"op":"start","player":1,"run":2,"at":null,"wide":600}"#
+        ));
     }
 }

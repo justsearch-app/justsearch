@@ -38,6 +38,10 @@ pub struct Memory {
     pub visits: usize,
     pub row_fits: bool,
     pub fail_commit: Option<usize>,
+    /// What each changed place held before, newest first.
+    pub earlier: BTreeMap<Vec<u8>, Vec<Hash>>,
+    pub earlier_asked: usize,
+    pub succeeded: usize,
 }
 
 impl Default for Memory {
@@ -56,6 +60,9 @@ impl Default for Memory {
             visits: 0,
             row_fits: true,
             fail_commit: None,
+            earlier: BTreeMap::new(),
+            earlier_asked: 0,
+            succeeded: 0,
         }
     }
 }
@@ -108,6 +115,8 @@ impl Memory {
             record,
         };
         if let Some(row) = self.places.iter_mut().find(|row| row.place == id) {
+            let before = self.earlier.entry(id.into()).or_default();
+            before.insert(0, row.version.fingerprint);
             row.version = version.clone();
             self.kept.states.remove(id);
             self.kept.tries.remove(id);
@@ -138,6 +147,14 @@ impl Memory {
         self.staged_bytes = 0;
         self.visits = 0;
         self.reads.set(0);
+    }
+
+    pub fn earlier_groups_of(&self, content: &[u8]) -> Vec<Vec<u8>> {
+        let groups = [&checksum(content), b"\x07vectors".as_slice()].concat();
+        let keys = self.kept.records.keys();
+        keys.filter(|key| key.starts_with(&groups))
+            .cloned()
+            .collect()
     }
 
     pub fn vector_count(&self) -> usize {
@@ -198,6 +215,23 @@ impl Ledger for Memory {
             }
         }
         Ok(None)
+    }
+
+    fn group_succeeded(&mut self) -> Result<(), Self::Error> {
+        self.succeeded += 1;
+        Ok(())
+    }
+
+    fn earlier_groups(&mut self, place: &[u8]) -> Result<Vec<Vec<u8>>, Self::Error> {
+        self.earlier_asked += 1;
+        let versions = self.earlier.get(place).into_iter().flatten();
+        Ok(versions
+            .flat_map(|version| {
+                let groups = [version, b"\x07vectors".as_slice()].concat();
+                let keys = self.kept.records.keys();
+                keys.filter(move |key| key.starts_with(&groups)).cloned()
+            })
+            .collect())
     }
 
     fn keep(&mut self, key: &[u8], bytes: Vec<u8>) -> Result<(), Self::Error> {

@@ -1,5 +1,6 @@
 //! The native shell only. The caller owns all state, actions and asset contents.
 mod clipboard;
+mod leaving;
 mod net;
 mod original;
 #[cfg(target_os = "linux")]
@@ -7,7 +8,7 @@ mod painting;
 mod recovery;
 mod said;
 pub use clipboard::Copied;
-pub use original::{Original, show_folder};
+pub use original::{Original, show_folder, show_page};
 use said::said;
 pub use said::speak;
 use std::{
@@ -26,8 +27,8 @@ use std::{
 use tao::{
     dpi::LogicalSize,
     event::{Event, WindowEvent},
-    event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy},
-    window::WindowBuilder,
+    event_loop::{ControlFlow, EventLoop, EventLoopBuilder, EventLoopProxy, EventLoopWindowTarget},
+    window::{Window, WindowBuilder},
 };
 use wry::{WebContext, WebViewBuilder, http};
 
@@ -64,17 +65,23 @@ pub fn come_forward(window: isize, process: u32) -> bool {
 pub enum Input {
     Message(String),
     Folders(u32, Vec<PathBuf>),
+    /// The folder a new one is to be made in; none when the person thought better of it.
+    Placed(u32, Option<PathBuf>),
     Dropped(Vec<PathBuf>),
     /// The page is gone. `ended`: it was ended here, because it did not answer or grew too large.
     ViewLost {
         ended: bool,
     },
-    Closing,
+    /// `person`: they closed it, and it isn't ending because the page is lost for good.
+    Closing {
+        person: bool,
+    },
 }
 
 enum Notice {
     Message(String),
     Pick(u32),
+    Place(u32),
     Lost,
     /// The page is to come again, in another language.
     Anew,
@@ -85,6 +92,9 @@ enum Notice {
     Ready,
     /// The person closes the window by a key, as with its own button.
     Leave,
+    /// The system ends this program, as when its package changes or the session goes down.
+    #[cfg(target_os = "linux")]
+    Ended,
     WholeScreen,
     /// To the clipboard, and who is told whether it got there.
     Copy(Copied, Box<dyn FnOnce(bool) + Send>),
@@ -140,6 +150,11 @@ impl Port {
 
     pub fn pick(&self, request: u32) {
         let _ = self.0.send_event(Notice::Pick(request));
+    }
+
+    /// Asks the person for one folder, to make a new one in.
+    pub fn place(&self, request: u32) {
+        let _ = self.0.send_event(Notice::Place(request));
     }
 
     pub fn ready(&self) {
@@ -345,6 +360,25 @@ fn named() -> WindowBuilder {
     WindowBuilder::new()
 }
 
+/// Runs the window to its end, and the program with it.
+fn go(
+    events: EventLoop<Notice>,
+    turn: impl FnMut(Event<'_, Notice>, &EventLoopWindowTarget<Notice>, &mut ControlFlow) + 'static,
+) -> ! {
+    // The web view is let go here, and then Windows is not asked to take leave of every library:
+    // all work has ended by now, and a library that waits there for one of its threads, which are
+    // gone already, would keep the program without a window for good.
+    #[cfg(windows)]
+    {
+        use tao::platform::run_return::EventLoopExtRunReturn;
+        let mut events = events;
+        let code = events.run_return(turn);
+        leaving::end(code)
+    }
+    #[cfg(not(windows))]
+    events.run(turn)
+}
+
 /// Run a single native window with a private, non-navigable asset surface.
 pub fn run<F>(
     profile: &Path,
@@ -465,6 +499,15 @@ where
     };
 
     recovery::watch(&view, events.create_proxy());
+    // Without this what was changed in the last moments would be lost with the process.
+    #[cfg(target_os = "linux")]
+    for signal in [nix::libc::SIGTERM, nix::libc::SIGHUP] {
+        let ending = events.create_proxy();
+        gtk::glib::unix_signal_add_local(signal, move || {
+            let _ = ending.send_event(Notice::Ended);
+            gtk::glib::ControlFlow::Continue
+        });
+    }
     let mut recovery = recovery::Recovery::default();
     let mut net = net::Net::default();
     let most = net::most(recovery::computer());
@@ -472,7 +515,19 @@ where
     let mut answer = Arc::new(AtomicBool::new(false));
     let mut ended = false;
     let mut closing = None;
-    events.run(move |event, _, control| {
+    let reading = leaving::Reading::default();
+    let close = {
+        let (handler, reading) = (handler.clone(), reading.clone());
+        move |window: &Window, person: bool| {
+            let until = Instant::now() + Duration::from_secs(8);
+            leaving::watch(leaving::STEPS, &reading);
+            window.set_visible(false);
+            leaves.set(true);
+            handler(Input::Closing { person });
+            Some(until)
+        }
+    };
+    go(events, move |event, _, control| {
         let _context = &context;
         #[cfg(target_os = "linux")]
         let _calls = &calls;
@@ -488,11 +543,12 @@ where
                 if recovery.lost(Instant::now()) || recovery.offer(&window) {
                     recovery.reload(&view);
                 } else {
-                    window.set_visible(false);
-                    closing = Some(Instant::now() + Duration::from_secs(8));
-                    leaves.set(true);
-                    handler(Input::Closing);
+                    closing = close(&window, false);
                 }
+            }
+            #[cfg(target_os = "linux")]
+            Event::UserEvent(Notice::Ended) if closing.is_none() => {
+                closing = close(&window, false);
             }
             Event::UserEvent(Notice::Anew) if closing.is_none() => {
                 net.fresh();
@@ -547,6 +603,34 @@ where
                 let _ = view.focus();
                 handler(Input::Folders(id, selected));
             }
+            Event::UserEvent(Notice::Place(id)) if closing.is_none() => {
+                #[cfg(target_os = "linux")]
+                let chosen = {
+                    use gtk::prelude::*;
+                    use tao::platform::unix::WindowExtUnix;
+                    let dialog = gtk::FileChooserNative::new(
+                        Some(&said("Where to save the folder")),
+                        Some(window.gtk_window()),
+                        gtk::FileChooserAction::SelectFolder,
+                        Some(&said("Save here")),
+                        Some(&said("Cancel")),
+                    );
+                    dialog.set_create_folders(true);
+                    dialog.set_local_only(true);
+                    dialog.set_modal(true);
+                    (dialog.run() == gtk::ResponseType::Accept)
+                        .then(|| dialog.filename())
+                        .flatten()
+                };
+                #[cfg(windows)]
+                let chosen = rfd::FileDialog::new()
+                    .set_title(said("Where to save the folder"))
+                    .set_parent(&window)
+                    .set_can_create_directories(true)
+                    .pick_folder();
+                let _ = view.focus();
+                handler(Input::Placed(id, chosen));
+            }
             Event::UserEvent(Notice::WholeScreen) if closing.is_none() => {
                 let on = window.fullscreen().is_none();
                 window.set_fullscreen(on.then_some(tao::window::Fullscreen::Borderless(None)));
@@ -559,14 +643,11 @@ where
                 event: WindowEvent::CloseRequested,
                 ..
             } if closing.is_none() => {
-                window.set_visible(false);
-                closing = Some(Instant::now() + Duration::from_secs(8));
-                leaves.set(true);
-                handler(Input::Closing);
+                closing = close(&window, true);
             }
             // It stays until it is read. Then the program ends, whatever it still waited for.
             Event::UserEvent(Notice::LastWord(message)) if closing.is_some() => {
-                failure(&said(message))
+                reading.during(|| failure(&said(message)))
             }
             Event::UserEvent(Notice::Exit) => {
                 *control = ControlFlow::Exit;
@@ -612,10 +693,7 @@ where
                     *control = ControlFlow::WaitUntil(next);
                 }
             } else {
-                window.set_visible(false);
-                closing = Some(Instant::now() + Duration::from_secs(8));
-                leaves.set(true);
-                handler(Input::Closing);
+                closing = close(&window, false);
             }
         }
         if let Some(deadline) = closing {

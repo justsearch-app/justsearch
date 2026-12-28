@@ -250,9 +250,14 @@ pub(crate) fn sources(
     pages: &[String],
     request: &Request,
     bounds: &Bounds,
+    late: &BTreeSet<String>,
 ) -> Option<Sources> {
     let mut lines = Vec::new();
     for page in pages {
+        if late.contains(page) {
+            lines.push((page.clone(), PageSource::Failed(NOT_IN_TIME.into())));
+            continue;
+        }
         let draw = drawn_choice(catalog, page, &request.drawing, &request.model, bounds)?;
         if matches!(draw.drawing, Drawing::Full { .. })
             && !recognized_for(catalog, draw, &request.model)
@@ -270,6 +275,35 @@ pub(crate) fn sources(
         cheap: cheap_maker(&request.model),
     })
 }
+
+/// A page that could not be drawn in its time, and one this program gave up for it.
+const UNDRAWN: &str = "drawing time-out";
+pub(crate) const UNDRAWN_NOW: &str = "drawing time-out, three times";
+
+/// Whether an earlier program counted pages here as given up. It did not tell a reader that died
+/// from one that was only slow, and a page it could not draw in time hid the whole file. This
+/// program words both differently, so such a place is looked at once more and then never again. It
+/// says `drawing time-out` too, but only of pages that wait.
+pub fn given_up_before<'a>(mut reasons: impl Iterator<Item = &'a String>) -> bool {
+    let undrawn = if plant("undrawn-pages-by-another-name") {
+        "drawing time-out limit"
+    } else {
+        UNDRAWN
+    };
+    let earlier = ["recognition died", undrawn];
+    reasons.any(|why| earlier.contains(&why.as_str())) && !plant("given-up-pages-stay-given-up")
+}
+/// The same reader's reading this one is an edition of; None for the first one and for one that
+/// follows another reader.
+pub(crate) fn same_reader_before(model: &str) -> Option<String> {
+    let digest = predecessor(model)?;
+    let earlier = model.replacen(&format!("-r{digest}"), "", 1);
+    (format!("{:x}", Sha256::digest(earlier.as_bytes())) == digest).then_some(earlier)
+}
+
+/// How a text names a page whose reading was not done in its time. Such a page still waits: once
+/// it is read, the text is another one, from other sources.
+pub(crate) const NOT_IN_TIME: &str = "not read in time";
 
 /// The deaths and time-outs counted for one page's drawing or pixels.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -464,7 +498,7 @@ pub(crate) fn request(
                             model: (*m).to_owned(),
                             reset: String::new(),
                         };
-                        sources(catalog, place.reader, pages, &r, &bounds)
+                        sources(catalog, place.reader, pages, &r, &bounds, &BTreeSet::new())
                             .and_then(|s| {
                                 existing(
                                     catalog,
@@ -599,7 +633,7 @@ pub(crate) enum Plan {
     Decided,
     /// Three time-outs under this request.
     Stopped,
-    /// Tried already in this run.
+    /// Tried already in this run, or once ran out of time while other files still wait.
     Tried,
     /// Draw it; the kept drawing, if one serves.
     Draw(Option<Drawn>),
@@ -621,6 +655,7 @@ pub(crate) fn attempt_key(
     key.extend(Sha256::digest(e));
     key
 }
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn plan<E>(
     catalog: &[Entry],
     fp: &[u8],
@@ -628,6 +663,7 @@ pub(crate) fn plan<E>(
     request: &Request,
     bounds: &Bounds,
     attempted: &BTreeSet<Vec<u8>>,
+    late: bool,
     attempts: &mut impl FnMut(&[u8]) -> std::result::Result<Attempts, StageError<E>>,
 ) -> std::result::Result<Plan, StageError<E>> {
     let Request {
@@ -648,11 +684,12 @@ pub(crate) fn plan<E>(
     }
     let draw_attempt = attempt_key(fp, b"draw", page.as_bytes(), drawing, reset);
     let da = attempts(&draw_attempt)?;
-    if draw.is_none() {
+    // Also of a page drawn before: its pixels are needed once more to be read.
+    if draw.is_none() || !plant("page-drawn-differently-for-ever") {
         if da.timeouts >= 3 {
             return Ok(Plan::Stopped);
         }
-        if attempted.contains(&draw_attempt) {
+        if attempted.contains(&draw_attempt) || da.timeouts > 0 && !late {
             return Ok(Plan::Tried);
         }
     }
@@ -662,11 +699,20 @@ pub(crate) fn plan<E>(
         if a.spent() {
             return Ok(Plan::Stopped);
         }
-        if attempted.contains(&rec_attempt) {
+        if attempted.contains(&rec_attempt) || a.timeouts > 0 && !late {
             return Ok(Plan::Tried);
         }
     }
     Ok(Plan::Draw(draw))
+}
+
+fn drawing_reason(tries: Attempts) -> &'static str {
+    // Earlier programs say `UNDRAWN` of both (`given_up_before`).
+    if tries.timeouts >= 3 {
+        UNDRAWN_NOW
+    } else {
+        UNDRAWN
+    }
 }
 
 /// The place's coverage: per page recognised, failed or waiting, with the reasons.
@@ -707,7 +753,10 @@ pub(crate) fn coverage<E>(
             if let Some((_, rec)) = recognition(catalog, pixels, model) {
                 if rec.outcome == Recognition::Died {
                     counts.failed += 1;
-                    *counts.reasons.entry("recognition died".into()).or_default() += 1;
+                    *counts
+                        .reasons
+                        .entry("recognition runner died twice".into())
+                        .or_default() += 1;
                 } else {
                     counts.recognized += 1;
                 }
@@ -717,7 +766,11 @@ pub(crate) fn coverage<E>(
             if a.deaths > 0 || a.timeouts > 0 {
                 reason = a.reason().into();
             }
-            if a.spent() {
+            let again = attempts(&attempt_key(fp, b"draw", page.as_bytes(), drawing, reset))?;
+            if again.timeouts > 0 && !a.spent() {
+                reason = drawing_reason(again).into();
+            }
+            if a.spent() || again.timeouts >= 3 {
                 counts.failed += 1;
             } else {
                 counts.waiting += 1;
@@ -726,7 +779,7 @@ pub(crate) fn coverage<E>(
             let a = attempts(&attempt_key(fp, b"draw", page.as_bytes(), drawing, reset))?;
             if a.deaths > 0 || a.timeouts > 0 {
                 reason = if a.timeouts > 0 {
-                    "drawing time-out".into()
+                    drawing_reason(a).into()
                 } else {
                     "drawing helper died".into()
                 };
@@ -764,7 +817,7 @@ pub(crate) fn served_coverage(coverage: &Coverage, composition: &[u8]) -> Result
     Ok(coverage)
 }
 
-fn predecessor(model: &str) -> Option<&str> {
+pub(crate) fn predecessor(model: &str) -> Option<&str> {
     let version = model
         .split(';')
         .find(|s| s.starts_with("tesseract ") || s.starts_with("recognize="))?;
@@ -937,7 +990,12 @@ pub(crate) fn compose<E>(
         let PageSource::Pixels(hash) = source else {
             over_pixels |= *source == PageSource::OverPixels;
             draw_died |= *source == PageSource::Died;
-            notes += &format!("page {number}: drawing {}\n", outcome.unwrap_or_default());
+            notes += &match source {
+                PageSource::Failed(reason) if reason == NOT_IN_TIME => {
+                    format!("page {number}: {NOT_IN_TIME}\n")
+                }
+                _ => format!("page {number}: drawing {}\n", outcome.unwrap_or_default()),
+            };
             additions.insert(number.clone(), String::new());
             continue;
         };

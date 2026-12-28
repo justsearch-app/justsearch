@@ -15,7 +15,7 @@ const plants={
  'guide-started-over-too-soon':["const restart=()=>lay('again');","const restart=()=>{lay('again');Notice.offer('Started over',[['Undo',()=>{}]],{ms:0,field(){}})};",'look/guide.js'],
  'guide-stays-broken':["Space.choose(told.space);lay()}","Space.choose(told.space);else lay()}",'look/guide.js'],
  'guide-undo-out-of-sight':['</section>\n<p id="spaceUndo" hidden></p>','<p id="spaceUndo" hidden></p></section>','index.html'],
- 'guide-dead-end':["status?.folders.length?[button(t('Search your files')","false?[button(t('Search your files')",'look/empty.js'],
+ 'guide-dead-end':["status?.folders.length?[button(t('Search your own files')","false?[button(t('Search your own files')",'look/empty.js'],
  'guide-german-asks-the-english-one':["told.scopes[S.guide||'en']","told.scope",'look/guide.js'],
  'guide-goes-on-asking-the-other':["(!now||asked===scope())","true",'look/guide.js'],
  'guide-folders-button-stays':["||status.folders.length>0}","}",'look/guide.js'],
@@ -44,7 +44,7 @@ test('without a guide the first start is as it was: the page to choose where to 
  assert.equal(s.els.launch.hidden,false);assert.match(s.els['launch-title'].textContent,/Choose where to search/);assert.equal(s.run('Guide.here()'),false);
 });
 test('in the guide only its files are searched, elsewhere only the person’s, and no words go along',()=>{
- const s=at(G);s.ask('umbrella');assert.equal(s.sent.findLast(m=>m.kind==='search').job.scope,'guide-scope');assert.equal(s.input.placeholder,'Search this Space');
+ const s=at(G);s.ask('umbrella');assert.equal(s.sent.findLast(m=>m.kind==='search').job.scope,'guide-scope');assert.equal(s.input.placeholder,'Search the examples');
  s.run('Space.choose(1)');assert.equal(s.input.value,'');assert.equal(s.input.placeholder,'Search your files');
  s.ask('umbrella');assert.equal(s.sent.findLast(m=>m.kind==='search').job.scope,'s');
 });
@@ -83,7 +83,7 @@ test('a guide whose files are missing is made when it is asked for, and only sta
 });
 test('who has folders and finds nothing in the guide goes on to their own files with the same words',()=>{
  const s=at(G);s.ask('tax return');
- s.run("list.error='';missing()");press(s,'Search your files');
+ s.run("list.error='';missing()");press(s,'Search your own files');
  assert.equal(s.run('Guide.here()'),false);assert.equal(s.input.value,'tax return');assert.equal(s.run('searched().scope'),'s');
 });
 test('removed before any folder is chosen, the guide can be brought back from the page that is there then',()=>{

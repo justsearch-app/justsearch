@@ -58,6 +58,7 @@ const plants={
  'draw-keys-not-for-the-file':['draw','focus(opened(p)||null)','focus(null)'],
  'draw-pressed-twice-undoes':['draw','if(twice(e))return;',''],
  'draw-pressed-twice-ends-it':['draw','if(!twice(e))turn(false)','turn(false)'],
+ 'draw-over-what-plays':['draw','FileView.hush?.();',''],
  'draw-ended-twice-presses-on':['draw','if(!on&&twice(e)){','if(false){'],
  'draw-nothing-and-silent':['draw','told=f;S.host.tell(','told=f;void('],
  'draw-on-every-file':['draw','&&KINDS.includes(f.type)',"&&f.type!=='docx'"],
@@ -85,13 +86,13 @@ function room({cards=[],shown=[]}={}){
   f.v={sheet:n=>f.sheet.page===n?f.sheet:null,under:(x,y)=>x>=f.sheet.x&&y>=f.sheet.y&&x<f.sheet.x+f.sheet.w&&y<f.sheet.y+f.sheet.h?1:0,strokes(){},push(){f.pushed=(f.pushed||0)+1},pinch(){}};
  }
  for(const f of shown){f.pane=new Node('div');f.head=new Node('div');f.body=new Node('div');f.body.className='fvScroll';f.pane.append(f.body);els.canvasShell.append(f.pane);const b=f.sheet;for(const n of [f.pane,f.body])n.getBoundingClientRect=()=>({left:b.x-50,top:b.y-50,right:b.x+b.w+50,bottom:b.y+b.h+50,width:b.w+100,height:b.h+100})}
- const window={addEventListener:(k,f)=>(on[k]??=[]).push(f)},pushes=[],undone=[];
+ const window={addEventListener:(k,f)=>(on[k]??=[]).push(f)},pushes=[],undone=[],hushed=[];
  const c={window,document,console,Element:Node,Node,Map,Set,WeakMap,performance:{now:()=>now},requestAnimationFrame:f=>timers.push({at:now+16,f}),setTimeout:(f,ms=0)=>timers.push({at:now+ms,f}),clearTimeout:id=>{if(id)timers[id-1]=null},
   navigator:{},matchMedia:()=>({matches:false}),getComputedStyle:()=>({backgroundColor:'red',color:'black'}),encodeURIComponent,panel:{open:false},input:new Node('input'),announce(){},
   make:(name,cls,value)=>{const n=new Node(name);if(cls)n.className=cls;if(value!=null)n.textContent=value;return n},svg:(name,set)=>{const n=new Node(name);for(const k in set)n.setAttribute(k,set[k]);return n},$:id=>els[id]||root.all().find(n=>n.id===id)||null,
   clamp:(n,a,b)=>Math.max(a,Math.min(b,n)),icon:kind=>new Node('svg'),explainOn(){},sign:(kind,name,tip,run)=>{const b=new Node('button');b.append(new Node('svg'),new Node('span',name));b.addEventListener('click',run);return b},
   button:(label,run,cls)=>{const b=new Node('button',label);b.className=cls||'';b.addEventListener('click',run);return b},
-  Move:{calm:()=>true,often:f=>f},Float:{use(){},used:()=>false},Layout:{fold(){}},Escape:{add:f=>{c.escape=f;return()=>c.escape=null}},Files:{dressHead(){}},Shelf:{S,files,open:()=>true,nameOf:()=>'Home',say:m=>sent.push(m),typing:wish=>said=>c.typing=said?wish(said):null},
+  Move:{calm:()=>true,often:f=>f},Float:{use(){},used:()=>false},Layout:{fold(){}},FileView:{hush:()=>hushed.push(1)},Escape:{add:f=>{c.escape=f;return()=>c.escape=null}},Files:{dressHead(){}},Shelf:{S,files,open:()=>true,nameOf:()=>'Home',say:m=>sent.push(m),typing:wish=>said=>c.typing=said?wish(said):null},
   Surface:{ground:()=>LIES,sheet:h=>cards.find(f=>f.handle===h)?.card||null,under:(x,y)=>{const f=cards.find(({card:b})=>b&&x>=b.x&&y>=b.y&&x<b.x+b.w&&y<b.y+b.h);return f?{handle:f.handle,page:1}:null},stands:()=>true,unpick(){},inked(){},push:(...d)=>pushes.push(d),pinch(){},free:()=>({x:5,y:6})},
   Space:{did:m=>sent.push(m),keepFile:(f,_,__,more)=>{if(f.full)return false;sent.push({op:'many',actions:[{op:'keep',handle:f.handle},...more]});f.space=S.current;return true},offer:(said,back)=>news.push([said,back]),turnBack:()=>undone.push(1)}};
  vm.createContext(c);vm.runInContext(words,c);for(const [f,js] of Object.entries(text))vm.runInContext(js.replace(/^window\.(\w+)=/mu,'var $1=window.$1='),c,{filename:f});
@@ -103,7 +104,7 @@ function room({cards=[],shown=[]}={}){
  const down=(x,y,more)=>{return shell('pointerdown',event(x,y,more))};
  const go=(k,e)=>{for(const f of on[k]||[])f(e);return e},move=(x,y,more)=>go('pointermove',event(x,y,more)),up=(x,y,more)=>go('pointerup',event(x,y,{...more,buttons:0})),press=(key,more)=>go('keydown',event(0,0,{key,code:key.length===1?'Key'+key.toUpperCase():key,...more}));
  const stroke=(P,{hold=0,shift=false,meanwhile,...more}={})=>{down(...P[0],{shiftKey:shift,...more});for(const p of P.slice(1)){tick(8);move(...p,{shiftKey:shift,...more})}if(hold)tick(hold);meanwhile?.();up(...P.at(-1),{shiftKey:shift,...more})};
- return {c,els,S,files,sent,news,undone,pushes,tick,shell,down,move,up,press,stroke,event,go,on:to=>c.window.Draw.turn(to??true),tool:k=>press(k),ground:()=>c.window.Strokes.list({space:1}),of:f=>c.window.Strokes.list({f,page:1}),Shapes:vm.runInContext('Shapes',c),Ink:c.window.Ink,Strokes:c.window.Strokes,Draw:c.window.Draw};
+ return {c,els,S,files,sent,news,undone,hushed,pushes,tick,shell,down,move,up,press,stroke,event,go,on:to=>c.window.Draw.turn(to??true),tool:k=>press(k),ground:()=>c.window.Strokes.list({space:1}),of:f=>c.window.Strokes.list({f,page:1}),Shapes:vm.runInContext('Shapes',c),Ink:c.window.Ink,Strokes:c.window.Strokes,Draw:c.window.Draw};
 }
 const plain=v=>JSON.parse(JSON.stringify(v));
 const file=(n,more={})=>({handle:'s:'+n,type:'pdf',space:1,strokes:[],...more});
@@ -207,6 +208,9 @@ test('scrolling makes the held stroke thicker, and only that one',()=>{
 });
 test('Escape drops the stroke, then the choice, then ends drawing',()=>{
  const r=room();r.on();r.down(100,100);r.move(200,130);r.c.escape();r.move(240,150);r.up(240,150);assert.equal(r.ground().length,0);assert.ok(r.Draw.isOn());r.c.escape();assert.ok(!r.Draw.isOn());
+});
+test('what plays on a card stops when drawing begins, since its Pause is away until it ends',()=>{
+ const r=room();r.on();assert.equal(r.hushed.length,1);r.on(false);assert.equal(r.hushed.length,1);
 });
 test('a second finger drops the stroke and moves the paper',()=>{
  const r=room(),t={pointerType:'touch'};r.on();r.down(100,100,t);r.move(110,100,t);r.down(300,300,{...t,pointerId:2});r.move(130,120,t);r.move(320,320,{...t,pointerId:2});r.up(130,120,t);r.up(320,320,{...t,pointerId:2});

@@ -8,7 +8,7 @@ import tomllib
 
 
 LAYERS = {part: layer for layer, parts in enumerate((
-    "record confine", "sys tokenize embed pdf office wordindex render pictures places recognize runner-transport", "extract store scans meaning look listen walk", "settings", "engine", "api", "jsr"
+    "record confine", "sys tokenize embed pdf office wordindex render pictures places recognize runner-transport update", "extract store scans meaning look listen walk", "settings", "engine", "api", "jsr"
 )) for part in parts.split()}
 
 
@@ -54,6 +54,8 @@ WRITE_OWNERS = {
     "models": ("crates/models/src/",),
 }
 PLACE_IO = "crates/sys/src/owned.rs"
+# Works as root, in a folder of its own, and carries as little as possible: nothing of `sys`.
+ROOT_HELPER = "crates/update/src/bin/justsearch-renew.rs"
 FILE_WRITES = re.compile(
     r"\b(?:(?:fs|File)\s*::\s*(?:write|copy|rename|create|create_new)|"
     r"create_dir(?:_all)?|remove_(?:file|dir|dir_all)|hard_link|"
@@ -197,7 +199,7 @@ def write_owners(root):
             relative.startswith(path) if path.endswith("/") else relative == path
             for path in paths
         )), None)
-        for calls, allowed in ((file_writes, owner == "index" or relative == PLACE_IO),
+        for calls, allowed in ((file_writes, owner == "index" or relative in (PLACE_IO, ROOT_HELPER)),
                                (PLACE_WRITES.finditer, owner in ("settings", "run", "models"))):
             if allowed:
                 continue
@@ -209,7 +211,7 @@ def write_owners(root):
 
 def native_boundary(root):
     errors = []
-    bindings = ("crates/confine/src/native.rs", "crates/confine/src/memory.rs")
+    bindings = tuple(f"crates/confine/src/{name}.rs" for name in ("native", "media", "page", "memory"))
     workspace = tomllib.loads((root / "Cargo.toml").read_text())["workspace"]["lints"]
     if workspace["rust"].get("unsafe_code") != "forbid":
         errors.append("rule 2: workspace must forbid unsafe code")

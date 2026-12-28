@@ -120,7 +120,9 @@ fn words(line: &str) -> impl Iterator<Item = String> + '_ {
 fn said(line: &str) -> i32 {
     let mut score = 0;
     for word in words(line) {
-        if OTHER.contains(&word.as_str()) {
+        if OTHER.contains(&word.as_str())
+            || is_birth(&word) && !plant("gather-day-of-birth-as-the-papers")
+        {
             score = score.min(0) - 60;
         } else if score == 0
             && (OWN.contains(&word.as_str()) || word.ends_with("datum") || word.ends_with("date"))
@@ -133,19 +135,53 @@ fn said(line: &str) -> i32 {
     score.max(-70)
 }
 
-/// "Marienhafen, 6 February 2026": how a letter says where and when it was written.
+fn is_birth(word: &str) -> bool {
+    ["born", "dob", "geboren", "geb"].contains(&word)
+        || word.starts_with("birth")
+        || word.starts_with("geburt")
+}
+
+/// Small words inside the name of a place: "Frankfurt am Main", "Burton upon Trent". "In" is none:
+/// "Concert in Hannover" is no place.
+const INSIDE: &[&str] = &[
+    "a", "am", "an", "auf", "bei", "da", "de", "del", "der", "des", "di", "do", "du", "la", "le",
+    "les", "ob", "of", "on", "sur", "the", "under", "upon", "vor",
+];
+
+/// "Marienhafen, 6 February 2026": how a letter says where and when it was written. After the comma
+/// stands the day and nothing else: "Anna Lee, birthday 12 January 2015" is about her.
 fn place_and_day(line: &str) -> bool {
+    // As a form asks for both: "Ort, Datum: Hannover, 14.03.2025".
+    let asked = line.split_once(':').filter(|(label, _)| {
+        let label: Vec<_> = words(label).collect();
+        let label: Vec<_> = label.iter().map(String::as_str).collect();
+        matches!(
+            label[..],
+            ["ort", "datum"]
+                | ["ort", "und", "datum"]
+                | ["place", "date"]
+                | ["place", "and", "date"]
+        )
+    });
+    let line = asked.map_or(line, |(_, rest)| rest.trim());
     let Some((place, day)) = line.split_once(',') else {
         return false;
     };
     let place = place.trim();
-    let begun = |word: &str| word.starts_with(char::is_uppercase);
+    let begun = |word: &str| {
+        let word = word.trim_start_matches(|c: char| !c.is_alphabetic());
+        // "Bad Homburg v.d.H."
+        word.starts_with(char::is_uppercase) || word.contains('.')
+    };
     line.chars().count() <= 48
         && (1..=4).contains(&place.split_whitespace().count())
-        && place.split_whitespace().next().is_some_and(begun)
-        && !place.contains(|c: char| c.is_ascii_digit())
+        && place.starts_with(char::is_uppercase)
+        && place.split_whitespace().last().is_some_and(begun)
+        && (place.split_whitespace()).all(|word| begun(word) || INSIDE.contains(&word))
+        && !place.contains(|c: char| c.is_ascii_digit() || c == ':')
+        && words(place).all(|word| !is_birth(&word) && !OTHER.contains(&word.as_str()))
         && days_in(place).is_empty()
-        && day.split_whitespace().count() <= 5
+        && (only_a_day(day) || plant("gather-day-with-words-after-the-place"))
         && !days_in(day).is_empty()
 }
 
@@ -203,49 +239,108 @@ const ITSELF: &[&str] = &[
 /// What else stands in a day and its hour.
 const AROUND: &[&str] = &[
     "mon", "tue", "tues", "wed", "thu", "thur", "thurs", "fri", "sat", "sun", "mo", "di", "mi",
-    "do", "fr", "sa", "so", "st", "nd", "rd", "th", "the", "of", "den", "at", "um", "am", "pm",
-    "uhr",
+    "do", "fr", "sa", "so", "st", "nd", "rd", "th", "the", "of", "den", "le", "at", "um", "am",
+    "pm", "uhr",
 ];
+fn only_a_day(text: &str) -> bool {
+    text.contains(|c: char| c.is_ascii_digit())
+        && words(text).all(|word| {
+            names_month(&word)
+                || crate::when::weekday(&word).is_some()
+                || AROUND.contains(&word.as_str())
+        })
+}
 /// Whether this line names its day as the paper's own and says nothing else: "Date: 3 March 2020". A
 /// day without such a word before it can be that of a birth, a payment or the letter it answers, and
 /// what stands above it is no sure sign either: it is not said then.
 fn says_itself(line: &str) -> bool {
-    let only = |text: &str| {
-        text.contains(|c: char| c.is_ascii_digit())
-            && words(text).all(|word| {
-                names_month(&word)
-                    || crate::when::weekday(&word).is_some()
-                    || AROUND.contains(&word.as_str())
-            })
-    };
     let lower = line.to_lowercase();
     ITSELF.iter().any(|label| {
         let rest = lower.strip_prefix(label);
-        rest.is_some_and(|rest| !rest.starts_with(char::is_alphanumeric) && only(rest))
+        rest.is_some_and(|rest| !rest.starts_with(char::is_alphanumeric) && only_a_day(rest))
     })
 }
 
-/// The day a document says of itself and the line that says it, for a list of files. Two days where
-/// the head of a mail reads two ways. None where it is not sure, where no line is about that day
-/// alone, or where its name says it already.
-pub fn dated(name: &str, text: &str, changed: i128) -> Option<(Vec<Day>, String)> {
+/// A day a paper says of itself.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Said {
+    /// Two where the head of a mail reads two ways.
+    pub days: Vec<Day>,
+    /// The line that says it. Empty where only its name does.
+    pub line: String,
+    /// Its name says it, too.
+    pub named: bool,
+}
+
+/// So many lines from the start can be the head of a letter.
+const HEAD: usize = 20;
+/// Years between the day at the head of a letter and the day its file was last saved. "Lee, 12.01.1975"
+/// is written like "Hannover, 14.03.2025" and is a day of birth.
+const LONG_AGO: i128 = 15;
+const YEAR: i128 = 31_556_952_000_000_000;
+
+/// Whether this line is the head of a letter, with the place and the day it was written.
+fn heads(lines: &[&str], at: usize, day: Day, changed: i128) -> bool {
+    let before = at.checked_sub(1).map_or("", |i| lines[i]);
+    let born = words(before).any(|word| is_birth(&word));
+    let saved = 1970 + changed / YEAR;
+    let old = changed > 0 && saved - i128::from(day.0) > LONG_AGO;
+    at < HEAD && place_and_day(lines[at]) && !born && (!old || plant("dated-by-a-birthday"))
+}
+
+/// The day a document says of itself: the one rule for every list, whether it shows the day or is
+/// sorted by it. None where the day is not sure, or where neither its name nor a line that is about
+/// that day alone says it. `list`: a table or a web page, of which the head of a letter says nothing.
+pub fn dated(name: &str, text: &str, list: bool, changed: i128) -> Option<Said> {
     let found = own_day(name, text, None, changed);
-    let (days, line) = match (found.either, found.day) {
-        (Some(days), _) => (days.to_vec(), found.line),
-        (None, Some(day)) if found.sure || plant("dated-by-a-guess") => {
-            let mut says = lines(text).into_iter().filter(|line| {
-                let whole = days_in(line).contains(&day);
-                let short = || days_without_year(line).contains(&(day.1, day.2));
-                (whole || short()) && (says_itself(line) || plant("dated-by-any-line"))
-            });
-            (vec![day], says.next()?.to_owned())
-        }
-        _ => return None,
+    if let Some(days) = found.either {
+        return Some(Said {
+            days: days.to_vec(),
+            line: found.line,
+            named: false,
+        });
+    }
+    let day = found
+        .day
+        .filter(|_| found.sure || plant("dated-by-a-guess"))?;
+    let lines = lines(text);
+    let holds = |line: &str| {
+        days_in(line).contains(&day) || days_without_year(line).contains(&(day.1, day.2))
     };
+    let line = (0..lines.len()).find(|&at| {
+        holds(lines[at])
+            && (says_itself(lines[at])
+                || !list && heads(&lines, at, day, changed)
+                || plant("dated-by-any-line"))
+    });
+    let named = in_name(name, day);
+    (line.is_some() || named).then(|| Said {
+        days: vec![day],
+        line: line.map_or_else(String::new, |at| lines[at].to_owned()),
+        named,
+    })
+}
+
+/// Whether the name of a file says this day.
+pub fn in_name(name: &str, day: Day) -> bool {
     let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
-    let named = days_in_name(stem).into_iter().chain(short_day(stem));
-    let said = named.into_iter().any(|day| days.contains(&day)) && !plant("dated-as-its-name");
-    (!said).then_some((days, line))
+    let mut named = days_in_name(stem).into_iter().chain(short_day(stem));
+    named.any(|said| said == day) && !plant("dated-as-its-name")
+}
+
+/// The text without its lines that hold hidden words: those never speak for a file.
+pub fn visible(text: &str, hidden: &[jsr_engine::Hidden]) -> String {
+    if hidden.is_empty() || plant("desktop-day-from-hidden-text") {
+        return text.to_owned();
+    }
+    let mut start = 0;
+    text.split_inclusive('\n')
+        .filter(|line| {
+            let span = start..start + line.len();
+            start = span.end;
+            jsr_engine::unseen(text, span, hidden).is_none()
+        })
+        .collect()
 }
 
 /// The lines that are looked at.
@@ -327,7 +422,6 @@ pub(super) fn own_day(name: &str, text: &str, mail: Option<Day>, changed: i128) 
     }
     // Nobody dates a paper years after it was last saved: that is a misread digit, or an end
     // agreed on. It counts only where nothing else is found, and is not sure then.
-    const YEAR: i128 = 31_556_952_000_000_000;
     let last = u16::try_from(1970 + changed / YEAR + 2).unwrap_or(u16::MAX);
     if changed > 0 && !plant("gather-day-long-after-the-file") {
         for (_, score) in found.iter_mut().filter(|(day, _)| day.0 > last) {
@@ -470,47 +564,114 @@ mod tests {
         assert_eq!(own_day("2025-03-14 a.pdf", "Offer", None, 0).line, "");
     }
 
+    /// Files saved in July 2024.
+    const SAVED: i128 = 1_720_000_000_000_000_000;
+
+    fn list(name: &str, text: &str) -> Option<(Vec<Day>, String, bool)> {
+        dated(name, text, false, SAVED).map(|said| (said.days, said.line, said.named))
+    }
+
     #[test]
-    fn a_list_says_only_a_day_the_document_is_sure_of_and_its_name_does_not_say() {
+    fn a_list_says_only_a_day_the_document_is_sure_of_and_knows_whether_its_name_says_it() {
         let letter = "Harbour Clinic\nDate: 24 April 2024\nYour order of 2 April 2024";
-        let said = Some((vec![(2024, 4, 24)], "Date: 24 April 2024".to_owned()));
-        assert_eq!(dated("Scan_0007.pdf", letter, 0), said);
-        assert_eq!(dated("2024-04-24 Clinic.pdf", letter, 0), None);
-        assert_eq!(dated("240424 Clinic.pdf", letter, 0), None);
-        assert_eq!(dated("a.pdf", "Progress report\nMarch 2025", 0), None);
+        let said = |named| Some((vec![(2024, 4, 24)], "Date: 24 April 2024".to_owned(), named));
+        assert_eq!(list("Scan_0007.pdf", letter), said(false));
+        assert_eq!(list("2024-04-24 Clinic.pdf", letter), said(true));
+        assert_eq!(list("240424 Clinic.pdf", letter), said(true));
+        let desks = Some((vec![(2024, 4, 24)], String::new(), true));
+        assert_eq!(list("2024-04-24 a.xlsx", "Desks"), desks);
+        assert_eq!(list("a.pdf", "Progress report\nMarch 2025"), None);
         let two = "Date: 3 March 2020\nDate: 5 April 2020";
-        assert_eq!(dated("a.pdf", two, 0), None);
+        assert_eq!(list("a.pdf", two), None);
         for (text, line) in [
             ("ACME\nInvoice date: 3 March 2020\nTotal 40", 1),
             ("Offer\nDate Tuesday, March 3, 2020\nA lamp", 1),
             ("Datum: 03.03.2020 10:15 Uhr\nBesprechung", 0),
         ] {
             let line = text.lines().nth(line).unwrap().to_owned();
-            assert_eq!(dated("a.pdf", text, 0), Some((vec![(2020, 3, 3)], line)));
+            assert_eq!(list("a.pdf", text), Some((vec![(2020, 3, 3)], line, false)));
         }
         // A day of something else, though it is the only one that reads one way.
         for text in [
             "PASSPORT\nDate of birth 12 January 1975\nDate of expiry 3 March 2030",
             "PASSPORT\nDate of birth\n12 January 1975",
-            "PASSPORT\nPlace and date of birth\nHannover, 12 January 1975",
-            // Nothing before the day says whose it is, however much it looks like a letter's.
+            "PASSPORT\nPlace and date of birth\nHannover, 12 January 2015",
+            "Ausweis\nGeburtsort und -tag\nHannover, 12.01.2015",
+            // Nothing before the day says whose it is.
             "Date: 3/4/2015\nDate of birth:\n12 January 1975\nDear Dr Moss,",
             "Amount due 40.00\nDue date:\n17 March 2020\nDear Ms Lee,",
-            "Lee, 12.01.1975\nSehr geehrte Frau Kollegin,",
-            "Harbour Clinic\nMarienhafen, 24 April 2024\nDear Ms Lee,",
             "Date: 3/4/2015\nDear Ms Lee,\nThank you for your letter of 20 February 2015.",
             "Lease\nThe lease begins on 1 May 2015 and runs for a year.",
+            "Tables\nThe fair on 3 May 2021 was well visited.",
             "Invoice Date: 03/04/2015\nOrder date: March 1, 2015",
             "Dates: 3 March 2020 the hall, open to all",
             "Sent from Hannover to Ada on 3 March 2020",
+            "Announced branches, as per 7 May 2016",
+            "Geburtsort und -datum: Hannover, 12.01.2015",
+            "Place of birth: Hannover, 12 January 2015",
+            "Birthday: Lee, 12 January 2015",
+            "Geboren in Hannover, 12.01.2015",
+            "Lease begins: Hannover, 12 January 2015",
+            "In your letter: Hannover, 12 January 2015",
+            // After the comma as well as before it.
+            "Anna Lee, Geburtsdatum: 12.01.2015",
+            "Lee Anna, Geburtstag 12.01.2015",
+            "Anna Lee, birthday 12 January 2015",
+            "Name, Geburtsdatum: Lee, 12.01.2015",
+            "Anna Lee, DOB 12 January 2015",
+            "Wohnung Hannover, Mietbeginn 12.01.2015",
+            "Flat Hannover, lease from 12 January 2015",
+            "Geburt in Hannover, 12.01.2015",
+            "Concert in Hannover, 12 January 2015",
         ] {
-            assert_eq!(dated("a.pdf", text, 0), None, "{text}");
+            assert_eq!(list("a.pdf", text), None, "{text}");
         }
         let mail =
             "From: Sarah\nSent: 6/9/2014 3:14 PM\nSubject: Retainers\nIt ends June 30, 2014.";
         let both = vec![(2014, 6, 9), (2014, 9, 6)];
         let line = "Sent: 6/9/2014 3:14 PM".to_owned();
-        assert_eq!(dated("a.pdf", mail, 0), Some((both, line)));
+        assert_eq!(list("a.pdf", mail), Some((both, line, false)));
+    }
+
+    #[test]
+    fn a_day_of_birth_never_raises_a_doubt_about_the_day_of_the_paper() {
+        for born in [
+            "Anna Lee, Geburtsdatum: 12.01.2015",
+            "Geburtsdatum: 12.01.2015",
+            "Date of birth: 12 January 2015",
+        ] {
+            let line = "Hannover, 14.03.2024";
+            let said = Some((vec![(2024, 3, 14)], line.to_owned(), false));
+            assert_eq!(list("a.pdf", &format!("{line}\n{born}\nSchule")), said);
+        }
+    }
+
+    #[test]
+    fn the_head_of_a_letter_says_its_day_and_a_birthday_written_like_one_does_not() {
+        for (line, day) in [
+            ("Marienhafen, 24 April 2024", (2024, 4, 24)),
+            ("Bad Nenndorf, den 14.03.2024", (2024, 3, 14)),
+            ("Bad Homburg v.d.H., 14.03.2024", (2024, 3, 14)),
+            ("Halle (Saale), 14.03.2024", (2024, 3, 14)),
+            ("Burton upon Trent, 12 January 2015", (2015, 1, 12)),
+            ("Saint-Jean de Monts, le 9 juin 2015", (2015, 6, 9)),
+            ("New York, January 12, 2015", (2015, 1, 12)),
+            ("Ort, Datum: Hannover, 12.01.2015", (2015, 1, 12)),
+            ("Place and date: Burton, 12 January 2015", (2015, 1, 12)),
+            ("München, Montag, 12.01.2015", (2015, 1, 12)),
+            ("Frankfurt am Main, den 12. Januar 2015", (2015, 1, 12)),
+        ] {
+            let text = format!("Harbour Clinic\n{line}\nDear Ms Lee,");
+            let said = Some((vec![day], line.to_owned(), false));
+            assert_eq!(list("a.pdf", &text), said, "{line}");
+            // Of a table or a web page such a line can be about anything.
+            assert_eq!(dated("a.xlsx", &text, true, SAVED), None);
+        }
+        let born = "Lee, 12.01.1975\nSehr geehrte Frau Kollegin,";
+        assert_eq!(list("a.pdf", born), None);
+        // Far down it is about something the text speaks of.
+        let far = format!("{}Bonn, 24 April 2024", "words of a report\n".repeat(30));
+        assert_eq!(list("a.pdf", &far), None);
     }
 
     #[test]

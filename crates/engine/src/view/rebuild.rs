@@ -156,4 +156,88 @@ impl Index {
         }
         Ok(None)
     }
+
+    /// The same for an earlier index that is damaged where its files are written down: none of what
+    /// it had can be named any more, so each file of this one is looked up there. Where that can't be
+    /// read either, the file must be read here in full. What has no row here is gone only if every
+    /// folder was gone through on the drives of before.
+    pub fn has_all_of_damaged(&self, old: &Self, working: &[WorkingFolder<'_>]) -> Result<bool> {
+        let mut current = Vec::new();
+        for choice in working.iter().filter(|w| !w.entire_excluded()) {
+            let folder = self.recorded_folder(choice.path.as_os_str().as_encoded_bytes());
+            let Some(folder) = folder.filter(|folder| folder.seen && folder.complete) else {
+                return Ok(false);
+            };
+            current.push(Root::new(self, folder)?);
+        }
+        let mut before = Vec::new();
+        for folder in &old.folders {
+            let from = Root::new(old, folder)?;
+            let touches = |path: &Path| {
+                current.iter().any(|to| {
+                    let real = to.observed.as_ref().map(|o| o.root.real.as_path());
+                    [Some(to.chosen.as_path()), real]
+                        .into_iter()
+                        .flatten()
+                        .any(|to| jsr_sys::path_within(path, to) || jsr_sys::path_within(to, path))
+                })
+            };
+            let real = from.observed.as_ref().map(|o| o.root.real.clone());
+            if !touches(&from.chosen) && !real.as_deref().is_some_and(touches) {
+                // Taken out by the person since.
+                continue;
+            }
+            let Some(seen) = &from.observed else {
+                return Ok(false);
+            };
+            // One of a drive that is away now, or that nobody can tell, may have held more.
+            let there = |identity: &str| {
+                identity != "unknown"
+                    && (current.iter().filter_map(|to| to.observed.as_ref())).any(|now| {
+                        now.root.identity == identity
+                            || now.mounts.values().any(|l| l.identity == identity)
+                    })
+            };
+            let known =
+                there(&seen.root.identity) && seen.mounts.values().all(|l| there(&l.identity));
+            if !known {
+                return Ok(false);
+            }
+            before.push(from);
+        }
+        for to in &current {
+            let prefix = model::place_prefix(to.folder.id);
+            let mut rows = crate::run::Page::new(prefix.clone(), model::end(&prefix));
+            while let Some((key, value)) = rows.next(&self.reader)? {
+                let now = Place::decode(&value)?;
+                let native = PathBuf::from(jsr_sys::os_string(&model::path_bytes(&key)?)?);
+                let names = [Some(to.chosen.join(&native)), to.filename(&native)];
+                for from in &before {
+                    let real = from.observed.as_ref().map(|o| o.root.real.as_path());
+                    let mut mapped = names.iter().flatten().filter_map(|name| {
+                        below(name, &from.chosen).or_else(|| below(name, real?))
+                    });
+                    let Some(mapped) = mapped.next() else {
+                        continue;
+                    };
+                    let was = (old.reader.get(&model::place_key(from.folder.id, &mapped)))
+                        .and_then(|row| row.map(|row| Place::decode(&row)).transpose());
+                    let kept = match was {
+                        Ok(was) => was.is_none_or(|was| keeps(&was, &now)),
+                        Err(error) if error.kind == crate::Kind::Damaged => {
+                            now.seen
+                                && now.served.is_some()
+                                && now.serves_earlier().is_none()
+                                && now.recognition.waiting == 0
+                        }
+                        Err(error) => return Err(error),
+                    };
+                    if !kept {
+                        return Ok(false);
+                    }
+                }
+            }
+        }
+        Ok(true)
+    }
 }

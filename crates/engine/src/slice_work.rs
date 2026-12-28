@@ -1,18 +1,36 @@
-use super::{listening, looks, meaning_ledger::Turn, *};
-use std::time::Duration;
+use super::{
+    listening, looks,
+    meaning_ledger::{Turn, pending_vectors},
+    *,
+};
+use std::{collections::BTreeSet, time::Duration};
 
 const READING_LIMIT: usize = 20;
+/// Text that was read is served after `publish_ms`, then after gaps twice as long each, up to so
+/// many times that: a slow disk can take minutes for the bytes that make a commit due.
+const PUBLISH_MOST: u32 = 15;
+/// The turns that scans get while a first index still reads files: after how many times
+/// `publish_ms` (4 s to 10 min), and for how long. Without them the first scan would wait until
+/// everything else was read.
+const SCAN_TURNS: [u32; 6] = [1, 7, 22, 52, 97, 142];
+const SCAN_TURN: Duration = Duration::from_secs(15);
 const TIMES: &[u8] = b"T";
 const TIMES_END: &[u8] = b"U";
 
 type ReadPlan = VecDeque<(usize, Vec<u8>)>;
 /// The waiting files of each folder with their order (`nearest::turn`).
-type FolderWaits = BTreeMap<usize, Vec<((u8, std::cmp::Reverse<i128>), Vec<u8>)>>;
+type Waits = Vec<((u8, std::cmp::Reverse<i128>), Vec<u8>)>;
+type FolderWaits = BTreeMap<usize, Waits>;
 
 /// One queue per folder for each run in which files began to wait. Files that began in the
 /// same run go in the order a person looks for them, not by path.
 #[derive(Default)]
-pub(super) struct WaitingFiles(BTreeMap<u64, FolderWaits>);
+pub(super) struct WaitingFiles {
+    files: BTreeMap<u64, FolderWaits>,
+    /// Those of them that are over `LARGE` bytes.
+    large: BTreeSet<Vec<u8>>,
+}
+pub(crate) const LARGE: u64 = 1 << 20;
 
 impl WaitingFiles {
     fn push(&mut self, folder: usize, key: &[u8], place: &Place) {
@@ -21,7 +39,10 @@ impl WaitingFiles {
         } else {
             place.waiting_since
         };
-        self.0
+        if place.size > LARGE {
+            self.large.insert(key.to_vec());
+        }
+        self.files
             .entry(age)
             .or_default()
             .entry(folder)
@@ -29,16 +50,17 @@ impl WaitingFiles {
             .push((nearest::turn(key, &place.kind, place.mtime), key.to_vec()));
     }
 
-    fn ordered(self, run: u64) -> ReadPlan {
+    pub(super) fn ordered(self, run: u64) -> ReadPlan {
         let path_order = plant("slice-reads-in-path-order");
         let mut order = ReadPlan::new();
-        for group in self.0.into_values() {
+        for group in self.files.into_values() {
             let mut queues: VecDeque<_> = group
                 .into_iter()
                 .map(|(i, mut files)| {
                     // Equal ones keep their path order.
                     if !path_order && !plant("slice-reads-hidden-first") {
                         files.sort_by_key(|(turn, _)| *turn);
+                        files = quick_ones_first(files, &self.large);
                     }
                     (i, VecDeque::from(files))
                 })
@@ -64,6 +86,44 @@ impl WaitingFiles {
     }
 }
 
+/// Papers over a megabyte come after the others: on a slow disk a few hundred old presentations
+/// otherwise keep thousands of notes waiting for minutes. Of the first papers every fifth is a
+/// PDF while there are any: only its reading tells that a PDF is a scan.
+fn quick_ones_first(files: Waits, large: &BTreeSet<Vec<u8>>) -> Waits {
+    if plant("slice-reads-scans-behind-notes") {
+        return files;
+    }
+    let mut files = files;
+    let rest = files.split_off(files.partition_point(|((class, _), _)| *class == 0));
+    let (late, files): (Waits, Waits) = files.into_iter().partition(|(_, key)| large.contains(key));
+    let (pdfs, others): (Waits, Waits) = files.into_iter().partition(|(_, key)| is_pdf(key));
+    let mut others = others.into_iter();
+    let mut order = Waits::new();
+    for pdf in pdfs {
+        order.push(pdf);
+        order.extend(others.by_ref().take(4));
+    }
+    order.extend(others);
+    order.extend(late);
+    order.extend(rest);
+    order
+}
+
+/// Tests name the file after which the text is served, so that they need no clock.
+fn test_publishes_after(_files: usize) -> bool {
+    #[cfg(feature = "planted")]
+    return std::env::var("JSR_TEST_PUBLISH_AFTER")
+        .ok()
+        .and_then(|n| n.parse::<usize>().ok())
+        == Some(_files);
+    #[cfg(not(feature = "planted"))]
+    false
+}
+
+fn is_pdf(key: &[u8]) -> bool {
+    key.len() > 4 && key[key.len() - 4..].eq_ignore_ascii_case(b".pdf")
+}
+
 pub(super) fn check_time() -> u64 {
     let ms = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -71,10 +131,6 @@ pub(super) fn check_time() -> u64 {
         .as_millis();
     u64::try_from(ms).unwrap_or(u64::MAX)
 }
-
-/// The turn before the scans starts the model once more than needed. With less time than this
-/// left the start could take what the scans and the other vectors need to get on.
-const EARLY_TURN: Duration = Duration::from_secs(60);
 
 /// One report of two turns of the same slice.
 pub(super) fn joined(
@@ -177,10 +233,17 @@ impl Engine {
             .sum()
     }
 
-    fn scans_due(&self) -> bool {
+    pub(super) fn scans_due(&self) -> bool {
         self.summary.recognition.waiting != 0
             || self.stale_pages() != 0
             || plant("slice-looks-for-lost-texts")
+    }
+
+    /// An earlier program gave pages up (`ledger::given_up_before`).
+    fn given_up_before(&self) -> bool {
+        self.summary.recognition.failed != 0
+            && self.options.default_reading
+            && jsr_scans::given_up_before(self.summary.recognition.reasons.keys())
     }
 
     /// Photos were settled for want of a program that reads them, and now there is one.
@@ -209,9 +272,14 @@ impl Engine {
         else {
             return self.previous_language_wait.clone().unwrap_or_default();
         };
+        // Read by the own reader in place of these languages.
+        let of_photos = |maker: &str| {
+            jsr_scans::photo_for(maker, selected) && !plant("photo-pages-wait-for-a-language")
+        };
         let stale = scans
             .served
             .iter()
+            .filter(|(maker, _)| !of_photos(maker))
             .filter(|(maker, _)| {
                 ledger::languages(maker)
                     != Some(&*jsr_scans::cheap::recorded_language(maker, selected))
@@ -233,7 +301,7 @@ impl Engine {
             .filter(|l| {
                 missing(l)
                     || (stale > 0
-                        && scans.served.keys().any(|m| {
+                        && scans.served.keys().filter(|m| !of_photos(m)).any(|m| {
                             !ledger::languages(m)
                                 .unwrap_or("")
                                 .split('+')
@@ -314,6 +382,79 @@ impl Engine {
                 || self.options.route != jsr_scans::Route::Heavy)
     }
 
+    /// Count what is left of each kind of work, so that somebody can be told when it is done.
+    /// Every place is looked at once, and only where files, scans or texts wait.
+    fn count_ahead(&mut self, slice: &Slice, folders: &[Folder]) -> Result<()> {
+        use ahead::Class;
+        let pages = &self.summary.recognition;
+        let scans = pages.waiting + pages.recognized + pages.failed != 0;
+        let mut meter = slice.meter.borrow_mut();
+        meter.begin(slice.light);
+        meter.has(WorkStage::Reading, self.summary.places != 0);
+        meter.has(WorkStage::Recognition, scans);
+        meter.has(WorkStage::Vectors, self.summary.documents != 0);
+        meter.has(WorkStage::Looks, self.pictures.any());
+        meter.has(
+            WorkStage::Listening,
+            self.options.listen.is_some() && self.sounds.any(),
+        );
+        if !slice.light {
+            let options = &self.options;
+            meter.able(WorkStage::Recognition, self.reader_wait() == 0);
+            meter.able(WorkStage::Vectors, options.meaning.model.is_some());
+            meter.able(WorkStage::Looks, options.look.is_some());
+            meter.able(WorkStage::Listening, options.listen.is_some());
+            meter.able(WorkStage::Photos, options.second.is_some());
+            meter.able(WorkStage::Scenes, options.look.is_some());
+        }
+        if self.options.listen.is_some() {
+            meter.set(Class::Sounds, self.sounds.units());
+        }
+        let waits = self.summary.outcomes.contains_key("waiting")
+            || pages.waiting != 0
+            || self.stale_pages() != 0
+            || pending_vectors(&self.summary.meaning_coverage()) != 0;
+        if waits {
+            for folder in folders {
+                let prefix = model::place_prefix(folder.id);
+                let mut page = Page::new(prefix.clone(), model::end(&prefix));
+                while let Some((key, row)) = page.next(self.writer.reader())? {
+                    if slice.interrupted() {
+                        meter.counted = false;
+                        return Ok(());
+                    }
+                    meter.count(&key, &Place::decode(&row)?);
+                }
+            }
+            self.count_pictures(slice, &mut meter)?;
+        }
+        meter.aside();
+        drop(meter);
+        slice.ahead(true);
+        Ok(())
+    }
+
+    /// Pictures are met with the folders, and new ones while files are read. Once the scans' reader
+    /// has read one, the photos' reader looks at it too.
+    fn count_pictures(&self, slice: &Slice, meter: &mut ahead::Meter) -> Result<()> {
+        use ahead::Class;
+        if self.options.look.is_some() {
+            let (pictures, films) = self.pictures_left()?;
+            meter.has(WorkStage::Looks, self.pictures.any());
+            meter.set(Class::Pictures, pictures);
+            meter.set(Class::Films, films);
+        }
+        if !slice.light {
+            let mut photos = self.photos_left()?;
+            if self.photo_languages().is_some() && !plant("ahead-forgets-second-looks") {
+                photos += meter.note.counts[Class::PicturePages as usize].left;
+            }
+            meter.set(Class::Photos, photos);
+            meter.set(Class::Scenes, self.scenes_left()?);
+        }
+        Ok(())
+    }
+
     /// How many of the last stages have something to do and a program that worked so far.
     fn last_stages_due(&self) -> Result<u32> {
         let due = |stage| {
@@ -324,12 +465,13 @@ impl Engine {
         let looks = self.options.look.is_some() && due(WorkStage::Looks) && self.pictures_wait()?;
         let sounds =
             self.options.listen.is_some() && due(WorkStage::Listening) && self.sounds.wait();
-        Ok(u32::from(looks) + u32::from(sounds))
+        let photos = due(WorkStage::Photos) && self.photos_wait()?;
+        Ok(u32::from(looks) + u32::from(sounds) + u32::from(photos))
     }
 
     fn vector_work_due(&self) -> bool {
         let coverage = self.summary.meaning_coverage();
-        let pending = super::meaning_ledger::pending_vectors(&coverage);
+        let pending = pending_vectors(&coverage);
         pending != 0
             && self.options.meaning.model.is_some()
             && (self.options.meaning.runtime.is_some() || self.options.runtime.is_some())
@@ -337,7 +479,7 @@ impl Engine {
 
     // A second reading pass can encounter the first scan of this slice.
     // Resolve the selection there too, at most once in all.
-    fn ready_to_read<R: jsr_scans::Recognizer>(
+    pub(super) fn ready_to_read<R: jsr_scans::Recognizer>(
         &mut self,
         slice: &Slice,
         session: &mut jsr_scans::Session<R>,
@@ -387,7 +529,7 @@ impl Engine {
             slice.retried_stage(WorkStage::Recognition);
         }
         Ok(self.scans_due()
-            || (!slice.light && (self.recompose || self.photos_due()))
+            || (!slice.light && (self.recompose || self.photos_due() || self.given_up_before()))
             || plant("run-reads-finished-scan-records"))
     }
 
@@ -404,11 +546,22 @@ impl Engine {
     ) -> Result<jsr_meaning::Report> {
         let walked = !slice.interrupted();
         self.return_sounds(slice, folders, source, out)?;
+        self.count_ahead(slice, folders)?;
         let mut pending = if walked {
             std::mem::take(&mut self.read_plan).ordered(slice.number)
         } else {
             ReadPlan::new()
         };
+        self.read_asked(
+            slice,
+            folders,
+            source,
+            now,
+            &mut pending,
+            drawer,
+            session,
+            out,
+        )?;
         if let Some(focus) = &self.focus
             && focus.applies(slice)
             && !plant("slice-ignores-read-folder-priority")
@@ -422,15 +575,41 @@ impl Engine {
         }
         let recognition_due = !slice.light && self.recognition_work_due();
         let vectors_due = !slice.light && self.vector_work_due();
+        slice.in_order();
         slice.work(
             WorkStage::Reading,
-            1 + u32::from(recognition_due) + 3 * u32::from(vectors_due),
+            shares::files(recognition_due, vectors_due),
         );
         // Give older vector work a chance to drain faster than new reads fill its
         // queue. This limits the first reading pass, after which spare time can
         // go back to reading within the same slice.
         let reserve_vectors = vectors_due && !plant("slice-gives-words-all-time");
-        self.read_slice(folders, source, now, &mut pending, reserve_vectors, out)?;
+        // A first index: no scan was known when it began, and nothing older waits for its share.
+        let first = !slice.light && !recognition_due && !vectors_due;
+        let publish = Duration::from_millis(slice.bounds.publish_ms);
+        let mut turns = SCAN_TURNS.map(|n| publish * n).into_iter().peekable();
+        let mut scans = |engine: &mut Self, read: Duration, out: &mut dyn Write| -> Result<()> {
+            if !first
+                || turns.peek().is_none_or(|at| read < *at)
+                || plant("slice-scans-wait-for-all-text")
+            {
+                return Ok(());
+            }
+            while turns.next_if(|at| read >= *at).is_some() {}
+            if engine.scan_turn(slice, folders, source, drawer, session, out)? {
+                turns.by_ref().for_each(drop);
+            }
+            Ok(())
+        };
+        self.read_slice(
+            folders,
+            source,
+            now,
+            &mut pending,
+            reserve_vectors,
+            &mut scans,
+            out,
+        )?;
 
         let failed = || slice.facts.borrow().failed;
         // Scans can take a whole slice. The short files, most of all files, need little time
@@ -442,26 +621,37 @@ impl Engine {
             || recognition_due)
             && self.vector_work_due()
             && Turn::of(Some(slice)) == Turn::ShortFirst
-            && (slice.left() >= EARLY_TURN || plant("slice-early-vectors-in-a-short-slice"))
+            && (slice.left() >= shares::EARLY || plant("slice-early-vectors-in-a-short-slice"))
             && !plant("slice-scans-before-short-vectors")
         {
             let before = failed();
-            slice.work(WorkStage::Vectors, 2);
+            slice.work(WorkStage::Vectors, shares::EARLY_TEXTS);
             early = Some(self.meaning_turn(Turn::Short, out)?);
             early_failed = failed() != before;
         }
 
-        slice.last_stages(self.last_stages_due()?);
-        // Scans get a fifth of the time while vectors wait. Where an early turn took up to half
-        // of it, half of the rest is at least as much.
-        let vectors = match &early {
-            _ if slice.light || !self.vector_work_due() => 0,
-            Some(_) => 1,
-            _ => 4,
-        };
-        slice.work(WorkStage::Recognition, 1 + vectors);
-        if self.ready_to_read(slice, session)? {
-            self.recognize_all(folders, source, drawer, session, out)?;
+        let last = self.last_stages_due()?;
+        slice.last_stages(last);
+        let texts = !slice.light && self.vector_work_due();
+        // Where neither is due nothing of it is left, and a quiet run looks no picture up for this.
+        if (last > 0 || self.recognition_work_due()) && !plant("ahead-forgets-new-pictures") {
+            self.count_pictures(slice, &mut slice.meter.borrow_mut())?;
+        }
+        slice.work(
+            WorkStage::Recognition,
+            shares::scans(texts, early.is_some()),
+        );
+        // A reader that a turn during the reading found broken isn't tried twice in a slice. A
+        // stop from an earlier run had no such turn: this stage is its retry.
+        let broken = first
+            && !slice.prior_stops.contains_key(&WorkStage::Recognition)
+            && slice
+                .facts
+                .borrow()
+                .stopped
+                .contains_key(&WorkStage::Recognition);
+        if !broken && self.ready_to_read(slice, session)? {
+            self.recognize_all(folders, source, drawer, session, false, out)?;
         }
         let recognition_yielded = slice.stage_over();
         let failed_before_vectors = failed();
@@ -489,7 +679,8 @@ impl Engine {
         if !slice.interrupted() && (read_again || recognition_yielded) {
             slice.work(WorkStage::Reading, 1);
             if read_again {
-                self.read_slice(folders, source, now, &mut pending, false, out)?;
+                let mut none = |_: &mut Self, _: Duration, _: &mut dyn Write| Ok(());
+                self.read_slice(folders, source, now, &mut pending, false, &mut none, out)?;
             }
             if !slice.interrupted()
                 && !slice
@@ -501,9 +692,9 @@ impl Engine {
             {
                 slice.work(
                     WorkStage::Recognition,
-                    1 + 4 * u32::from(!slice.light && self.vector_work_due()),
+                    shares::scans(!slice.light && self.vector_work_due(), false),
                 );
-                self.recognize_all(folders, source, drawer, session, out)?;
+                self.recognize_all(folders, source, drawer, session, false, out)?;
             }
             if !slice.interrupted()
                 && !vectors_failed
@@ -552,6 +743,30 @@ impl Engine {
             slice.work(WorkStage::Vectors, 1);
             report = joined(report, self.meaning_all(out)?);
         }
+        let mut second = jsr_scans::Session::runner(&self.options.second_reader());
+        let turn = pending.is_empty()
+            && looked
+            && heard
+            && !self.scans_in_reach(folders)?
+            && (vectors_failed || !self.vector_work_due());
+        let photos =
+            self.read_photos_again(slice, folders, source, drawer, &mut second, turn, out)?;
+        // Their new texts have no vectors yet.
+        if turn && !vectors_failed && !slice.interrupted() && self.vector_work_due() {
+            slice.last_stages(0);
+            slice.work(WorkStage::Vectors, 1);
+            report = joined(report, self.meaning_all(out)?);
+        }
+        let turn = turn && photos && (vectors_failed || !self.vector_work_due());
+        let scenes = self.look_at_scenes(
+            slice,
+            folders,
+            source,
+            eyes.as_mut().map(|eyes| eyes as &mut dyn looks::Eyes),
+            turn,
+            out,
+        )?;
+        slice.ahead(true);
         let coverage = self.summary.meaning_coverage();
         report.not_reached = report
             .not_reached
@@ -566,6 +781,8 @@ impl Engine {
                     && !self.vector_work_due()
                     && looked
                     && heard
+                    && photos
+                    && scenes
                     && !slice
                         .facts
                         .borrow()
@@ -581,6 +798,7 @@ impl Engine {
     pub(super) fn plan_read(&mut self, folder: usize, key: &[u8], p: &mut Place) -> Result<()> {
         self.recompose |= ledger::needs_recomposition(p);
         self.meet_picture(key, p);
+        self.meet_photo(key, p);
         self.meet_own(key, p)?;
         self.meet_film(key, p)?;
         self.meet_sound(key, p)?;
@@ -606,15 +824,55 @@ impl Engine {
         }
     }
 
-    fn read_slice(
+    /// One bounded turn for the scans known so far, short ones first. True when no further one
+    /// may follow: there is no reader for it, or it failed on its last pages.
+    fn scan_turn<D: jsr_scans::Drawer<File>, R: jsr_scans::Recognizer>(
+        &mut self,
+        slice: &Slice,
+        folders: &[Folder],
+        source: &dyn Source,
+        drawer: &D,
+        session: &mut jsr_scans::Session<R>,
+        out: &mut dyn Write,
+    ) -> Result<bool> {
+        if !self.recognition_work_due() {
+            return Ok(false);
+        }
+        // A stop an earlier run left behind is retried by the stage itself, once.
+        if slice.prior_stops.contains_key(&WorkStage::Recognition) {
+            return Ok(true);
+        }
+        // The choice of the languages has its own time, so the turn begins after it.
+        if !self.ready_to_read(slice, session)? {
+            return Ok(slice.interrupted());
+        }
+        // Another reader would load its models anew for every turn.
+        if self.options.tesseract.is_none() || self.options.route == jsr_scans::Route::Heavy {
+            return Ok(true);
+        }
+        slice.turn(SCAN_TURN);
+        let result = self.recognize_all(folders, source, drawer, session, true, out);
+        slice.turn_ended();
+        let clean = result?;
+        Ok(!clean)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn read_slice(
         &mut self,
         folders: &[Folder],
         source: &dyn Source,
         now: i128,
         pending: &mut ReadPlan,
         reserve_vectors: bool,
+        between: &mut dyn FnMut(&mut Self, Duration, &mut dyn Write) -> Result<()>,
         out: &mut dyn Write,
     ) -> Result<()> {
+        let started = Instant::now();
+        let first = self.slice.as_ref().map_or(Duration::MAX, |s| {
+            Duration::from_millis(s.bounds.publish_ms)
+        });
+        let (mut publish, mut gap) = (first, first);
         let mut window = VecDeque::new();
         let allowance = if reserve_vectors {
             self.slice.as_ref().map_or(usize::MAX, |slice| {
@@ -650,6 +908,19 @@ impl Engine {
                 }
                 pending.pop_front();
                 admitted += 1;
+                let mut read = started.elapsed();
+                if test_publishes_after(admitted) {
+                    read = read.max(publish);
+                }
+                if read >= publish && !plant("slice-publishes-by-size-only") {
+                    while !window.is_empty() {
+                        self.land(&mut window, out)?;
+                    }
+                    self.commit(out)?;
+                    between(self, read, out)?;
+                    gap = (gap * 2).min(first * PUBLISH_MOST);
+                    publish = started.elapsed() + gap;
+                }
             }
             while !window.is_empty() {
                 self.land(&mut window, out)?;
@@ -809,7 +1080,10 @@ impl Engine {
         }
         result?;
         self.flush_read_failures()?;
-        self.commit(out)
+        self.commit(out)?;
+        // Files that wait for nothing were looked at: no measure of those that do.
+        slice.meter.borrow_mut().aside();
+        Ok(())
     }
 
     pub(super) fn join_helpers(window: VecDeque<Flight>) {

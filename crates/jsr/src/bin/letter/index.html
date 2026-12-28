@@ -13,6 +13,7 @@
 <link rel="stylesheet" href="/look/shell.css">
 <link rel="stylesheet" href="/look/results.css">
 <link rel="stylesheet" href="/look/parts.css">
+<link rel="stylesheet" href="/look/collect.css">
 <link rel="stylesheet" href="/workspace.css">
 <link rel="stylesheet" href="/view/view.css">
 <link rel="stylesheet" href="/view/differ.css">
@@ -34,6 +35,7 @@
 <script defer src="/clues.js"></script>
 <script defer src="/delete-data.js"></script>
 <script defer src="/feedback.js"></script>
+<script defer src="/updates.js"></script>
 <script defer src="/view/kit.js"></script>
 <script defer src="/view/life.js"></script>
 <script defer src="/view/words.js"></script>
@@ -61,6 +63,7 @@
 <script defer src="/look/item.js"></script>
 <script defer src="/look/progress.js"></script>
 <script defer src="/look/shell.js"></script>
+<script defer src="/look/waiting.js"></script>
 <script defer src="/look/kinds.js"></script>
 <script defer src="/look/logos.js"></script>
 <script defer src="/look/finds.js"></script>
@@ -94,7 +97,9 @@
 <script defer src="/look/draw.js"></script>
 <script defer src="/look/start.js"></script>
 <script defer src="/look/empty.js"></script>
+<script defer src="/look/notes.js"></script>
 <script defer src="/look/search.js"></script>
+<script defer src="/look/collect.js"></script>
 <script defer src="/look/refresh.js"></script>
 <script defer src="/look/choices.js"></script>
 <script defer src="/letter.js"></script>
@@ -109,7 +114,7 @@
 <section id="work" hidden>
 <section id="find" aria-label="Search">
 <header>
-  <div id="findTop"><nav id="spaceTabs" class="grows" aria-label="Spaces"></nav><div class="search"><input type="text" inputmode="search" aria-label="Search your files" placeholder="Search your files" autocomplete="off" spellcheck="false"><button id="ring" type="button" class="ring" hidden><span class="mark" aria-hidden="true"></span></button><button id="clear" data-do="clear" aria-label="Clear search" title="Clear search" hidden></button><button type="button" id="narrowSearch" aria-controls="clueDrawer" aria-expanded="false" data-tip="Filter"></button><button id="options" data-do="settings" data-tip="Settings (Ctrl + ,)" aria-label="Settings" aria-expanded="false"></button><span id="meter" hidden></span></div></div>
+  <div id="findTop"><nav id="spaceTabs" class="grows" aria-label="Spaces"></nav><div class="search"><input type="text" inputmode="search" aria-label="Search your files" placeholder="Search your files" autocomplete="off" spellcheck="false"><button id="ring" type="button" class="ring" hidden><span class="mark" aria-hidden="true"></span></button><span id="collect" aria-live="polite"></span><button id="clear" data-do="clear" aria-label="Clear search" title="Clear search" hidden></button><button type="button" id="narrowSearch" aria-controls="clueDrawer" aria-expanded="false" data-tip="Filter"></button><button id="options" data-do="settings" data-tip="Settings (Ctrl + ,)" aria-label="Settings" aria-expanded="false"></button><span id="meter" hidden></span></div></div>
   <div id="findLines">
   <section id="deskClues" aria-label="Filters">
    <div class="clueLine">
@@ -122,8 +127,8 @@
    <section id="clueDrawer" aria-label="Filter" hidden>
     <div class="clueGrid">
      <label>File type<select id="clueKind"><option value="">Any type</option><option value="slides">Presentations</option><option value="documents">Documents</option><option value="sheets">Spreadsheets</option><option value="pdf">PDFs</option><option value="pictures">Pictures</option><option value="mail">Mail</option></select></label>
-     <label>Folder<select id="clueFolder"><option value="">All folders</option></select></label>
-     <label>Changed<select id="clueWhen"><option value="">Any time</option><option value="yesterday">Since yesterday</option><option value="month">Past 30 days</option><option value="spring">Last spring</option><option value="custom">Choose dates</option></select></label>
+     <label>Search in<select id="clueFolder"><option value="">All folders</option><option value="space">This Space</option></select></label>
+     <label>Date<select id="clueWhen"><option value="">Any time</option><option value="yesterday">Since yesterday</option><option value="month">Past 30 days</option><option value="spring">Last spring</option><option value="custom">Choose dates</option></select></label>
      <label>Order<select id="clueOrder"><option value="">Best match</option><option value="newest">Newest first</option></select></label>
     </div>
     <label id="clueSubBox" hidden>Subfolder<input type="text" id="clueSub" maxlength="512" list="subSuggestions" autocomplete="off"><datalist id="subSuggestions"></datalist></label>
@@ -134,6 +139,7 @@
   </section>
   <p id="searchedInstead" aria-live="polite" hidden></p>
   <div class="meta bar"><button id="allResults" type="button" hidden>All results</button><span id="count"></span><span id="explain" class="cut"></span><button id="filter" data-do="unfilter" hidden></button><button id="callout" data-do="locations" hidden></button><span class="spare"></span></div>
+  <section id="ownNotes" aria-label="Found in your Spaces" hidden></section>
   <p id="examples" class="grows" role="group" aria-label="Searches to try" hidden></p>
   <div id="line" role="status" class="grows">
    <p id="needs" class="must" hidden></p>
@@ -143,6 +149,7 @@
    <p id="readerOffer" class="ask" hidden></p>
    <p id="languageOffer" class="ask" hidden></p>
    <p id="scanOffer" class="ask" hidden></p>
+   <p id="updateLine" class="ask" hidden></p>
    <p id="backgroundOffer" class="ask" hidden></p>
    <p id="mailOffer" class="ask" hidden></p>
    <p id="assistantOffer" class="ask" hidden></p>

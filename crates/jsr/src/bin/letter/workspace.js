@@ -159,6 +159,30 @@ window.Surface=(()=>{
   }
   return clear(s,others);
  }
+ // A new card under those of its group: at the foot of the column with the most room. What then lies in the way goes down
+ // as far as it must, a group as a whole. Null where none of them is drawn.
+ function below(f,handles){
+  const own=handles.map(h=>cards.get(h)).filter(Boolean);if(!own.length||!window.Ties)return null;
+  const s=size().w?probe(f):Cards.size(f),over=(a,b)=>a.x<b.x+b.w&&a.x+a.w>b.x,end=c=>c.spot.y+c.high;
+  const foot=own.filter(c=>!own.some(o=>o!==c&&end(o)>end(c)&&over(o.spot,c.spot))).sort((a,b)=>end(a)-end(b)||a.spot.x-b.spot.x)[0];
+  const spot={x:foot.spot.x,y:Math.round(end(foot)+18),...s},at=new Map([...cards].map(([h,c])=>[h,boxOf(c)])),was=Ties.around(handles,at),grown=Ties.around([...handles,'new'],new Map([...at,['new',spot]]));
+  const tied=Ties.groups().filter(g=>!g.some(h=>handles.includes(h))),loose=[...at.keys()].filter(h=>!handles.includes(h)&&!tied.some(g=>g.includes(h)));
+  // What lay in the frame before stays there, unless the new card would come to lie on it.
+  // Beside the frame, however near, nothing is in the way, nor what lay as near above it.
+  const near=(a,b)=>over(a,b)&&a.y<b.y+b.h+12&&a.y+a.h+12>b.y;
+  const inside=box=>was&&(clash(box,[was],0)?!clash(box,[spot],0):near(box,was)&&!clash(box,[grown],0));
+  const rest=[...tied.map(g=>({cards:g,box:Ties.around(g,at)})),...loose.map(h=>({cards:[h],box:at.get(h)}))].filter(r=>r.box).sort((a,b)=>a.box.y-b.box.y),stay=rest.filter(r=>inside(r.box)).map(r=>r.box),marks=strokes(),there=[grown],moves=[];
+  // A drawing means the place it was drawn at: nothing is put on it, and what it lies on or beside is not moved away.
+  if(clash(spot,marks))return null;
+  for(const {cards:list,box} of rest){
+   if(stay.includes(box)||!there.some(b=>near(box,b)))continue;
+   const to={...box};for(let hit;(hit=[...there,...stay].find(b=>near(to,b)));)to.y=hit.y+hit.h+28;
+   if(clash(box,marks)||clash(to,marks))return null;
+   there.push(to);
+   for(const h of list){const c=cards.get(h);if(c)moves.push([h,{...saved(c),y:Math.round(c.spot.y+to.y-box.y)}])}
+  }
+  return {spot,moves};
+ }
  // Places in another Space: as these cards lie to each other, where all of them are free among those there.
  // Ones that are not drawn are as high as they would be. `tied`: the cards of each group there or coming along.
  function among(list,there,tied,labels){
@@ -301,7 +325,9 @@ window.Surface=(()=>{
  function put(c){Object.assign(c.node.style,{left:c.spot.x+'px',top:c.spot.y+'px',width:c.spot.w+'px',height:c.high+'px'})}
  // The picture of a card comes after its place is known, and may be higher than what was kept: it takes the
  // room there is down to the next card. Over one that lies on its lower half it gets no higher than it was kept.
+ // One without a picture of its own opens over the others while it plays: a line has no room for a film.
  function till(c){
+  if(c.f.film)return 1200;
   const {x,y,w,h}=c.spot,over=c.face?h/2:64,under=o=>o.x<x+w&&o.x+o.w>x&&o.y>=y+over,below=[...cards.values()].filter(o=>o!==c&&under(o.spot));
   // Where an assistant's groups stand below each other, the frame of the next one ends it, too.
   const own=c.f.said&&drawn.groups?.find(g=>g.cards.includes(c.f.handle)),next=c.f.said&&window.Ties?Ties.frames(own?.id,drawn.groups).filter(under):[];
@@ -380,8 +406,13 @@ window.Surface=(()=>{
  // ---- hands: cards are moved, the ground is pushed with Ctrl or the middle button, a frame chooses
  const xy=e=>{const r=ground().getBoundingClientRect();return {x:e.clientX-r.left,y:e.clientY-r.top}};
  const pair=()=>{const [a,b]=fingers.values();return {x:(a.x+b.x)/2,y:(a.y+b.y)/2,d:Math.max(1,Math.hypot(a.x-b.x,a.y-b.y))}};
+ // The card taken last lies on top.
+ const raise=c=>{c.node.style.zIndex=c.top=++top};
+ // It lets them be seen again with the next press beside it, once it rests.
+ function tuck(e){for(const c of cards.values())if(c.f.film&&c.play?.resting()&&!c.node.contains(e.target)&&clash(boxOf(c),[...cards.values()].filter(o=>o!==c).map(boxOf),0))c.play.close()}
  function down(e){
-  if(e.button>1||e.button===0&&e.target.closest('.sign,.spaceLost button,.tieHand,[contenteditable=true]'))return;
+  tuck(e);
+  if(e.button>1||e.button===0&&e.target.closest('.sign,.cardStart,.fvTime,.cardNo,.spaceLost button,.tieHand,[contenteditable=true]'))return;
   const p=xy(e);fingers.set(e.pointerId,p);
   if(fingers.size===2){brush?.off?.();brush={kind:'pinch',from:pair(),cam:{...cam}};return}
   if(fingers.size!==1)return;
@@ -391,7 +422,7 @@ window.Surface=(()=>{
   // Whether this press has put something away already: a menu, the results, a choice of cards, a name being typed.
   brush.spent=Float.used(e)||!!picked.size||!!document.activeElement?.matches?.('.nameField,[contenteditable=true]');
   if(brush.kind==='size'){brush.size=card;brush.spot={...card.spot};brush.high=card.high}
-  if(card&&brush.kind!=='pan')card.node.style.zIndex=card.top=++top;
+  if(card&&brush.kind!=='pan')raise(card);
   if(e.button===1)e.preventDefault();
   if(!e.target.closest('button')||brush.kind==='size')ground().setPointerCapture(e.pointerId);
   if(!card&&!push&&!brush.many)unpick();
@@ -483,7 +514,9 @@ window.Surface=(()=>{
 
  function init(given){
   host=given;const g=ground();
-  Cards.init({icon:host.icon,pictures:host.pictures,lost:h=>Space.lostNote(h),check:h=>Space.check(h),out:h=>host.out(h),face:host.face,zoom:()=>aimed().z,seen:c=>cards.get(c.f.handle)===c&&inSight(c,200)},c=>{if(cards.get(c.f.handle)===c){remeasure([c],brush?.size===c?null:till);window.Ties?.draw();
+  Cards.init({icon:host.icon,pictures:host.pictures,lost:h=>Space.lostNote(h),check:h=>Space.check(h),out:h=>host.out(h),face:host.face,view:host.view,first:host.first,// Larger while its pictures play or it says why not, and as before afterwards.
+   anew(c){if(cards.get(c.f.handle)!==c)return;if(c.f.film||c.no)raise(c);filled(c);remeasure([c]);window.Ties?.draw()},
+   zoom:()=>aimed().z,seen:c=>cards.get(c.f.handle)===c&&inSight(c,200)},c=>{if(cards.get(c.f.handle)===c){remeasure([c],brush?.size===c?null:till);window.Ties?.draw();
    // The card itself was measured just now. Where the view stays, nothing is to be done for all the others.
    // A look at all of them after each of two hundred pictures costs more than drawing them.
    if(cam.auto&&!eye.moving&&!brush&&!allSeen()&&!there(fitted()))follow()}});
@@ -521,13 +554,13 @@ window.Surface=(()=>{
  const focus=handle=>{const c=cards.get(handle);if(!c||!drawn)return false;c.name.focus({preventScroll:true});return true};
  // Of several the first is in sight for sure, the others as far as they fit.
  const reveal=(...handles)=>{const all=handles.map(h=>cards.get(h)).filter(Boolean);if(!all.length||!drawn)return false;if(all.length>1)bring(all.at(-1));bring(all[0]);all.forEach(pointOut);return true};
- return {init,draw,ground:lies,sheet,under,push,pinch,inked,seen,twin,print,turns,beside,refit,folded,look,focus,reveal,free,bare:b=>!clash(b,boxes(),0),among,gather,reading,arrange,byDays,stands:()=>!!drawn&&size().w>0,fit,pick,unpick,begin,cancelDrag,at,
+ return {init,draw,ground:lies,sheet,under,push,pinch,inked,seen,twin,print,turns,beside,refit,folded,look,focus,reveal,free,below,bare:b=>!clash(b,boxes(),0),among,gather,reading,arrange,byDays,stands:()=>!!drawn&&size().w>0,fit,pick,unpick,begin,cancelDrag,at,
   // Larger or smaller type: what the words need is measured anew.
   retype(){remeasure([...cards.values()]);window.Ties?.draw()},
   stale(handle){const c=cards.get(handle);if(c)Cards.stale(c)},
   box:handle=>{const c=cards.get(handle);return c?boxOf(c):null},boxes:()=>new Map([...cards].map(([h,c])=>[h,boxOf(c)])),
   node:handle=>cards.get(handle)?.node||null,above:handle=>cards.get(handle)?.top||0,picked:()=>[...picked],all:()=>pick([...cards.keys()]),any:()=>cards.size>0,view:()=>cam,
-  glideTo:glide,fitted,shift:(list,dx,dy)=>{for(const h of list){const c=cards.get(h);if(c){c.spot=shifted(c,dx,dy);put(c)}}},spotOf:h=>saved(cards.get(h)),
+  glideTo:glide,fitted,bringBox:b=>bring({spot:b,high:b.h}),shift:(list,dx,dy)=>{for(const h of list){const c=cards.get(h);if(c){c.spot=shifted(c,dx,dy);put(c)}}},spotOf:h=>saved(cards.get(h)),
   holding:()=>!!held,afterDrag:f=>{after=f},
   // A search the person typed ends a drag and any refresh that waited for it.
   queryChanged(){after=null;cancelDrag()}};

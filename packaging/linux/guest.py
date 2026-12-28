@@ -317,12 +317,17 @@ def trial():
     check({p: p.read_bytes() for p in DOCS.iterdir()} == sources, "the documents are unchanged")
 
 
-SEEN.mkdir(exist_ok=True)
-problem = None
-try:
-    trial()
-except Exception as e:
-    problem = f"{type(e).__name__}: {e}"
-    print(problem, flush=True)
-(SEEN / "result.json").write_text(json.dumps(dict(passed=problem is None, problem=problem, held=held, notes=notes), indent=1, ensure_ascii=False))
-sys.exit(0 if problem is None else 1)
+def main(steps):
+    SEEN.mkdir(exist_ok=True)
+    problem = None
+    try:
+        steps()
+    except Exception as e:
+        problem = f"{type(e).__name__}: {e}"
+        print(problem, flush=True)
+    (SEEN / "result.json").write_text(json.dumps(dict(passed=problem is None, problem=problem, held=held, notes=notes), indent=1, ensure_ascii=False))
+    sys.exit(0 if problem is None else 1)
+
+
+if __name__ == "__main__":
+    main(trial)

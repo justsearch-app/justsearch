@@ -64,7 +64,17 @@ def inputs(cache):
     return cache
 
 
-def programs(target_dir, version):
+def knows(files, key, trial, released):
+    """Asks the finished programs which key they believe, and whether they can be led to another server."""
+    for path in files:
+        data = path.read_bytes()
+        if released and key.encode() not in data:
+            sys.exit(f"{path.name} doesn't hold the key")
+        if (b"JUSTSEARCH_UPDATES_ADDRESS" in data) != trial:
+            sys.exit(f"{path.name} is {'no ' if trial else ''}trial program")
+
+
+def programs(target_dir, version, trial):
     """Release programs without this computer's paths, symbols or debug information in them."""
     home = Path.home()
     cargo = Path(os.environ.get("CARGO_HOME") or home / ".cargo")
@@ -73,10 +83,13 @@ def programs(target_dir, version):
     env = dict(os.environ, CARGO_INCREMENTAL="0", CARGO_PROFILE_RELEASE_DEBUG="0", CARGO_PROFILE_RELEASE_STRIP="symbols",
                JUSTSEARCH_BUILD=version,
                CARGO_ENCODED_RUSTFLAGS="\x1f".join(flags))
+    if trial:
+        env["JUSTSEARCH_TRIAL_KEY"] = trial
+    more = ["--features", "trial"] if trial else []
     common = ["cargo", "build", "--offline", "--locked", "--release", "--target", TARGET, "--target-dir"]
     # Apart, so that nothing of the window gets into the programs that read files.
-    run(*common, target_dir, "-p", "jsr", "--bin", "jsr", "--bin", "jsr-run", cwd=REPO, env=env)
-    run(*common, target_dir, "-p", "jsr", "--features", "letter", "--bin", "letter", cwd=REPO, env=env)
+    run(*common, target_dir, "-p", "jsr", "--bin", "jsr", "--bin", "jsr-run", *more, cwd=REPO, env=env)
+    run(*common, target_dir, "-p", "jsr", "--features", "letter", "--bin", "letter", *more, cwd=REPO, env=env)
     for name in ["jsr-ocr", "jsr-embed"]:
         run(*common, target_dir / "programs", "--manifest-path", REPO / f"programs/{name}/Cargo.toml", cwd=REPO, env=env)
     return [target_dir / TARGET / "release" / n for n in ["letter.exe", "jsr.exe", "jsr-run.exe"]] + \
@@ -113,6 +126,7 @@ def main():
     ask = argparse.ArgumentParser(usage=__doc__)
     ask.add_argument("out", type=Path)
     ask.add_argument("--release", type=release)
+    ask.add_argument("--trial-key", help="for trying updates out: this key is believed instead, and the version says trial")
     ask.add_argument("--dirty", action="store_true")
     ask.add_argument("--target-dir", type=Path, default=REPO / "target/package")
     ask.add_argument("--cache", type=Path, default=Path.home() / ".cache/justsearch-packaging")
@@ -120,17 +134,26 @@ def main():
     a = ask.parse_args()
     if a.release and a.dirty:
         sys.exit("a release is built from committed files")
+    # What JustSearch reads at whoever wants to be told of new versions; it lies beside the packages of a release.
+    if a.release and not a.trial_key and json.loads((REPO / "packaging/news.json").read_text(encoding="utf-8"))["version"] != a.release:
+        sys.exit(f"packaging/news.json is not about {a.release}")
+    key = a.trial_key or (REPO / "crates/update/release-key.txt").read_text().strip()
+    if a.trial_key and not a.release:
+        sys.exit("a trial needs a number: --release")
+    if a.release and not key:
+        sys.exit("crates/update/release-key.txt is empty: this release could never update itself")
     changed = git("status", "--porcelain")
     if changed and not a.dirty:
         sys.exit("uncommitted files; commit them or say --dirty:\n" + changed)
     commit = git("rev-parse", "--short=8", "HEAD") + ("-dirty" if changed else "")
     day = f"{datetime.now(timezone.utc):%Y-%m-%d}"
     # What a feedback note names, and what people see.
-    version, shown = (f"{a.release} {commit}", a.release) if a.release else (f"test {day} {commit}",) * 2
+    version, shown = (f"{a.release} {'trial ' if a.trial_key else ''}{commit}", a.release + (' trial' if a.trial_key else '')) if a.release else (f"test {day} {commit}",) * 2
     out = a.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     cache = inputs(a.cache.resolve())
-    built = programs(a.target_dir.resolve(), version)
+    built = programs(a.target_dir.resolve(), version, a.trial_key)
+    knows(built[:2], key, bool(a.trial_key), bool(a.release))
     with tempfile.TemporaryDirectory(prefix="justsearch-package-") as work:
         work = Path(work)
         app = work / "app"
@@ -172,6 +195,9 @@ def main():
             for dll in imports(exe) | imports(app / "onnxruntime.dll"):
                 if any(dll.startswith(p) for p in ("msvcp", "vcruntime", "webview2", "lib", "onnx")) and dll not in shipped:
                     sys.exit(f"{exe.name} needs {dll}, which is not shipped")
+            # The editions of Windows without media parts have to start it too.
+            if media := [dll for dll in imports(exe) if dll.startswith("mf")]:
+                sys.exit(f"{exe.name} needs {', '.join(sorted(media))} to start, which not every Windows has")
             # They read files without the person's rights, and so cannot open a library that lies beside them.
             if exe.name in ("jsr.exe", "jsr-run.exe") and (beside := imports(exe) & shipped):
                 sys.exit(f"{exe.name} needs {', '.join(sorted(beside))}, which a reader without rights cannot open")

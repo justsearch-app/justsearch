@@ -2,11 +2,14 @@
 //! outlives the search it came from and is answered like any ticket. One check decides for
 //! all of them whether a file is still the one that was put there.
 mod about;
+mod collect;
 mod copy;
 mod drawn;
+mod folder;
 mod lay;
 mod mail;
 mod mend;
+mod moved;
 mod past;
 mod round;
 mod ties;
@@ -15,9 +18,13 @@ mod topics;
 mod two;
 
 pub use copy::Clip;
+pub use folder::{Ask, Saver};
 
 use crate::identity::{Item, Result, scope};
-use jsr_api::{Mine, SearchIndex, personal::guide::Guide};
+use jsr_api::{
+    Mine, SearchIndex,
+    personal::{guide::Guide, refuse_newer},
+};
 use jsr_settings::answer_set;
 use jsr_settings::spaces::{
     self, Bytes, Drawn, Face, Found, Group, Kept, Link, Made, Passage, Refused, Spaces, Spot, View,
@@ -50,6 +57,7 @@ const LAST: Duration = Duration::from_secs(5);
 const PAUSE: Duration = Duration::from_millis(200);
 const GONE: &str = "This file is no longer in the Space.";
 const CLOSED: &str = "This file can’t be shown now.";
+const NOT_TOGETHER: &str = "That can’t be done together.";
 
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase", deny_unknown_fields)]
@@ -67,6 +75,11 @@ pub enum Action {
         handle: String,
         space: u32,
         spot: Spot,
+    },
+    /// The day a file has of its own, for its card in a Space whose cards show their days.
+    Day {
+        handle: String,
+        day: String,
     },
     TakeOut {
         handle: String,
@@ -181,6 +194,10 @@ pub enum Action {
     Heard {
         id: u64,
     },
+    /// These cards go on with their files where those were found again.
+    Follow {
+        cards: Vec<String>,
+    },
     /// The files of these cards to the clipboard, and their words. Changes nothing.
     Copy {
         cards: Vec<String>,
@@ -193,12 +210,23 @@ pub enum Action {
     Many {
         actions: Vec<Action>,
     },
+    /// Among several: what makes room for a new card and puts it in its group. Not done when the
+    /// file is on a card already that had lost it: that one stays where it lay.
+    Fit {
+        actions: Vec<Action>,
+    },
     /// A name that is still being written, as what it would change; null once that is over.
     Typing {
         action: Option<Box<Action>>,
     },
     Undo,
     Redo,
+    /// Only the native side knows the files of an offer.
+    #[serde(skip)]
+    Collect {
+        space: Box<spaces::Space>,
+        another: bool,
+    },
     /// The Space "How it works" as it is at the beginning, and the person goes there. Asked for
     /// by the native side alone, once its files in this folder can be read.
     #[serde(skip)]
@@ -266,7 +294,7 @@ struct Looked {
     item: Option<Item>,
     now: Option<Now>,
     /// What the index still says of it when these are not its contents any more.
-    old: Option<about::About>,
+    old: Option<(about::About, moved::Stood)>,
 }
 
 impl From<State> for Looked {
@@ -291,12 +319,19 @@ struct File {
     /// What it said last, while it is changed or gone. Lives with the window: never saved,
     /// and nothing of what is left out.
     last: Option<about::About>,
+    /// What it held then. Unknown, the card itself says it.
+    stood: Option<moved::Stood>,
+    /// Gone from its place, it was found again there.
+    found: Option<moved::Found>,
     /// The mail that was asked for of this mailbox, until it is found.
     wish: Option<mail::Wish>,
     /// The request that put it here, answered once.
     asked: Option<u32>,
     /// A person waits for this look.
     wanted: bool,
+    /// "Forget now" was pressed, and the file was not there at any look since: only what the
+    /// index still holds of it is told.
+    forgotten: bool,
     /// Only the last look asked for counts.
     turn: u64,
 }
@@ -308,6 +343,8 @@ struct Board {
     spaces: Vec<(u32, String)>,
     /// Those an assistant put together.
     made: BTreeMap<u32, Made>,
+    /// Personal Spaces whose cards the page has yet to measure.
+    unlaid: HashSet<u32>,
     /// Each with the Space it is in.
     groups: Vec<(u32, Group)>,
     links: Vec<(u32, Link)>,
@@ -328,6 +365,14 @@ struct Board {
     looks: VecDeque<(u64, u64)>,
     /// The cards the person has just copied; the last choice counts.
     copied: Option<Vec<u64>>,
+    /// Lost cards that are to go on with the files found for them.
+    follow: Vec<u64>,
+    /// It is to be looked where the files of lost cards are now.
+    seek: bool,
+    /// A card lost its file since the last check began.
+    missed: bool,
+    /// The window has said that no check goes on.
+    settled: bool,
     /// How often all files were to be looked at anew.
     round: u64,
     loaded: bool,
@@ -436,6 +481,29 @@ impl Shelf {
         }
     }
 
+    /// The files that lie in this Space, for a search among them: a passage stands for its file, of
+    /// a mailbox it can be one mail. Of what is left out nothing is told.
+    pub fn lying(&self, space: u32) -> Vec<jsr_engine::ChosenFile> {
+        let board = self.board();
+        let here = board.files.values().filter(|file| {
+            file.space == Some(space) || jsr_engine::plant("space-search-among-all-cards")
+        });
+        here.filter_map(|file| {
+            // Not looked at yet, it is where it was; the list shows nothing of a folder left out.
+            let (folder, path) = match &file.item {
+                Some(item) => (&item.root, &item.path),
+                None if file.state == State::Checking => (&file.kept.folder.0, &file.kept.path.0),
+                None => return None,
+            };
+            Some(jsr_engine::ChosenFile {
+                folder: folder.clone(),
+                path: path.clone(),
+                mail: file.kept.mail.as_ref().map(|mail| mail.print.clone()),
+            })
+        })
+        .collect()
+    }
+
     /// A file that is gone or out of reach, at its place in the folders chosen now.
     pub fn lost(&self, handle: &str) -> Result<Item> {
         let board = self.board();
@@ -476,10 +544,18 @@ impl Shelf {
         let mut board = self.board();
         board.news = true;
         board.round += 1;
+        board.unfind();
         let all: Vec<_> = board.files.keys().copied().collect();
         for n in all {
             board.look(n);
         }
+        self.0.changed.notify_all();
+    }
+
+    /// "Forget now" ended: the words of files that are gone go from the open window too, with
+    /// what a later check still has to do once that is done.
+    pub fn forgot(&self) {
+        self.board().forgot();
         self.0.changed.notify_all();
     }
 
@@ -502,6 +578,7 @@ impl Shelf {
         let mut board = self.board();
         board.said = None;
         board.mended.clear();
+        let collected = matches!(action, Action::Collect { .. });
         let refused = match action {
             Action::List => {
                 board.list = true;
@@ -539,6 +616,10 @@ impl Shelf {
                 board.copied = Some(cards.iter().filter_map(|card| number(card)).collect());
                 Ok(())
             }
+            Action::Follow { cards } => {
+                (board.follow).extend(cards.iter().filter_map(|card| number(card)));
+                Ok(())
+            }
             Action::Typing { action } => {
                 board.typing = action.map(|action| *action);
                 Ok(())
@@ -568,6 +649,11 @@ impl Shelf {
         }
         if let Err(why) = refused {
             out(json!({"kind":"space","refused":why}));
+        } else if collected {
+            let mut told = board.listing();
+            told["collected"] = json!(true);
+            board.list = false;
+            out(told);
         } else if let Some(said) = board.said.take() {
             out(said);
         }
@@ -697,7 +783,7 @@ impl Shelf {
             board.take(Found::Damaged);
             board.closed = true;
         }
-        let mut opened = round::Opened::default();
+        let (mut opened, mut search) = (round::Opened::default(), moved::Search::default());
         loop {
             let mut board = self.board();
             let job = loop {
@@ -728,6 +814,13 @@ impl Shelf {
                     board = self.board();
                     continue;
                 }
+                if !board.follow.is_empty() {
+                    let cards = std::mem::take(&mut board.follow);
+                    drop(board);
+                    self.take_up(programs, &cards, &mut opened, &mut search, out);
+                    board = self.board();
+                    continue;
+                }
                 if board.list {
                     board.list = false;
                     out(board.listing());
@@ -738,8 +831,14 @@ impl Shelf {
                         break None;
                     }
                     Some(Job::Look(n, turn)) => break Some((n, turn)),
+                    None if board.seeks(&mut search) => {
+                        drop(board);
+                        self.seek(programs, &mut opened, &mut search);
+                        board = self.board();
+                        continue;
+                    }
                     // Nothing holds on to an old index once all were looked at.
-                    None => opened.close(),
+                    None => opened.end(),
                 }
                 match board.dirty {
                     Some(due) => {
@@ -1075,9 +1174,12 @@ impl Board {
                 item: None,
                 now: None,
                 last: None,
+                stood: None,
+                found: None,
                 wish: None,
                 asked: None,
                 wanted: false,
+                forgotten: false,
                 turn: 0,
             },
         );
@@ -1305,13 +1407,32 @@ impl Board {
         // comes back.
         let left = (file.state == State::LeftOut) != (looked.state == State::LeftOut);
         let kept = file.space.is_some();
+        let new = file.state != State::Gone && !self.guides.contains(&file.kept.folder);
         file.state = looked.state;
         file.item = looked.item;
+        let forgotten = file.forgotten && file.state == State::Gone;
+        file.forgotten = forgotten && !jsr_engine::plant("shelf-forgotten-until-the-next-look");
         let last = file.now.take().map(|now| now.about).or(file.last.take());
+        let last = last.filter(|_| !forgotten);
         file.now = looked.now;
+        file.stood = match (&file.now, file.state, &looked.old) {
+            (Some(now), ..) => Some(moved::Stood::of(now)),
+            (None, State::Waiting, Some(_)) => Some(moved::Stood::unread()),
+            (None, State::Gone, Some((_, stood))) if file.stood.is_none() => Some(stood.clone()),
+            _ => file.stood.take(),
+        };
+        if file.state != State::Gone {
+            file.found = None;
+        }
+        self.seek |= kept && file.state == State::Gone;
+        self.missed |= new && kept && file.state == State::Gone;
         let may = file.state != State::LeftOut || jsr_engine::plant("shelf-left-out-words-kept");
         let lost = file.now.is_none() && !jsr_engine::plant("shelf-last-words-lost");
-        file.last = looked.old.or(last).filter(|_| may && lost);
+        file.last = looked
+            .old
+            .map(|(about, _)| about)
+            .or(last)
+            .filter(|_| may && lost);
         file.wanted = false;
         let asked = file.asked.take();
         let mut told = json!({"kind":"space","file":told(n, file)});
@@ -1322,9 +1443,33 @@ impl Board {
         if (moved || left) && kept {
             self.write_within(REST);
         }
+        self.saw(n);
         // Its lines and its place in a group go and come with it.
         self.list |= left && kept;
         Some(told)
+    }
+
+    /// A drive that isn't connected is no deleted file: its words stay, as in the index.
+    /// A file may have gone since it was last looked at, so each is looked at again.
+    fn forgot(&mut self) {
+        let all: Vec<_> = self.files.keys().copied().collect();
+        for n in all {
+            if !jsr_engine::plant("shelf-gone-unseen-keeps-its-words")
+                && let Some(file) = self.files.get_mut(&n)
+            {
+                file.forgotten = true;
+            }
+            self.look(n);
+        }
+        let gone = |file: &&mut File| {
+            file.state == State::Gone || jsr_engine::plant("shelf-forgets-what-is-away")
+        };
+        for file in self.files.values_mut().filter(gone) {
+            let had = file
+                .last
+                .take_if(|_| !jsr_engine::plant("shelf-forgotten-words-stay"));
+            self.list |= had.is_some() && file.space.is_some();
+        }
     }
 
     fn listing(&self) -> Value {
@@ -1337,7 +1482,7 @@ impl Board {
         let mut told = json!({"kind":"spaces","current":self.current,"trouble":self.trouble,"files":files,
             "spaces":self.spaces.iter().map(|(id,name)|{
                 let made = self.made.get(id);
-                json!({"id":id,"name":name,"by":made.map(|made| &made.by),"new":made.is_some_and(|made| made.new)})
+                json!({"id":id,"name":name,"by":made.map(|made| &made.by),"new":self.unlaid.contains(id)||made.is_some_and(|made| made.new)})
             }).collect::<Vec<_>>()});
         if self.guide() == Some(Guide::German) {
             told["guide"] = json!("de");
@@ -1486,13 +1631,30 @@ impl Board {
                     return Ok(());
                 }
                 let file = self.files.get_mut(&n).ok_or(GONE)?;
-                let before = (file.space.replace(space), file.kept.spot);
+                let before = (file.space.replace(space), file.kept.spot, file.kept.view);
                 file.kept.spot = spot;
+                file.kept.view = file.kept.view.or_else(|| moment(file.item.as_ref()?));
                 if before.0 != Some(space) && !spaces::fits(&self.whole()) {
                     if let Some(file) = self.files.get_mut(&n) {
-                        (file.space, file.kept.spot) = before;
+                        (file.space, file.kept.spot, file.kept.view) = before;
                     }
                     return Err(ties::NO_ROOM);
+                }
+            }
+            Action::Day { handle, day } => {
+                let file = self.file(&handle)?;
+                // What an assistant said of it, or the card already shows, is not said over.
+                let shown = file
+                    .kept
+                    .said
+                    .as_ref()
+                    .is_some_and(|said| said.day.is_some());
+                if shown && !jsr_engine::plant("shelf-day-said-over") || !spaces::is_day(&day) {
+                    return Ok(());
+                }
+                file.kept.said.get_or_insert_default().day = Some(day);
+                if file.space.is_none() {
+                    return Ok(());
                 }
             }
             Action::TakeOut { handle } => self.file(&handle)?.pass(),
@@ -1585,7 +1747,9 @@ impl Board {
             }
             Action::Met { space, spots } => {
                 self.known(space)?;
-                let new = self.made.get(&space).is_some_and(|made| made.new);
+                let new = self.unlaid.contains(&space)
+                    && !jsr_engine::plant("collect-stays-in-rows")
+                    || self.made.get(&space).is_some_and(|made| made.new);
                 // Laid out once. A place given twice would undo what the person did meanwhile.
                 if !new {
                     return Ok(());
@@ -1599,26 +1763,52 @@ impl Board {
                         file.kept.spot = spot;
                     }
                 }
+                if self.unlaid.remove(&space) {
+                    let places = self
+                        .files
+                        .values()
+                        .filter(|f| f.space == Some(space))
+                        .map(|f| (f.kept.id, f.kept.spot))
+                        .collect();
+                    if !jsr_engine::plant("collect-undo-layout") {
+                        self.past.laid(space, &places);
+                    }
+                }
                 if let Some(made) = self.made.get_mut(&space) {
                     made.new = false;
                 }
                 self.list = true;
             }
+            Action::Collect { space, another } => self.collect(*space, another)?,
             Action::Guide { folder, anew, .. } => self.lay(&folder, anew)?,
             Action::Many { actions } => {
+                let mended = self.mended.len();
                 for action in actions {
                     match action {
                         Action::Many { .. } | Action::Undo | Action::Redo | Action::Drop { .. } => {
-                            return Err("That can’t be done together.");
+                            return Err(NOT_TOGETHER);
+                        }
+                        Action::Fit { actions } => {
+                            let again = self.mended.len() > mended;
+                            for one in actions {
+                                if !matches!(one, Action::Join { .. } | Action::Spot { .. }) {
+                                    return Err(NOT_TOGETHER);
+                                }
+                                if !again || jsr_engine::plant("shelf-makes-room-for-no-card") {
+                                    self.one(one)?;
+                                }
+                            }
                         }
                         one => self.one(one)?,
                     }
                 }
             }
+            Action::Fit { .. } => return Err(NOT_TOGETHER),
             Action::List
             | Action::Show { .. }
             | Action::Check { .. }
             | Action::Copy { .. }
+            | Action::Follow { .. }
             | Action::Topics { .. }
             | Action::Typing { .. } => {
                 return Ok(());
@@ -1678,10 +1868,28 @@ fn face(file: &File) -> Option<Face> {
     })
 }
 
+/// Where a video that the window plays was found, as its place: so its card still begins there after
+/// JustSearch was closed.
+fn moment(item: &Item) -> Option<View> {
+    let frame = item.frame.filter(|_| {
+        !jsr_engine::plant("shelf-found-moment-forgotten")
+            && item.path().is_ok_and(|path| crate::play::offered(&path))
+    })?;
+    Some(View {
+        v: 1,
+        form: spaces::Form::Pages,
+        page: Some(1),
+        line: None,
+        column: None,
+        top: jsr_scans::film::share(frame),
+        zoom: 0.,
+    })
+}
+
 /// What the page is told of one file. A left-out file has no name there.
 fn told(n: u64, file: &File) -> Value {
     let mut told = json!({"handle":format!("{PREFIX}{n}"),"state":file.state.label(),
-        "space":file.space,"excerpt":file.kept.passage.is_some(),"spot":file.space.map(|_| file.kept.spot),"view":file.kept.view,"said":file.kept.said});
+        "space":file.space,"excerpt":file.kept.passage.is_some(),"spot":file.space.map(|_| file.kept.spot),"view":file.kept.view,"said":file.kept.said,"elsewhere":moved::told(file)});
     if file.space.is_some() {
         told["spot"]["own"] = json!(file.kept.spot.own);
         // Also of a file that was left out: its drawings go from the disk with it.
@@ -1733,18 +1941,23 @@ fn look(
     opened: &mut round::Opened<SearchIndex>,
     round: Option<u64>,
 ) -> Looked {
-    let mut guide = None;
-    let settings = Mine::new(programs)
-        .map_err(|e| e.to_string())
-        .and_then(|mine| {
-            let own = |own: &Guide| crate::guide::folder(mine.places(), *own) == file.kept.folder;
-            guide = Guide::ALL.into_iter().find(own);
-            let mine = guide.map_or(mine.clone(), |guide| mine.guide(guide));
-            let settings = mine.settings().map_err(|e| e.to_string())?.settings;
-            Ok((mine, settings))
-        });
-    let Ok((mine, settings)) = settings else {
+    let Some((mine, settings)) = opened.places(round, None, || Mine::new(programs).ok()) else {
         return State::Waiting.into();
+    };
+    let own = |own: &Guide| crate::guide::folder(mine.places(), *own) == file.kept.folder;
+    let guide = Guide::ALL.into_iter().find(own);
+    let (mine, settings) = match guide {
+        None => (mine, settings),
+        Some(_) => {
+            let ask = || {
+                let mine = mine.guide(guide?);
+                refuse_newer(mine.places()).ok().map(|()| mine)
+            };
+            let Some(own) = opened.places(round, guide, ask) else {
+                return State::Waiting.into();
+            };
+            own
+        }
     };
     // No choice was read: that leaves nothing out.
     if settings.change.is_none() || !settings.has_own("folders") {
@@ -1762,7 +1975,7 @@ fn look(
     let index = (disk.is_ok() || words)
         .then(|| {
             opened.get(round, (guide, settings.change), || {
-                mine.open_recorded().ok()
+                mine.open_recorded().ok().map(SearchIndex::for_one_round)
             })
         })
         .flatten();
@@ -1792,7 +2005,7 @@ fn look(
 impl File {
     /// It is no card any more. What was drawn on it went with the card; a step back brings both.
     fn pass(&mut self) {
-        self.space = None;
+        (self.space, self.found) = (None, None);
         if !jsr_engine::plant("shelf-drawing-on-no-card") {
             self.kept.drawn.clear();
         }
@@ -1802,6 +2015,10 @@ impl File {
     fn forget(&mut self, state: State) {
         self.state = state;
         (self.item, self.now, self.last) = (None, None, None);
+        self.found = None;
+        if !jsr_engine::plant("shelf-found-old-contents-kept") {
+            self.stood = None;
+        }
     }
 
     /// What the last look found, while the index is the same: a mailbox is long to read.
@@ -1915,7 +2132,7 @@ fn judge(
         // Of a mail only its own words, never those of its mailbox.
         old: old
             .filter(|old| kept.mail.is_some() == old.mail.is_some())
-            .map(|old| old.about),
+            .map(|old| (old.about.clone(), moved::Stood::of(&old))),
     };
     let disk = match disk {
         Ok(disk) => disk,
@@ -1997,8 +2214,21 @@ fn on_disk(place: &Item, path: &Path) -> std::result::Result<(u64, i128), State>
         }
         Err(_) => return Err(State::Away),
     };
-    if !meta.is_file() || jsr_sys::linked(&meta) {
+    if !meta.is_file() || jsr_sys::leads_elsewhere(&meta) {
         return Err(State::Gone);
+    }
+    // Nor is a folder that became a link: what lies behind it is another file.
+    let folders = place.path.iter().filter(|b| **b == b'/').count();
+    if !jsr_engine::plant("shelf-follows-a-linked-folder")
+        && !jsr_engine::plant("folder-follows-links")
+    {
+        for folder in path.ancestors().skip(1).take(folders) {
+            match folder.symlink_metadata() {
+                Ok(meta) if !jsr_sys::leads_elsewhere(&meta) => {}
+                Ok(_) => return Err(State::Gone),
+                Err(_) => return Err(State::Away),
+            }
+        }
     }
     let time = meta.modified().map_err(|_| State::Away)?;
     Ok((meta.len(), jsr_sys::nanos(time)))
@@ -2156,6 +2386,33 @@ mod tests {
     }
 
     #[test]
+    fn a_kept_card_has_the_day_of_its_file_unless_one_was_said() {
+        let mut board = open();
+        let n = shown(&mut board, "a.pdf", State::Same);
+        let day = |day: &str| Action::Day {
+            handle: handle(n),
+            day: day.into(),
+        };
+        let has = |board: &Board| board.spaces().spaces[0].files.first().cloned();
+        let put = Action::Keep {
+            handle: handle(n),
+            space: 1,
+            spot: SPOT,
+        };
+        let empty = board.whole();
+        let actions = vec![day("9 March"), day("2024-03-09"), put, day("2024-05-01")];
+        assert!(board.change(Action::Many { actions }).is_ok());
+        let said = has(&board).and_then(|file| file.said).unwrap_or_default();
+        assert_eq!(said.day.as_deref(), Some("2024-03-09"));
+        assert_eq!(said.note, "");
+        // One step takes the card back, with its day, and brings both again.
+        assert!(board.change(Action::Undo).is_ok());
+        assert_eq!(board.whole(), empty);
+        assert!(board.change(Action::Redo).is_ok());
+        assert_eq!(has(&board).and_then(|file| file.said), Some(said));
+    }
+
+    #[test]
     fn a_handle_answers_only_while_its_file_may_be_shown() {
         let shelf = Shelf::default();
         *shelf.board() = open();
@@ -2181,6 +2438,41 @@ mod tests {
         for wrong in ["s:999", "s:", "s:-1", "s:1x", "7:0:0", ""] {
             assert!(shelf.find(wrong).is_err(), "{wrong}");
         }
+    }
+
+    #[test]
+    fn a_search_in_a_space_is_told_its_files_and_mails_and_nothing_of_what_is_left_out() {
+        let shelf = Shelf::default();
+        {
+            let mut board = shelf.board();
+            *board = open();
+            let second = second(&board);
+            let mut put = |path: &str, state, space| {
+                let n = shown(&mut board, path, state);
+                board.files.get_mut(&n).unwrap().space = space;
+                n
+            };
+            put("a.pdf", State::Same, Some(1));
+            let gone = put("gone.pdf", State::Gone, Some(1));
+            put("other.pdf", State::Same, Some(second));
+            put("only open.pdf", State::Same, None);
+            let hidden = put("secret.pdf", State::LeftOut, Some(1));
+            let early = put("early.pdf", State::Checking, Some(1));
+            let mail = put("In.mbox", State::Same, Some(1));
+            board.files.get_mut(&gone).unwrap().item = Some(item("gone.pdf"));
+            board.files.get_mut(&hidden).unwrap().item = None;
+            board.files.get_mut(&early).unwrap().item = None;
+            let stand = mail::tests::stand(3, "Swifts", "a");
+            board.files.get_mut(&mail).unwrap().kept.mail = Some(stand.mail);
+        }
+        let told = shelf.lying(1).into_iter();
+        let told = told.map(|one| (String::from_utf8(one.path).unwrap(), one.mail));
+        let mut told: Vec<_> = told.collect();
+        told.sort();
+        let of = |path: &str| (path.to_owned(), None);
+        let mail = ("In.mbox".to_owned(), Some("a".repeat(32)));
+        assert_eq!(told, [mail, of("a.pdf"), of("early.pdf"), of("gone.pdf")]);
+        assert_eq!(shelf.lying(9), []);
     }
 
     #[test]
@@ -2773,6 +3065,36 @@ mod tests {
         }
     }
 
+    /// Nothing in the window plays it elsewhere, and there the place would push its still picture.
+    #[test]
+    fn a_kept_video_begins_at_its_found_moment_also_after_a_restart() {
+        let found = |path, frame| {
+            let mut board = open();
+            let n = shown(&mut board, path, State::Same);
+            // Only a whole path names a file, and a disk belongs to it on Windows.
+            let root = if cfg!(windows) {
+                r"C:\Users\a\Documents"
+            } else {
+                "/home/a/Documents"
+            };
+            board.files.get_mut(&n).expect("shown").item = Some(Item {
+                root: root.into(),
+                frame,
+                ..item(path)
+            });
+            let keep = Action::Keep {
+                handle: handle(n),
+                space: 1,
+                spot: SPOT,
+            };
+            board.change(keep).expect("room");
+            board.files[&n].kept.view.map(|view| (view.page, view.top))
+        };
+        assert_eq!(found("a.mp4", Some(2)), Some((Some(1), 0.375)));
+        assert_eq!(found("a.mp4", None), None);
+        assert_eq!(found("a.png", Some(2)), None);
+    }
+
     #[test]
     fn another_reading_of_the_same_file_has_another_name_and_the_page_is_told_it() {
         let pages = |read, waiting| json!({"recognized":read,"waiting":waiting,"failed":0});
@@ -2860,7 +3182,62 @@ mod tests {
             ..open_kept()
         };
         let looked = judge(&mail, item("a"), Ok((1, 1)), held("due in June"), None);
-        assert_eq!(looked.old, None);
+        assert!(looked.old.is_none());
+    }
+
+    #[test]
+    fn forget_now_takes_the_last_words_of_a_gone_file_and_of_no_other() {
+        let mut board = open();
+        let says = Now {
+            about: about::About {
+                says: "due in May".into(),
+                ..about::About::default()
+            },
+            ..now(Some("a1"), 2048, 5)
+        };
+        for (state, after) in [
+            (State::Gone, Value::Null),
+            (State::Away, json!("due in May")),
+        ] {
+            let n = shown(&mut board, "Rent.pdf", State::Same);
+            assert!(keep(&mut board, n, 1).is_ok());
+            let mut come = |looked: Looked| {
+                board.look(n);
+                let turn = board.looks.pop_back().unwrap_or_default().1;
+                board.looked(n, turn, looked).unwrap_or_default()["file"]["about"]["says"].clone()
+            };
+            come(found(State::Same, "Rent.pdf", says.clone()));
+            let lost = || judge(&open_kept(), item("Rent.pdf"), Err(state), None, None);
+            assert_eq!(come(lost()), json!("due in May"), "{state:?}");
+            board.list = false;
+            board.forgot();
+            assert_eq!(board.list, after.is_null(), "the page hears of it");
+            let told = told(n, &board.files[&n]);
+            assert_eq!(told["about"]["says"], after, "{state:?}");
+        }
+        // Deleted, and forgotten before the window saw that it is gone. What the index still
+        // holds of it, is still told.
+        let gone = |held| judge(&open_kept(), item("Rent.pdf"), Err(State::Gone), held, None);
+        let held = Some(((says.clone(), Some("v1".to_owned())), "view-1"));
+        for (last, after) in [(gone(None), Value::Null), (gone(held), json!("due in May"))] {
+            let n = shown(&mut board, "Rent.pdf", State::Same);
+            assert!(keep(&mut board, n, 1).is_ok());
+            let mut come = |looked: Looked| {
+                let turn = board.files[&n].turn;
+                board.looked(n, turn, looked).unwrap_or_default()["file"]["about"]["says"].clone()
+            };
+            come(found(State::Same, "Rent.pdf", says.clone()));
+            board.forgot();
+            let turn = board.files[&n].turn;
+            assert!(board.looks.contains(&(n, turn)), "looked at again");
+            let told = board.looked(n, turn, last).unwrap_or_default();
+            assert_eq!(told["file"]["about"]["says"], after);
+            // A later check did the rest.
+            board.look(n);
+            let turn = board.files[&n].turn;
+            let told = board.looked(n, turn, gone(None)).unwrap_or_default();
+            assert_eq!(told["file"]["about"]["says"], Value::Null);
+        }
     }
 
     fn open_kept() -> Kept {
@@ -2902,12 +3279,22 @@ mod tests {
             std::os::unix::fs::symlink(root.join("b.txt"), root.join("sub/a.txt"))?;
             look(&root)
         };
+        #[cfg(unix)]
+        let behind = {
+            std::fs::create_dir(root.join("other"))?;
+            std::fs::write(root.join("other/a.txt"), "other")?;
+            std::fs::remove_dir_all(root.join("sub"))?;
+            std::os::unix::fs::symlink(root.join("other"), root.join("sub"))?;
+            look(&root)
+        };
         std::fs::remove_dir_all(&root)?;
         assert_eq!(missing, Err(State::Gone));
         assert!(matches!(there, Ok((5, _))));
         assert_eq!(away, Err(State::Away));
         #[cfg(unix)]
         assert_eq!(linked, Err(State::Gone), "a link is not followed");
+        #[cfg(unix)]
+        assert_eq!(behind, Err(State::Gone), "nor a folder that became one");
         Ok(())
     }
 

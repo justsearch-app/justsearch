@@ -473,7 +473,8 @@ pub(super) enum Found {
 
 pub(super) fn found(path: &Path) -> Found {
     let mut bytes = Vec::new();
-    match fs::File::open(path).and_then(|file| file.take(LIMIT + 1).read_to_end(&mut bytes)) {
+    let read = |file: fs::File| file.take(LIMIT + 1).read_to_end(&mut bytes);
+    match jsr_sys::met::noted(fs::File::open(path).and_then(read)) {
         Ok(_) if bytes.len() as u64 > LIMIT && !plant("schedule-task-file-unbounded") => {
             Found::Large
         }
@@ -508,6 +509,12 @@ pub(super) fn kept_in(run: &Path, writer: Option<&Writer>) -> Value {
         "partly"
     };
     json!({"on": on, "full_on_battery": full_on_battery_kept(&files[1])})
+}
+
+/// The folder and the files `kept` reads.
+pub fn kept_at(places: &Places) -> (PathBuf, Vec<PathBuf>) {
+    let files = ENTRIES.each_ref().map(|entry| places.run.join(entry.file));
+    (places.run.clone(), files.into())
 }
 
 pub fn kept(mine: &Mine) -> Value {

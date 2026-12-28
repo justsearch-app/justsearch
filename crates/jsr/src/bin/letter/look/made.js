@@ -25,6 +25,22 @@ window.Made=(()=>{
   const all=months(),said=/^([A-Z][a-z]{2})(?:–([A-Z][a-z]{2}))?( \d{4})$/u.exec(name);
   return said&&all[said[1]]&&(!said[2]||all[said[2]])?all[said[1]]+(said[2]?'–'+all[said[2]]:'')+said[3]:name;
  }
+ // The months a heading names, as numbers of a year: "Mar 2024", "Jan–Mar 2024", "2024", in English or German, in short or
+ // in full, so that one the person wrote counts too. Null for any other heading.
+ let named=null;
+ function stretch(name){
+  named||=['en','de'].map(l=>[...Array(12).keys()].map(m=>new Intl.DateTimeFormat(l,{month:'long'}).format(new Date(2001,m,15)).toLowerCase()));
+  const said=/^(?:(\p{L}{3,})\.?(?:\s?[–-]\s?(\p{L}{3,})\.?)? )?(\d{4})$/u.exec(name.trim());if(!said)return null;
+  const at=word=>{if(/^mrz$/iu.test(word))return 2;for(const all of named){const m=all.findIndex(full=>full.startsWith(word.toLowerCase()));if(m>=0)return m}return -1};
+  const first=said[1]?at(said[1]):0,last=said[2]?at(said[2]):said[1]?first:11;
+  return first<0||last<first?null:{year:+said[3],first,last};
+ }
+ // The group such a day belongs to, where the headings of a Space are months: one alone can mean anything.
+ function month(day,groups){
+  const [y,m]=(day||'').split('-').map(Number);if(!y||!m)return null;
+  const all=groups.map(g=>[g,stretch(g.name)]).filter(([,s])=>s),of=all.filter(([,s])=>s.year===y&&m-1>=s.first&&m-1<=s.last);
+  return all.length>1&&of.length===1?of[0][0]:null;
+ }
  const height=(list,head)=>list.reduce((h,c)=>h+c.high+GAP,-GAP)+(head?HEAD+SIDE:0);
  // The cards of a group in this many columns, filled one after the other, none higher than `most`.
  function columns(list,most){
@@ -88,5 +104,5 @@ window.Made=(()=>{
    one.close=offer(words,[[t('Show'),()=>show(one.about),true],[t('Undo'),()=>{over();undo(one.about)}],[t('Keep'),over]]);
   }
  }
- return {day,heading,plan,heard,added,WIDE,low,LIMIT};
+ return {day,heading,month,plan,heard,added,WIDE,low,LIMIT};
 })();

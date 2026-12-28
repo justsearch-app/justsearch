@@ -106,11 +106,11 @@ const Menu=(()=>{
   if(note||place){const p=make('p',place?'menuPlace':'',place||note);p.id='menuNote';box.setAttribute('aria-describedby',p.id);box.append(p)}
   for(const item of items){
    if(!item){box.append(make('hr'));continue}
-   const [words,run,{key,on}={}]=item,b=button('',()=>{close();run()});
+   const [words,run,{key,on,tip}={}]=item,b=button('',()=>{close();run()});
    b.setAttribute('role',on===undefined?'menuitem':'menuitemradio');b.setAttribute('aria-label',words);{const said=make('span','cut',words);if(words.length>24)keepNameEnd(said,words);b.append(said)}
    if(on!==undefined){b.setAttribute('aria-checked',String(!!on));if(on)b.className='on'}
    if(key){b.append(make('kbd','',key));b.setAttribute('aria-keyshortcuts',Commands.aloud(key))}
-   box.append(b);
+   if(tip)explainOn(b,tip);box.append(b);
   }
   front().append(box);for(const b of box.querySelectorAll('button'))if(shortened(b.children[0]))b.dataset.tip=b.getAttribute('aria-label');
   const r=anchor?.getBoundingClientRect(),x=r?r.left:at.x,y=r?r.bottom+4:at.y,s=box.getBoundingClientRect();
@@ -132,24 +132,42 @@ const Menu=(()=>{
 const Popup=(()=>{
  const EDGE=12,GAP=8;let now=null;
  function close(focus=true){
-  if(!now)return;const {box,at,off}=now;now=null;off();
-  document.removeEventListener('pointerdown',outside,true);for(const k of ['resize','scroll'])window.removeEventListener(k,place,true);
+  if(!now)return;const {box,at,off,closed}=now;now=null;off();closed?.(at);
+  if(box.open){at.setAttribute('aria-expanded','false');box.close()}
+  else{document.removeEventListener('pointerdown',outside,true);for(const k of ['resize','scroll'])window.removeEventListener(k,place,true)}
   box.remove();if(focus&&at.isConnected)at.focus({preventScroll:true});
  }
  const outside=e=>{if(!now||now.box.contains(e.target)||now.at.contains(e.target))return;Float.use(e);close(false)};
- // Above its button where there is room, else below it, and always inside the window.
+ // Above its button where there is room, else below it, and always inside the window. One that is read goes below first:
+ // its sign stands high in the window.
  function place(){
-  if(!now?.at.isConnected)return;const r=now.at.getBoundingClientRect(),s=now.box.getBoundingClientRect(),up=r.top-GAP-s.height;
+  if(!now?.at.isConnected)return;const r=now.at.getBoundingClientRect(),s=now.box.getBoundingClientRect(),up=r.top-GAP-s.height,down=r.bottom+GAP,fits=down+s.height<=innerHeight-EDGE;
   now.box.style.left=Math.max(EDGE,Math.min(r.right-s.width,innerWidth-s.width-EDGE))+'px';
-  now.box.style.top=Math.max(EDGE,up>=EDGE?up:Math.min(r.bottom+GAP,innerHeight-s.height-EDGE))+'px';
+  now.box.style.top=Math.max(EDGE,up>=EDGE&&!(now.still&&fits)?up:Math.min(down,innerHeight-s.height-EDGE))+'px';
  }
- function open(at,name,pieces){
+ function open(at,name,pieces,{modal=false,still=false,description,closed}={}){
   if(now?.at===at){close();return}
-  close(false);const box=make('div','popup'),title=make('h2','',name);title.id='popupTitle';box.setAttribute('role','dialog');box.setAttribute('aria-labelledby',title.id);
+  close(false);const box=make(modal?'dialog':'div','popup'),title=make('h2','',name);title.id='popupTitle';box.setAttribute('role','dialog');box.setAttribute('aria-labelledby',title.id);
+  if(description)box.setAttribute('aria-describedby',description);
   box.append(title,sign('clear',t('Close'),'',()=>close()),...pieces);front().append(box);
-  now={box,at,off:Escape.add(()=>close())};place();
+  now={box,at,closed,still,off:Escape.add(()=>close())};
+  // A larger choice stays in the middle. A press outside ends it without pressing through to a result.
+  if(modal){
+   box.addEventListener('click',e=>{
+    if(e.target!==box)return;
+    const r=box.getBoundingClientRect();
+    if(e.clientX<r.left||e.clientX>=r.right||e.clientY<r.top||e.clientY>=r.bottom)close();
+   });
+   at.setAttribute('aria-expanded','true');box.showModal();(box.querySelector('.act')||box.querySelector('button')).focus({preventScroll:true});return;
+  }
+  place();
   document.addEventListener('pointerdown',outside,true);for(const k of ['resize','scroll'])window.addEventListener(k,place,true);
-  (box.querySelector('.act')||box.querySelector('button')).focus({preventScroll:true});
+  // still: it is to be read first, so no button has the keyboard yet.
+  if(still)box.tabIndex=-1;
+  (still?box:box.querySelector('.act')||box.querySelector('button')).focus({preventScroll:true});
+  // For who keeps it up to date: another title, its place after a change, and its button where that was drawn anew.
+  const mine=now;
+  return {box,say:words=>{if(title.textContent!==words)title.textContent=words},place,hang:node=>{if(now===mine){mine.at=node;place()}}};
  }
  return {open,close,isOpen:()=>!!now};
 })();
@@ -167,6 +185,7 @@ const Notice=(()=>{
   if(o)b.replaceChildren(make('span','',o.words),...o.acts.map(act=>button(act[0],()=>{
    // One that only shows what it is about leaves the question open.
    if(act[2]){o.acts=o.acts.filter(other=>other!==act);shown={field:o.field};paint()}else drop(o);act[1]()})));
+  if(o?.tip)for(const said of [...b.children].slice(0,2))explainOn(said,o.tip);
   stand();if(on)last?.field?.();
  }
  function drop(o){
@@ -174,10 +193,13 @@ const Notice=(()=>{
   paint();
  }
  // field: gives the keyboard a place when the offer goes while it is there. stays: a question that is there until it was
- // answered, one after the other. What else is offered passes in front of it. Gives back what takes back this offer.
- function offer(words,acts,{ms=LONG,end=null,stays=false,field=()=>input?.focus?.({preventScroll:true})}={}){
-  const o={words,acts,field};
-  if(stays)staying.push(o);
+ // answered, one after the other. What else is offered passes in front of it. next: it is the first of those that stay.
+ // live: is given what changes the words while its buttons stay as they are. tip: more to say of it, on pointing at the
+ // words or its first button. Gives back what takes back this offer.
+ function offer(words,acts,{ms=LONG,end=null,stays=false,next=false,live=null,tip='',field=()=>input?.focus?.({preventScroll:true})}={}){
+  const o={words,acts,field,tip};
+  live?.(words=>{o.words=words;if(o===shown)box().children[0].textContent=words});
+  if(stays)staying[next?'unshift':'push'](o);
   else{clearTimeout(timer);passing=o;if(ms)timer=setTimeout(()=>{drop(o);end?.()},ms)}
   paint();return ()=>drop(o);
  }

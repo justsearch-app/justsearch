@@ -75,6 +75,151 @@ fn writers_with_the_same_change_cannot_overwrite_one_another() {
     );
 }
 
+/// Changes the settings, and says whether a path below the one working folder is read.
+struct Choices(Fixture);
+impl Choices {
+    fn new(folders: &[&str]) -> Self {
+        let fixture = Fixture::new();
+        for folder in folders {
+            fs::create_dir_all(fixture.0.join(folder)).unwrap();
+        }
+        Self(fixture)
+    }
+    fn at(&self, folder: &str) -> std::path::PathBuf {
+        self.0.0.join(folder)
+    }
+    fn step(&self, edited: Edit) {
+        let places = &self.0.1;
+        edit(places, Settings::read(places).unwrap().change, edited).unwrap();
+    }
+    fn read(&self, path: &str) -> bool {
+        let settings = Settings::read(&self.0.1).unwrap();
+        let directory = path.ends_with('/');
+        let parts: Vec<_> = path
+            .trim_end_matches('/')
+            .split('/')
+            .map(str::as_bytes)
+            .collect();
+        let both = [
+            jsr_settings::working_set(&settings),
+            jsr_settings::answer_set(&settings),
+        ]
+        .map(|set| {
+            assert_eq!(set.len(), 1);
+            !set[0].excludes(&parts, directory)
+        });
+        assert_eq!(both[0], both[1], "{path}");
+        both[0]
+    }
+}
+
+#[test]
+fn what_programs_store_stays_out_directly_in_a_home_folder_only() {
+    let home = Choices::new(&["home/.cache", "home/Work"]);
+    home.step(Edit::AddWithoutPrograms(home.at("home")));
+    for out in [
+        ".cache/",
+        ".cache/x/a.txt",
+        "AppData/Local/a.txt",
+        ".new-tool/",
+    ] {
+        // Also what no program had made yet when the folder was chosen.
+        assert!(!home.read(out), "{out}");
+    }
+    for read in [
+        "letter.txt",
+        ".profile",
+        "Work/plan/.config/a.txt",
+        "Work/AppData/a.txt",
+        "Work/.vscode/",
+        ".thunderbird/x/Mail/Inbox",
+    ] {
+        assert!(home.read(read), "{read}");
+    }
+    let programs = |leave_out| Edit::Programs {
+        folder: home.at("home"),
+        leave_out,
+    };
+    home.step(programs(false));
+    assert!(home.read("AppData/Local/a.txt") && home.read(".cache/x/a.txt"));
+    home.step(programs(true));
+    assert!(!home.read("AppData/Local/a.txt") && home.read("Work/AppData/a.txt"));
+}
+
+#[test]
+fn a_folder_chosen_for_itself_among_the_files_of_programs_is_read_whole() {
+    let home = Choices::new(&[
+        "home/AppData/Roaming/Mail",
+        "home/.notes",
+        "home/Work/.vscode",
+    ]);
+    // Chosen before the home folder: nothing of them is lost to it.
+    home.step(Edit::Add(home.at("home/.notes")));
+    home.step(Edit::Add(home.at("home/Work")));
+    home.step(Edit::AddWithoutPrograms(home.at("home")));
+    assert!(home.read(".notes/.drafts/a.txt") && home.read("Work/.vscode/a.txt"));
+    assert!(!home.read("AppData/Roaming/Mail/inbox"));
+    // And after it.
+    home.step(Edit::Add(home.at("home/AppData/Roaming/Mail")));
+    assert!(home.read("AppData/Roaming/Mail/inbox"));
+    assert!(home.read("AppData/Roaming/Mail/AppData/a.txt"));
+    // The way there is walked, and nothing beside it is taken in.
+    assert!(home.read("AppData/") && home.read("AppData/Roaming/"));
+    assert!(!home.read("AppData/Local/") && !home.read("AppData/Roaming/Mailer/"));
+    assert!(!home.read("AppData/a.txt") && !home.read("AppData/Roaming/a.txt"));
+    // What the person leaves out counts there too.
+    home.step(Edit::Exclusion {
+        folder: Some(home.at("home")),
+        entry: "Mail/".into(),
+        leave_out: true,
+    });
+    assert!(!home.read("AppData/Roaming/Mail/inbox"));
+}
+
+#[test]
+fn a_home_folder_in_a_wider_choice_loses_nothing_that_was_read() {
+    let disk = Choices::new(&["disk/Users/mara/AppData", "disk/Users/tom/.config"]);
+    disk.step(Edit::Add(disk.at("disk")));
+    disk.step(Edit::AddWithoutPrograms(disk.at("disk/Users/mara")));
+    assert!(disk.read("Users/mara/AppData/a.txt"));
+
+    // A whole disk names the home folders on it.
+    let disk = Choices::new(&["disk/Users/mara/AppData", "disk/Users/tom/.config"]);
+    disk.step(Edit::AddWithoutPrograms(disk.at("disk")));
+    assert!(!disk.read("Users/mara/AppData/a.txt") && !disk.read("Users/tom/.config/a.txt"));
+    assert!(disk.read("Users/.shared/a.txt") && disk.read("AppData/a.txt"));
+    // One of them chosen for itself decides about its own files, the same way.
+    disk.step(Edit::AddWithoutPrograms(disk.at("disk/Users/mara")));
+    assert!(!disk.read("Users/mara/AppData/a.txt"));
+    assert!(disk.read("Users/mara/letter.txt"));
+}
+
+#[test]
+fn a_home_folder_found_at_a_new_place_still_leaves_out_what_programs_store() {
+    let home = Choices::new(&["old/AppData"]);
+    home.step(Edit::AddWithoutPrograms(home.at("old")));
+    fs::rename(home.at("old"), home.at("new")).unwrap();
+    home.step(Edit::Relocate {
+        from: home.at("old"),
+        to: home.at("new"),
+    });
+    assert!(!home.read("AppData/a.txt") && home.read("Work/AppData/a.txt"));
+}
+
+/// Mail is offered where nothing chosen has it read.
+#[test]
+fn a_folder_counts_as_read_only_where_no_choice_leaves_it_out() {
+    let home = Choices::new(&["home/AppData/Mail", "home/.thunderbird", "other"]);
+    let read =
+        |folder: &str| jsr_settings::reads(&Settings::read(&home.0.1).unwrap(), &home.at(folder));
+    assert!(!read("home/.thunderbird"));
+    home.step(Edit::AddWithoutPrograms(home.at("home")));
+    assert!(read("home") && read("home/.thunderbird"));
+    assert!(!read("home/AppData/Mail") && !read("other"));
+    home.step(Edit::Add(home.at("home/AppData/Mail")));
+    assert!(read("home/AppData/Mail"));
+}
+
 #[cfg(unix)]
 #[test]
 fn working_set_follows_nested_doubled_and_unreachable_choices() {

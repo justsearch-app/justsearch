@@ -39,6 +39,8 @@ pub struct Options {
     pub cache_bytes: u64,
     pub record_file_bytes: usize,
     pub rewrite_dead_bytes: u64,
+    /// How many small record files a commit holds before upkeep joins some.
+    pub join_files: usize,
     pub upkeep_bytes: u64,
     pub max_item_bytes: usize,
     pub max_file_bytes: u64,
@@ -58,6 +60,7 @@ impl Default for Options {
             cache_bytes: 32 * 1024 * 1024,
             record_file_bytes: 4 * 1024 * 1024,
             rewrite_dead_bytes: 1024 * 1024,
+            join_files: 1024,
             upkeep_bytes: 128 * 1024 * 1024,
             max_item_bytes: 64 * 1024 * 1024,
             max_file_bytes: 16 * 1024 * 1024 * 1024,
@@ -79,6 +82,7 @@ impl Options {
             cache_bytes: 4096,
             record_file_bytes: 1024,
             rewrite_dead_bytes: 1,
+            join_files: 1024,
             upkeep_bytes: 2 * 1024 * 1024,
             max_item_bytes: 1024 * 1024,
             max_file_bytes: 16 * 1024 * 1024,
@@ -104,6 +108,7 @@ impl Options {
             || self.run_fanout as u64 > COUNT_CEILING
             || self.level0_files as u64 > COUNT_CEILING
             || self.level0_files == 0
+            || self.join_files < 2
             || self.max_files as u64 > FILE_COUNT_CEILING
             || self.open_attempts as u64 > COUNT_CEILING
             || self.max_file_bytes == 0

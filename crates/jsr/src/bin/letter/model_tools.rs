@@ -3,7 +3,10 @@
 //! finish if the window is closed or its renderer restarts.
 use jsr_api::Mine;
 use serde_json::{Value, json};
-use std::process::{Child, Command, Stdio};
+use std::{
+    io::Write,
+    process::{Child, Command, Stdio},
+};
 
 /// The downloads the window knows by name: search by meaning, pictures by what they show,
 /// speech, and the reader for scans where the system has none.
@@ -29,6 +32,9 @@ type Hint = Option<(String, Option<(String, u64)>)>;
 pub struct Transfers {
     running: Option<(String, Child)>,
     last: Option<(String, String)>,
+    /// The person pressed "Stop the download" for the one that runs.
+    stopping: bool,
+    pub speed: crate::waiting::Speed,
     #[cfg(target_os = "linux")]
     hint: std::cell::RefCell<Hint>,
     /// Tesseract's own languages, listed once per window.
@@ -104,11 +110,9 @@ impl Transfers {
             .into_iter()
             .map(|e| {
                 let missing = mine.model_prerequisite(e.name, system_ocr);
-                // Told before the download too. It is of use without them: for photos, and for
-                // WAV files.
+                // Told before the download too. It is of use without them, for photos.
                 let lacks = match e.name {
                     LOOK => jsr_scans::film::lacks(),
-                    LISTEN => jsr_listen::lacks(),
                     _ => None,
                 };
                 json!({"name":e.name,"purpose":e.purpose,"source":e.hosts,"size":e.size,
@@ -150,22 +154,41 @@ impl Transfers {
                 entry.name,
                 "--agree-digest",
                 entry.digest,
+                "--hears-stop",
             ])
             .current_dir(mine.programs())
-            .stdin(Stdio::null())
+            .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()
             .map_err(|e| format!("Couldn't start the download: {e}"))?;
         self.running = Some((name.to_owned(), child));
-        self.last = None;
+        (self.last, self.stopping) = (None, false);
         Ok(())
+    }
+
+    /// Ends the download this window began. What has been loaded stays for the next time.
+    pub fn stop(&mut self) {
+        if let Some((_, child)) = &mut self.running
+            && let Some(input) = &mut child.stdin
+        {
+            self.stopping = input.write_all(b"stop\n").is_ok();
+        }
     }
 
     /// Safe to call from the ordinary native status tick; never waits on IO.
     pub fn finished(&mut self) -> Option<bool> {
         let (name, child) = self.running.as_mut()?;
-        let (ok, message) = match child.try_wait() {
+        let ended = child.try_wait();
+        // Ended because somebody wanted it to: nothing went wrong.
+        if self.stopping
+            && matches!(&ended, Ok(Some(status)) if !status.success())
+            && !jsr_engine::plant("desktop-stopped-download-failed")
+        {
+            self.running = None;
+            return Some(false);
+        }
+        let (ok, message) = match ended {
             Ok(None) => return None,
             Ok(Some(status)) if status.success() => (true, "Ready to use.".to_owned()),
             Ok(Some(_)) => (false, "The download did not finish. Try again.".to_owned()),
@@ -188,6 +211,33 @@ impl Transfers {
 mod tests {
     use super::Transfers;
     use std::cell::Cell;
+
+    #[cfg(unix)]
+    #[test]
+    fn a_download_somebody_stopped_is_no_failure() {
+        let ends = |told: bool| {
+            let mut transfers = Transfers::default();
+            let child = std::process::Command::new("/bin/sh")
+                .args(["-c", "read said; exit 1"])
+                .stdin(std::process::Stdio::piped())
+                .spawn()
+                .unwrap();
+            transfers.running = Some(("a".into(), child));
+            if told {
+                transfers.stop();
+            } else {
+                transfers.running.as_mut().unwrap().1.stdin = None;
+            }
+            loop {
+                if let Some(ok) = transfers.finished() {
+                    return (ok, transfers.last.is_some(), transfers.busy());
+                }
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+        };
+        assert_eq!(ends(true), (false, false, false));
+        assert_eq!(ends(false), (false, true, false));
+    }
 
     #[test]
     fn tesseract_languages_are_listed_once_per_window() {

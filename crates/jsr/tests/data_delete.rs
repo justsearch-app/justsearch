@@ -125,7 +125,13 @@ impl Full {
                 r#"{"source":{"size":5},"local":{"size":5}}"#,
             );
         }
-        for file in ["window.json", ".settings.json.41-99.new"] {
+        for file in [
+            "window.json",
+            ".settings.json.41-99.new",
+            "updates.json",
+            "updates-lock",
+            ".updates.json.41-99.new",
+        ] {
             write(settings.join(file), "{}");
         }
         write(data.join("cache/view/EBWebView/Default/Cookies"), "view");
@@ -143,6 +149,8 @@ impl Full {
             "feedback-lock",
             "feedback-drafts.json",
             ".feedback.json.41-99.new",
+            "days.bin",
+            ".days.bin.41-99.new",
             "how-it-works/made",
             "how-it-works/lock",
             "how-it-works/files/2 Keep a file.pdf",
@@ -161,6 +169,20 @@ impl Full {
         write(run.join("letter-events.log"), "event");
         write(run.join("window-lock"), "");
         write(run.join("window-call"), "left");
+        for file in [
+            "update-lock",
+            "update/version.json",
+            "update/version.json.sig",
+            "update/package.part",
+            "update/package-setup.exe",
+            if cfg!(windows) {
+                "update-work/jsr.exe"
+            } else {
+                "update-work/jsr"
+            },
+        ] {
+            write(run.join(file), "a newer version");
+        }
         fs::remove_dir(run.join("scratch")).unwrap();
         write(run.join("justsearch-light.xml"), "task");
         for folder in [
@@ -333,6 +355,7 @@ fn data_delete_leaves_and_names_what_it_did_not_make() {
         p.data.join("feedback.txt"),
         p.data.join("how-it-works/notes.txt"),
         p.data.join("how-it-works/files/holiday.jpg"),
+        p.run.join("update/notes.txt"),
     ];
     for file in &theirs {
         write(file.clone(), "mine");

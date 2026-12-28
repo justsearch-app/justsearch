@@ -1,6 +1,7 @@
 //! Passage cutting, searched codes, the meaning stage and exact search over a committed ledger.
 pub mod code;
 mod cut;
+mod earlier;
 mod ledger;
 mod search;
 mod stage;
@@ -15,7 +16,7 @@ pub use ledger::{
 };
 pub use search::{
     CodeCounts, Hit, SearchFigures, code_search_limit, search, search_code,
-    search_code_with_figures, search_with_figures,
+    search_code_with_figures, search_parts, search_with_figures,
 };
 pub use stage::{MAX_ROWS, MAX_STARTS, Report, StageStatus, run};
 pub use vector_runner::{VectorLaunchError, VectorRunner};

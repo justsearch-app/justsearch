@@ -30,6 +30,14 @@ fn path(bytes: &[u8]) -> String {
     }
 }
 
+/// A file named outside the marked rows: quoted, so its name can't pass for a sentence of ours.
+fn named_file(bytes: &[u8]) -> String {
+    if plant("gather-names-unquoted") {
+        return path(bytes);
+    }
+    name("path", bytes)
+}
+
 /// `held`: the ties it holds. `tied`: it is listed for them and holds none of the names.
 /// `named`: names were asked for, not only days.
 fn row(item: &Item, roots: &[&[u8]], held: &str, tied: bool, named: bool) -> String {
@@ -153,7 +161,7 @@ pub(super) fn list(found: &Gathered) -> String {
             .collect();
         for (code, at) in found.waiting.iter().filter(|_| waiting <= WORDLESS) {
             if !listed.contains(code.as_str()) {
-                let _ = writeln!(head, "{code} {}", path(at));
+                let _ = writeln!(head, "{code} {}", named_file(at));
             }
         }
     }
@@ -168,7 +176,7 @@ pub(super) fn list(found: &Gathered) -> String {
     if silent && found.wordless.len() <= WORDLESS {
         head.push_str("Scans and photos were read for words too. These have none, so what is in them is not known:\n");
         for (code, at, _) in &found.wordless {
-            let _ = writeln!(head, "{code} {}", path(at));
+            let _ = writeln!(head, "{code} {}", named_file(at));
         }
     } else if silent {
         let mut kinds: BTreeMap<&str, usize> = BTreeMap::new();
@@ -201,7 +209,7 @@ pub(super) fn list(found: &Gathered) -> String {
         .filter_map(|item| Some((item.path.as_slice(), item.cut.as_ref()?)))
         .collect();
     for (at, mails) in cut {
-        let _ = writeln!(head, "{}: {}", path(at), mails_note(mails));
+        let _ = writeln!(head, "{}: {}", named_file(at), mails_note(mails));
     }
     // An assistant with a search of its own can look for these; others can say it.
     let mail = |item: &Item| item.mail.is_some() || item.kind == "mail";

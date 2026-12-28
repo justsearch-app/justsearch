@@ -1,8 +1,9 @@
 //! A mailbox is ranked by its best mail: the index's own BM25 over that mail as if it were a
 //! file of its own, so that words standing together in one mail beat words scattered over
 //! many, also against other files (engine README). Only mailboxes (`.mbox` or read as one)
-//! with a message map; quoted questions keep the whole file's score.
-use super::{Index, Result, model, run};
+//! with a message map; quoted questions keep the whole file's score. Under a filter by days, or by
+//! mails chosen one by one, only those mails are there at all.
+use super::{Index, MailDays, Result, model, run};
 use crate::Place;
 use jsr_wordindex::{Query, Totals, View};
 use std::cell::RefCell;
@@ -66,7 +67,23 @@ pub(super) struct BestMail<'q> {
     /// Per query word and field (name, body), as `jsr_wordindex::search` computes it.
     idf: Vec<[f64; 2]>,
     avg: [f64; 2],
-    scores: RefCell<HashMap<Vec<u8>, Option<f64>>>,
+    /// The quoted words, by their place in `words`.
+    phrases: Vec<Vec<usize>>,
+    /// Whether a mailbox takes the score of its best mail.
+    ranks: bool,
+    days: Option<MailDays>,
+    found: RefCell<HashMap<Vec<u8>, Option<Found>>>,
+}
+
+/// What a mailbox has for the question.
+#[derive(Clone, Copy)]
+pub(super) struct Found {
+    /// None where it keeps the score of the whole file.
+    pub score: Option<f64>,
+    /// Under a filter by days: the asked words its mails of those days hold. None without one.
+    pub held: Option<u32>,
+    /// Neither its name nor a mail of those days answers the question.
+    pub gone: bool,
 }
 
 fn part(idf: f64, tf: u64, dl: u64, avg: f64) -> f64 {
@@ -82,15 +99,14 @@ impl<'q> BestMail<'q> {
         views: &[View<'_>],
         query: &'q Query,
         times: Vec<(u32, crate::citations::AskedTime)>,
+        days: Option<MailDays>,
         totals: Totals,
     ) -> Result<Option<Self>> {
-        if crate::plant("mailbox-ranked-as-one-text")
-            || !query.phrases.is_empty()
-            || query.words.is_empty()
-            || totals.documents == 0
-        {
+        let ranks = query.phrases.is_empty() && !crate::plant("mailbox-ranked-as-one-text");
+        if !ranks && days.is_none() || query.words.is_empty() || totals.documents == 0 {
             return Ok(None);
         }
+        let at = |word: &String| query.words.iter().position(|one| one == word);
         let live = totals.documents as f64;
         let idf = jsr_wordindex::document_frequencies(views, &query.words)
             .map_err(super::word_error)?
@@ -102,25 +118,30 @@ impl<'q> BestMail<'q> {
             times,
             idf,
             avg: totals.field_lengths.map(|n| n as f64 / live),
-            scores: RefCell::default(),
+            phrases: (query.phrases.iter())
+                .map(|phrase| phrase.iter().filter_map(at).collect())
+                .collect(),
+            ranks,
+            days,
+            found: RefCell::default(),
         }))
     }
 
-    /// The score of the place's best mail, or `None` for any other place. `document` is the
-    /// hit's document in `view`.
-    pub(super) fn score(
+    /// What the place's mails have for the question, or `None` for any other place. `document` is
+    /// the hit's document in `view`.
+    pub(super) fn look(
         &self,
         index: &Index,
         key: &[u8],
         view: &View<'_>,
         document: u32,
-    ) -> Result<Option<f64>> {
-        if let Some(known) = self.scores.borrow().get(key) {
+    ) -> Result<Option<Found>> {
+        if let Some(known) = self.found.borrow().get(key) {
             return Ok(*known);
         }
-        let score = self.compute(index, key, view, document)?;
-        self.scores.borrow_mut().insert(key.to_vec(), score);
-        Ok(score)
+        let found = self.compute(index, key, view, document)?;
+        self.found.borrow_mut().insert(key.to_vec(), found);
+        Ok(found)
     }
 
     fn compute(
@@ -129,7 +150,7 @@ impl<'q> BestMail<'q> {
         key: &[u8],
         view: &View<'_>,
         document: u32,
-    ) -> Result<Option<f64>> {
+    ) -> Result<Option<Found>> {
         let path = model::path_bytes(key)?;
         // Thunderbird's folders ("Inbox") carry no ending: the kind read from their first
         // line says mailbox. Other files are not looked up, which would cost a read per hit.
@@ -151,13 +172,22 @@ impl<'q> BestMail<'q> {
         let Some(stretches) = index.mail_words.get(&index.reader, &served.record)? else {
             return Ok(None);
         };
+        let days = self.days.as_ref();
+        let days = days.and_then(|days| days.of(key));
+        if !self.ranks && days.is_none() {
+            return Ok(None);
+        }
         // The name counts as it does for every file.
+        let mut named = Vec::new();
+        jsr_tokenize::for_each(
+            run::name_words(&String::from_utf8_lossy(&path)),
+            |word, _| {
+                named.push(self.words.iter().position(|one| one == word));
+            },
+        );
         let mut name = 0.0;
-        for (i, word) in self.words.iter().enumerate() {
-            let mut tf = 0;
-            jsr_tokenize::for_each(run::name_words(&String::from_utf8_lossy(&path)), |w, _| {
-                tf += u64::from(w == word);
-            });
+        for i in 0..self.words.len() {
+            let tf = named.iter().filter(|one| **one == Some(i)).count() as u64;
             name += part(self.idf[i][0], tf, served.lengths[0], self.avg[0]);
         }
         // Where the asked words stand, by mail; recognised attachment text after the last
@@ -169,21 +199,60 @@ impl<'q> BestMail<'q> {
             return Ok(None);
         };
         let firsts: Vec<u32> = messages.iter().map(|m| m.positions.start).collect();
+        // Of the days asked for, if any are.
+        let there = |mail: usize| {
+            let date = messages.get(mail).and_then(|m| m.date.as_deref());
+            days.as_ref()
+                .is_none_or(|days| days.holds(Some(mail), date))
+        };
+        let mail_at = |pos: u32| {
+            let at = firsts.partition_point(|&f| f <= pos);
+            let mail = if at > 0 && pos < messages[at - 1].positions.end {
+                at - 1
+            } else if pos >= last.positions.end {
+                messages.len()
+            } else {
+                return None;
+            };
+            there(mail).then_some(mail)
+        };
         let mut found: HashMap<usize, Vec<u64>> = HashMap::new();
         for (i, list) in positions.iter().enumerate() {
             for &pos in list {
-                let at = firsts.partition_point(|&f| f <= pos);
-                let mail = if at > 0 && pos < messages[at - 1].positions.end {
-                    at - 1
-                } else if pos >= last.positions.end {
-                    messages.len()
-                } else {
-                    continue;
-                };
+                let Some(mail) = mail_at(pos) else { continue };
                 found
                     .entry(mail)
                     .or_insert_with(|| vec![0; self.words.len()])[i] += 1;
             }
+        }
+        let held = (found.values()).fold(0, |bits, tf| {
+            let words = tf.iter().enumerate().filter(|(_, n)| **n != 0);
+            words.fold(bits, |bits, (i, _)| {
+                bits | 1u32.checked_shl(i as u32).unwrap_or(0)
+            })
+        });
+        // Quoted words stand side by side in one of the mails, or in the name.
+        let whole = |phrase: &Vec<usize>| {
+            let wanted = || phrase.iter().map(|word| Some(*word));
+            named
+                .windows(phrase.len().max(1))
+                .any(|part| part.iter().copied().eq(wanted()))
+                || phrase.first().is_some_and(|first| {
+                    positions[*first].iter().any(|&pos| {
+                        let mut next = (pos..).zip(phrase);
+                        mail_at(pos).is_some()
+                            && next.all(|(at, word)| positions[*word].binary_search(&at).is_ok())
+                    })
+                })
+        };
+        let answers = held != 0 || named.iter().any(Option::is_some);
+        let gone = days.is_some()
+            && !(answers && self.phrases.iter().all(whole))
+            && !crate::plant("mailbox-without-such-a-mail-stays");
+        let held = days.is_some().then_some(held);
+        if !self.ranks || gone {
+            let score = None;
+            return Ok(Some(Found { score, held, gone }));
         }
         let in_mails: u64 = messages.iter().map(|m| m.words).sum();
         let mut best = 0.0f64;
@@ -212,6 +281,7 @@ impl<'q> BestMail<'q> {
                 .sum();
             best = best.max(body);
         }
-        Ok(Some(name + best))
+        let score = Some(name + best);
+        Ok(Some(Found { score, held, gone }))
     }
 }

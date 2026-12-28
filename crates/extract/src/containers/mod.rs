@@ -9,6 +9,8 @@ pub(super) mod encoding;
 mod mime;
 mod msg;
 mod office;
+mod one_mail;
+pub use one_mail::MailFile;
 mod pst;
 #[cfg(test)]
 mod visible;

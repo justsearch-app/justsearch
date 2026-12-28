@@ -962,6 +962,45 @@ fn attached_pages_wait_then_share_only_matching_readings() {
     jsr(&bin, "C", &["check", s(&ix)]);
 }
 
+/// The words of a copy take room in the commit though its record was there before.
+#[test]
+fn copies_of_a_long_scanned_mail_are_committed_as_they_fill_the_batch() {
+    let t = Tmp::new("copies");
+    let bin = tesseract(&t, "lists");
+    language_data(&t, &["eng"]);
+    let (src, ix) = (t.0.join("src"), t.0.join("ix"));
+    fs::create_dir_all(&src).unwrap();
+    let mut mail = b"Subject: Long\r\nContent-Type: multipart/mixed; boundary=bb\r\n\r\n--bb\r\nContent-Type: text/plain\r\n\r\n".to_vec();
+    mail.extend("wintergreen ".repeat(420_000).as_bytes());
+    mail.extend(b"\r\n--bb\r\nContent-Disposition: attachment; filename=a.png\r\nContent-Transfer-Encoding: binary\r\n\r\n");
+    mail.extend(include_bytes!("data/evidence/orchard.png"));
+    mail.extend(b"\r\n--bb--\r\n");
+    for n in 0..7 {
+        write_old(&src.join(format!("{n}.eml")), &mail);
+    }
+    jsr(&bin, "C", &["index", s(&src), s(&ix), "--route", "heavy"]);
+    let data = t.0.join("data");
+    let told = jsr(
+        &bin,
+        "C",
+        &[
+            "update",
+            s(&ix),
+            "--route",
+            "cheap",
+            "--tessdata",
+            s(&data),
+            "--language",
+            "eng",
+        ],
+    );
+    assert_eq!(readings(&t).len(), 1);
+    // Seven texts of five megabytes against a batch of eight.
+    let commits = told.lines().filter(|l| l.starts_with("committed ")).count();
+    assert!(commits >= 10, "{commits}: {told}");
+    assert_eq!(found(&bin, &ix, "zebrafish").len(), 7);
+}
+
 fn attached_photos(images: &[&[u8]]) -> Vec<u8> {
     let mut mail =
         b"Subject: Wintergreen\r\nContent-Type: multipart/mixed; boundary=bb\r\n\r\n".to_vec();

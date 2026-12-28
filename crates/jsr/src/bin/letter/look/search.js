@@ -68,18 +68,61 @@ function enter(){
 const countAnnouncement=()=>[$('count').textContent,$('explain').textContent,!list.rows.length&&results.querySelector('h1')?.textContent].filter(Boolean).join('. ');
 hear('settled',data=>{if(data.id===list.id){list.settled=data.id;explain()}});
 function explain(){
+ window.Collect?.follow();
  sayAbove();
  $('allResults').hidden=!list.images;
  $('explain').parentNode?.classList.toggle('said',!!$('explain').textContent||['allResults','filter','callout'].some(id=>!$(id).hidden)||!!list.error);
+ Waiting.sync();
 }
+// What the list can't show by itself: that no file has a word, that nothing really fits, and what isn't read. Said once
+// nothing more is coming; without any result the page in place of the list says it.
+function missed(data){
+ if(!data||list.waiting||list.error||!list.ranked.length||searching()||list.images)return [];
+ const words=(data.nowhere||[]).map(words=>t('“{words}”',{words})),far=!!list.rows[0]?.less,out=[];
+ if(words.length&&words.length<4)out.push(t('No file read here has {words}.',{words:oneOf(words)}));
+ if(far)out.push(out.length?t('These are the closest.'):t('Nothing really fits. These are the closest.'));
+ const cover=data.content?.not_covered,bad=out.length&&cover?.exact===true?cover.recognition?.failed||0:0;
+ if(bad)out.push(many(bad,'{n} page couldn’t be read','{n} pages couldn’t be read')+'.');
+ const part=out.length&&partlyRead(data);if(part)out.push(part);
+ return out;
+}
+// Of a very large file only a part is read, of a mailbox the newest mails. Which files that are is asked for only
+// once it is to be said; until the answer is there, and without one, it is said how many. That number is of all
+// folders: with a filter it waits for the answer, or it would count what the search leaves aside.
+const partly={key:'',id:0,told:null,none:false};
+// Nothing is null; empty is what is asked for and not known yet.
+function partlyRead(data){
+ const covered=data?.content?.not_covered,clues=deskClues.applied();
+ if(list.route==='names'||data?.withheld||covered?.exact!==true||clues.kind==='pictures')return null;
+ const count=Object.entries(covered).reduce((n,[k,v])=>k.startsWith('cut ')?n+v:n,0);if(!count)return null;
+ const key=JSON.stringify([data.at,list.scope,clues,clues.space?list.id:0]);
+ if(partly.key!==key){Object.assign(partly,{key,id:++request,told:null,none:false});send({kind:'partly',ask:{id:partly.id,scope:list.scope,clues}})}
+ const all=n=>many(n,'Only part of {n} file was read, the rest is not found.','Only part of {n} files was read, the rest is not found.'),{told}=partly;
+ if(!told)return partly.none||!(clues.kind||clues.folder!=null||clues.space||clues.start||clues.end)?all(count):'';
+ return [...told.mails.map(m=>m.since?t('Only mails from {day} on were read in “{file}”.',{day:mailDay(m.since),file:m.name}):t('Only the newest mails were read in “{file}”.',{file:m.name})),
+  told.alone?t('Only part of “{file}” was read.',{file:told.alone}):!told.others?'':told.mails.length?t('Only part of {n} other files was read.',{n:num(told.others)}):all(told.others)].filter(Boolean).join(' ')||null;
+}
+hear('partly',data=>{
+ if(data.id!==partly.id)return;
+ if(data.mails)partly.told=data;else partly.none=true;
+ explain();
+ const line=[...results.querySelector('.none')?.children||[]].find(n=>n.querySelector('.partlyRead'));
+ if(line){line.querySelector('.partlyRead').textContent=partlyRead(list.data);line.hidden=!line.textContent.trim();Layout.later()}
+});
 const searching=()=>list.waiting||!!list.data?.follows&&list.settled!==list.id&&!list.error;
 function sayAbove(){
+ window.Notes?.draw();
  clueTrialButtons();
  const data=list.data, showing=list.question.length>0;
  const corrected=showing&&!list.waiting&&!list.error&&data?.wordCorrections;
- const description=corrected?.length?t('Also searched {words}.',{words:corrected.map(([from,to])=>t('“{to}” for “{from}”',{from,to})).join('; ')}):'';
- const correction=$('searchedInstead');
- if(correction.textContent!==description)correction.textContent=description;
+ const also=corrected?.length?t('Also searched {words}.',{words:corrected.map(([from,to])=>t('“{to}” for “{from}”',{from,to})).join('; ')}):'';
+ const correction=$('searchedInstead'),description=[also,...showing?missed(data):[]].filter(Boolean).join(' ');
+ // What isn't read yet is a sign of its own: pressed, it says when that is ready and searches again by then.
+ const cover=data?.content?.not_covered,gaps=description&&showing&&missed(data).length?unreadOf(cover,{lost:false}):[],unread=gaps.length?gaps.reduce((a,b)=>t('{a} and {b}',{a,b})):'';
+ if(correction.dataset.said!==description+'\n'+unread+'\n'+list.id){
+  correction.dataset.said=description+'\n'+unread+'\n'+list.id;
+  correction.replaceChildren(description,...unread?[' ',Waiting.gap(unread,{files:cover.waiting||0,pages:cover.recognition?.waiting||0})]:[]);
+ }
  correction.hidden=!description;
  // Nothing moves for reading in the background (the still ring says it); only this search, when slow,
  // until its last results are here: those by meaning and the pictures come after the words.
@@ -112,6 +155,7 @@ function sayAbove(){
  if(refine)act.push(t('Too many results. Add a word.'));
  if(data.content?.question_cut)act.push(t('Only part of the question was searched'));
  if(limited&&deskClues.applied().newest)told.push(t('Newest of the first results only. Add a word to have them all in order'));
+ if(data.daysFollow)told.push(t('Some files still stand by the day they were changed'));
  if(data.wordForms)told.push(t('Similar words were searched too'));
  if(data.wordStarts==='used')told.push(t('Longer words that begin the same were searched too'));
  if(data.wordStarts==='more')told.push(t('Type another letter to search longer words too'));
@@ -141,7 +185,8 @@ function resultSurface(previous=list.previous){
  else results.removeAttribute('aria-busy');
 }
 function detach(keepPaint=false){
- list.floor=null;list.peek=null;moreRows.hidden=morePlaces.hidden=unmet.hidden=true;rowTools.remove();
+ window.Collect?.clear();
+ list.floor=null;list.peek=null;moreRows.hidden=morePlaces.hidden=unmet.hidden=partlyEnd.hidden=true;rowTools.remove();
  list.mounted.clear();
  if(!keepPaint){
    results.replaceChildren();
@@ -242,7 +287,7 @@ const attachQuestion=row=>Object.assign(row,{query:list.question,evidenceQuery:l
 // The empty list the results stand in.
 function raiseFloor(){
  list.floor=make('div','floor');list.floor.id='result-options';list.floor.setAttribute('role','listbox');list.floor.setAttribute('aria-label',t('Search results'));
- results.replaceChildren(list.floor,moreRows,morePlaces,unmet);
+ results.replaceChildren(list.floor,moreRows,morePlaces,unmet,partlyEnd);
  results.scrollTop=0;
  list.presentedRoute=list.route;
  input.setAttribute('aria-expanded','true');
@@ -295,7 +340,8 @@ function accept(response) {
    raiseFloor();
    Opened.comeBack();
    if(list.anchor) {
-     const next=list.rows.findIndex(row=>same(row,list.anchor.row));
+     // Reading makes another version of what wasn't read: still the same row.
+     const was=list.anchor.row,read=Item.wordless(was,false)?.sign==='clock',next=list.rows.findIndex(row=>same(row,was)||read&&row.file.identity===was.file.identity);
      if(next>=0){list.index=next;if(next>=shownRows())list.all=true}
      else tell(t('The previous selection isn’t in this part of the new list.'));
    }
@@ -400,7 +446,7 @@ function resizeDesk(){
 }
 
 function composing(value){
- list.asking=value;
+ list.asking=value;if(value)window.Collect?.clear();
  resultSurface();
  if(value){cancelOpen();stage.classList.add('composing')}
  else stage.classList.remove('composing');
@@ -412,7 +458,7 @@ function wireSearch(){
  // Whatever the person does next, an Enter still waiting is no longer meant. Holding it down is the same press.
  for(const event of ['keydown','pointerdown'])window.addEventListener(event,ev=>{if(!ev.repeat)list.enter=false},true);
  window.addEventListener('blur',()=>{list.enter=false});
- deskClues.bind(()=>{recoverChoice=null;chooseAgain=false;ask()});
+ deskClues.bind(quiet=>{recoverChoice=null;chooseAgain=false;ask(quiet)});
  results.addEventListener('scroll',()=>{
   restPages(PASSING);
   if(!list.frame)list.frame=requestAnimationFrame(()=>{list.frame=0;draw();pointAgain();commands()})
@@ -430,7 +476,7 @@ function wireSearch(){
  $('options').append(icon('settings'));$('narrowSearch').append(icon('narrow'));
  $('clear').onclick=()=>{input.value='';input.focus();askAnew()};
  $('options').onclick=()=>panel.open?closePanel():showPanel();
- $('ring').onclick=()=>showPanel(readerMissing(status)?'scans':'files');
+ $('ring').onclick=()=>Waiting.circle();
  $('incoming').onclick=()=>{const meaning=!list.dirty&&list.meaning==='ready';ask(true);if(meaning)list.meaningAsk=true;input.focus({preventScroll:true})};
  $('callout').onclick=()=>setRoute(list.data?.locations>list.data?.total?'locations':'names');
  $('filter').onclick=()=>setRoute('files');

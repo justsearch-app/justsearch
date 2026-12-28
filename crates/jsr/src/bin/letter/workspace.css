@@ -42,7 +42,7 @@ button.spaceGrip:is(:hover,:focus-visible){background:none;outline:0}
 .cardSays.lines{white-space:pre;font-family:ui-monospace,monospace;font-size:calc(var(--text-small)*var(--grow,1));overflow:hidden}.cardSays b{display:block;font-weight:500;color:var(--sub);margin-bottom:3px}
 .spaceCard.text:not(:has(.cardSays)) .cardIn,.spaceCard.look .spaceGrip{padding-bottom:12px}
 /* What goes on below fades away. */
-.spaceCard.more{--fade:44px}.spaceCard.lost.more{--fade:20px}.spaceCard.more .cardIn{-webkit-mask:linear-gradient(var(--ink) calc(100% - var(--fade)),transparent calc(100% - 6px));mask:linear-gradient(var(--ink) calc(100% - var(--fade)),transparent calc(100% - 6px));height:100%;overflow:hidden}
+.spaceCard.more{--fade:44px}.spaceCard.lost.more{--fade:20px}.spaceCard.more .cardIn{-webkit-mask:linear-gradient(var(--ink) calc(100% - var(--foot,0px) - var(--fade)),transparent calc(100% - var(--foot,0px) - 6px));mask:linear-gradient(var(--ink) calc(100% - var(--foot,0px) - var(--fade)),transparent calc(100% - var(--foot,0px) - 6px));height:100%;overflow:hidden}
 .cardRows{margin:9px 0 8px;overflow:hidden;font-size:calc(var(--text-note)*var(--growpic,1))}
 .cardRows table{border-collapse:collapse;width:100%}.cardRows :is(td,th){padding:.36em .8em;border-bottom:1px solid var(--rule);text-align:start;white-space:nowrap;line-height:1.4;font-weight:400;color:var(--sub);max-width:190px;overflow:hidden;text-overflow:ellipsis}
 .cardRows th{color:var(--muted)}.cardRows .num{text-align:end;font-variant-numeric:tabular-nums}.cardRows :is(td,th):first-child{padding-left:18px}.cardRows :is(td,th):last-child{padding-right:18px}.cardRows tr:last-child td{border:0}

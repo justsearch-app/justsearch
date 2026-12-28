@@ -4,10 +4,13 @@
 const test=require('node:test'),assert=require('node:assert/strict'),vm=require('node:vm');
 const {read,words}=require('./shipped.cjs');let source=read('look/made.js');
 const plants={
+ 'made-month-by-the-year-alone':["&&m-1>=s.first&&m-1<=s.last",""],
+ 'made-month-of-one-heading':["all.length>1&&",""],
+ 'made-month-in-english-only':["['en','de'].map(l=>[","['en'].map(l=>["],
  'made-year-twice':["d&&heading.includes(y)?","false?"],
  'made-month-without-year':["d&&heading.includes(y)?","!d||heading.includes(y)?"],
  'made-days-mixed':["(a.day||'9').localeCompare(b.day||'9')||i-j","i-j"],
- 'made-groups-mixed':["const all=groups.map(","const all=[...groups].reverse().map("],
+ 'made-groups-mixed':["const all=groups.map(g=>({head","const all=[...groups].reverse().map(g=>({head"],
  'made-cards-on-another':["at+=c.high+GAP","at+=60"],
  'made-one-shape-for-all':["Math.min(shape*1000/r.w,1000/r.h)","Math.min(1000/r.w,1000/r.h)"],
  'made-loose-first':["all.push({head:false","all.unshift({head:false"],
@@ -59,4 +62,15 @@ test('those that were there when the window opened, and one the person is in, ar
 });
 test('news of one that is gone or was looked at goes away',()=>{
  for(const later of [[home],[home,{...clinic,new:false}]]){const n=news();n.heard([home],1);n.heard([home,clinic],1);n.heard(later,1);assert.equal(n.said.length,2);assert.equal(n.said[1],null)}
+});
+test('a day finds its month among headings that are months, in either language, and never by a guess',()=>{
+ const {month}=made(),of=(day,...names)=>month(day,names.map(name=>({name})))?.name??null;
+ assert.equal(of('2024-03-04','Feb 2024','Mar 2024'),'Mar 2024');assert.equal(of('2024-03','Feb 2024','March 2024'),'March 2024');
+ assert.equal(of('2024-03-04','Feb 2024','März 2024'),'März 2024');assert.equal(of('2024-09-04','Sept 2024','Okt 2024'),'Sept 2024');assert.equal(of('2024-12-31','Dez 2024','Mai 2024'),'Dez 2024');
+ assert.equal(of('2024-03-31','Jan–Mar 2024','Apr–Jun 2024'),'Jan–Mar 2024');assert.equal(of('2023-07-01','2023','2024'),'2023');
+ assert.equal(of('2024-04-30','Mar-May 2024','Jun 2024'),'Mar-May 2024');assert.equal(of('2024-03-04','Mrz 2024','Apr 2024'),'Mrz 2024');
+ // No such month, of another year, two that fit, one heading alone, no day.
+ assert.equal(of('2024-05-04','Feb 2024','Mar 2024'),null);assert.equal(of('2023-03-04','Feb 2024','Mar 2024'),null);assert.equal(of('2024-03-04','Mar 2024','2024'),null);
+ assert.equal(of('2024-03-04','Mar 2024','Invoices'),null);for(const none of [null,'','2024'])assert.equal(of(none,'Feb 2024','Mar 2024'),null);
+ for(const other of ['Room 2024','Ma 2024','Mar 24','Marble 2024','Offers'])assert.equal(of('2024-03-04','Feb 2024',other),null,other);
 });

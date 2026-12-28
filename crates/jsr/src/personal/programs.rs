@@ -92,6 +92,15 @@ fn refused<T>(why: impl Into<String>) -> Done<T> {
 pub(super) const SETUP_ROOM: usize = 500;
 
 pub(crate) fn command(args: &[OsString]) -> Result<u8> {
+    if let [word, rest @ ..] = args
+        && word == "renew"
+    {
+        // This copy lies in the run place, where the usual look refuses programs.
+        if !plant("renew-looks-elsewhere") {
+            jsr_sys::installed::enter_unchecked()?;
+        }
+        return super::renew::command(rest);
+    }
     let (args, told) = match args {
         [rest @ .., flag, file] if flag == "--told" => (rest, Some(Path::new(file))),
         _ => (args, None),
@@ -280,6 +289,19 @@ fn retry(until: Duration, mut action: impl FnMut() -> io::Result<()>) -> io::Res
             result => return result,
         }
     }
+}
+
+/// After an installation that was cut short between its two renames: the last programs stand under
+/// the other name, and nothing of ours could be started any more. They come back.
+#[cfg(windows)]
+pub(super) fn repair(target: &Path) -> bool {
+    let whole = |folder: &Path| matches!(look(folder), Ok(Found::Ours(Some(list))) if !list.is_empty() && folder.join(WINDOW).is_file());
+    let old = beside(target, ".old");
+    if !whole(target) && whole(&old) {
+        let _ = owned::remove_empty_folder(target);
+        let _ = retry(SETTLE, || owned::rename(&old, target));
+    }
+    whole(target)
 }
 
 fn install<H>(staged: &Path, target: &Path, aside: impl FnOnce() -> Done<H>) -> Done<()> {

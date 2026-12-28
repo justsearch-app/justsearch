@@ -32,14 +32,14 @@ pub struct ScheduleView {
 }
 
 #[cfg(windows)]
-pub(super) use windows::{kept, off, on, show, start_full};
+pub(super) use windows::{kept, kept_at, off, on, show, start_full};
 
 // Built on every system, so that the texts and comparisons are tested everywhere.
 #[cfg_attr(not(windows), allow(dead_code))]
 mod windows;
 
 #[cfg(not(windows))]
-pub(super) use linux::{kept, off, on, show, start_full};
+pub(super) use linux::{kept, kept_at, off, on, show, start_full};
 
 #[cfg(not(windows))]
 mod linux {
@@ -232,7 +232,7 @@ mod linux {
     }
 
     fn found(path: &Path) -> Found {
-        let metadata = match fs::symlink_metadata(path) {
+        let metadata = match met::noted(fs::symlink_metadata(path)) {
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Found::Missing,
             Err(_) => return Found::Unreadable,
             Ok(metadata) => metadata,
@@ -241,7 +241,8 @@ mod linux {
             return Found::Link;
         }
         let mut bytes = Vec::new();
-        match fs::File::open(path).and_then(|file| file.take(LIMIT + 1).read_to_end(&mut bytes)) {
+        let read = |file: fs::File| file.take(LIMIT + 1).read_to_end(&mut bytes);
+        match met::noted(fs::File::open(path).and_then(read)) {
             Ok(_) if bytes.len() as u64 > LIMIT => Found::Large,
             Ok(_) => Found::Text(bytes),
             Err(e) if e.kind() == io::ErrorKind::NotFound => Found::Missing,
@@ -273,6 +274,13 @@ mod linux {
 
     fn files(folder: &Path) -> BTreeMap<&'static str, Found> {
         names().map(|name| (name, found(&folder.join(name)))).into()
+    }
+
+    /// The folder and the files `kept` reads.
+    pub fn kept_at(places: &Places) -> (PathBuf, Vec<PathBuf>) {
+        let folder = unit_folder(places).unwrap_or_default();
+        let files = names().map(|name| folder.join(name)).into();
+        (folder, files)
     }
 
     pub fn kept(mine: &Mine) -> Value {

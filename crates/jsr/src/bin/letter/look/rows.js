@@ -27,12 +27,6 @@ function askFirst(words,[stay,back],[does,run],{more=[],cls='',primary=false}={}
  acts.append(box.stay,box.go);box.append(...[words].flat().map(t=>make('p','',t)),...more,acts);
  box.ask=()=>{box.hidden=false;box.stay.focus({preventScroll:true})};return box;
 }
-// How far something is. set(share), or set(null) while that isn't known.
-function band(name){
- const box=make('div','band'),fill=make('i');box.append(fill);box.setAttribute('role','progressbar');box.setAttribute('aria-label',name);box.setAttribute('aria-valuemin','0');box.setAttribute('aria-valuemax','100');
- box.set=share=>{fill.style.width=(share??0)*100+'%';if(share==null)box.removeAttribute('aria-valuenow');else box.setAttribute('aria-valuenow',String(Math.round(share*100)))};
- return box;
-}
 // What opens under its button. draw() is asked each time, so that nothing old stands there; shut() hears that it closed.
 function opens(words,name,draw,shut){
  const box=make('div','under '+name),lead=button(words,()=>lead.show(box.hidden));

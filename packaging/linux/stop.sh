@@ -17,6 +17,8 @@ if [ -f $rule ] && aa-enabled --quiet 2>/dev/null; then
     *prerm.remove) apparmor_parser -R $rule 2>/dev/null || true ;;
   esac
 fi
+# What root's side of an update kept for itself (crates/update/src/bin/justsearch-renew.rs).
+case "$(basename "$0").$1" in *postrm.remove) rm -rf /var/lib/justsearch-renew ;; esac
 tries=0
 while [ $tries -lt 15 ]; do
   found=

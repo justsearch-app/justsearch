@@ -1,8 +1,9 @@
-//! One recording as minutes of samples: WAV by the program's own reader in the bounded helper,
-//! everything else, and WAV files with another coding, by a decoder of the system.
+//! One recording as minutes of samples, read in the program's own bounded helper. What nothing
+//! there can decode goes to a decoder of the system, where there is one.
 use crate::{
     MINUTE,
     decoder::{self, Undecoded},
+    plant,
 };
 use jsr_sys::{Held, ReaderChild};
 use std::{
@@ -13,10 +14,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// The largest file handed to a decoder, which gets it in memory. A guess: some 9 hours at 128
-/// kbit a second. WAV files are read from the disk and have no bound of their own.
+/// The largest file heard, for the system's decoder gets it in memory. A guess: some 9 hours at
+/// 128 kbit a second. WAV files are read from the disk and have no bound of their own.
 pub const MAX_DECODED_BYTES: u64 = 512 << 20;
-/// For one minute out of a WAV file.
+/// For one minute out of a file.
 const TIME: Duration = Duration::from_secs(30);
 
 /// Names of recordings. The sound of films is left out for now (README).
@@ -35,6 +36,12 @@ pub fn is_sound(name: &[u8], size: u64) -> bool {
     NAMES.contains(&&*ending) && size > 0 && (ending == "wav" || size <= MAX_DECODED_BYTES)
 }
 
+/// Whether only a decoder of the system can hear a file with this name, and there is none.
+pub fn is_beyond(name: &[u8]) -> bool {
+    let name = name.to_ascii_lowercase();
+    (name.ends_with(b".wma") || name.ends_with(b".amr")) && !decoder::available()
+}
+
 /// What is there of one minute.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Piece {
@@ -42,8 +49,10 @@ pub enum Piece {
     Samples(Vec<i16>),
     /// The file cannot be read, and that will not change; the reason in words.
     Broken(String),
-    /// Not now: no program here decodes it, or its bytes could not be read.
+    /// Not now: its bytes could not be read.
     Wait(String),
+    /// Nothing on this computer decodes it; the reason in words.
+    Unknown(String),
     /// The caller asked to stop.
     Stopped,
 }
@@ -52,77 +61,99 @@ pub enum Piece {
 pub struct Sound {
     file: File,
     helper: Vec<OsString>,
-    /// None while it is read as WAV.
-    held: Option<Held>,
+    system: System,
+}
+
+/// The system's decoder and this recording.
+enum System {
+    NotAsked,
+    Reads(Held),
+    /// It gives nothing for it where the helper gives something.
+    Refused,
+}
+
+/// What the bounded helper made of a minute.
+#[derive(Debug, PartialEq, Eq)]
+enum Own {
+    Done(Piece),
+    /// The system's decoder may do better. Without one this stands.
+    Rather(Piece),
 }
 
 impl Sound {
     /// `helper` starts the program's own bounded reader; `sound` and the minute follow it.
-    pub fn open(file: File, helper: &[OsString]) -> Result<Self, Piece> {
-        let mut sound = Self {
+    pub fn open(file: File, helper: &[OsString]) -> Self {
+        Self {
             file,
             helper: helper.into(),
-            held: None,
-        };
-        let mut head = Vec::new();
-        // Its reader so far, a fingerprint, left it at its end.
-        let read = sound
-            .file
-            .rewind()
-            .and_then(|()| (&sound.file).take(12).read_to_end(&mut head));
-        read.map_err(|e| Piece::Wait(e.to_string()))?;
-        if !(head.starts_with(b"RIFF") && head.ends_with(b"WAVE")) {
-            sound.hold()?;
+            system: System::NotAsked,
         }
-        Ok(sound)
     }
 
-    fn hold(&mut self) -> Result<(), Piece> {
-        if let Some(why) = decoder::lacks() {
-            return Err(Piece::Wait(format!(
-                "this computer has no program that decodes this recording: {why}"
-            )));
-        }
+    /// The file for the system's decoder, if there is one and the file is not too large for it.
+    fn hold(&self) -> Result<Option<Held>, Piece> {
         let wait = |e: io::Error| Piece::Wait(e.to_string());
-        self.file.rewind().map_err(wait)?;
-        if self.file.metadata().map_err(wait)?.len() > MAX_DECODED_BYTES {
-            return Err(Piece::Broken("too large for a decoder".into()));
+        if !decoder::available() || plant("listen-no-second-decoder") {
+            return Ok(None);
         }
-        let held = Held::copy(&self.file, MAX_DECODED_BYTES).map_err(Piece::Wait)?;
-        self.held = Some(held);
-        Ok(())
+        if self.file.metadata().map_err(wait)?.len() > MAX_DECODED_BYTES {
+            return Ok(None);
+        }
+        // Its reader so far, a fingerprint or the helper, left it somewhere.
+        (&self.file).rewind().map_err(wait)?;
+        let held = Held::copy(&self.file, MAX_DECODED_BYTES);
+        held.map(Some).map_err(Piece::Wait)
     }
 
     /// One minute, from 0.
     pub fn minute(&mut self, minute: u32, stop: &dyn Fn() -> bool) -> Piece {
-        if self.held.is_none() {
-            match self.plain(minute, stop) {
-                Ok(Some(piece)) => return piece,
-                Ok(None) => {}
-                Err(error) => return Piece::Wait(error.to_string()),
-            }
-            if let Err(piece) = self.hold() {
-                return piece;
-            }
+        if let System::Reads(held) = &self.system {
+            return system(held, minute, stop);
         }
-        let Some(held) = &self.held else {
-            return Piece::Wait("the recording is not held".into());
+        let own = match self.own(minute, stop) {
+            Ok(Own::Rather(own)) if matches!(self.system, System::NotAsked) => own,
+            Ok(Own::Done(piece) | Own::Rather(piece)) => return piece,
+            Err(error) => return Piece::Wait(error.to_string()),
         };
-        match decoder::minute(held, minute, stop) {
-            Ok(samples) => Piece::Samples(samples),
-            Err(Undecoded::NoDecoder(why)) => Piece::Wait(why),
-            Err(Undecoded::Refused(why)) => Piece::Broken(why),
-            Err(Undecoded::Stopped) => Piece::Stopped,
+        let held = match self.hold() {
+            Ok(Some(held)) => held,
+            Ok(None) => return own,
+            Err(piece) => return piece,
+        };
+        let piece = system(&held, minute, stop);
+        if matches!(
+            (&piece, &own),
+            (Piece::Broken(_) | Piece::Unknown(_), Piece::Samples(_))
+        ) && !plant("listen-refusal-counts-more")
+        {
+            self.system = System::Refused;
+            return own;
         }
+        self.system = System::Reads(held);
+        piece
     }
 
-    /// A minute from the bounded helper; None when the file needs a decoder.
-    fn plain(&mut self, minute: u32, stop: &dyn Fn() -> bool) -> io::Result<Option<Piece>> {
+    /// A minute from the bounded helper.
+    fn own(&self, minute: u32, stop: &dyn Fn() -> bool) -> io::Result<Own> {
+        for _ in 0..2 {
+            // A crash or too long a time can come from the state of the computer: once more.
+            if let Some(own) = self.ask(minute, stop)? {
+                return Ok(own);
+            }
+            if plant("listen-blames-at-once") {
+                break;
+            }
+        }
+        Ok(Own::Rather(Piece::Broken("reading it failed".into())))
+    }
+
+    /// None: the helper crashed, or its time was up.
+    fn ask(&self, minute: u32, stop: &dyn Fn() -> bool) -> io::Result<Option<Own>> {
         let (program, args) = self
             .helper
             .split_first()
             .ok_or_else(|| io::Error::other("no helper command"))?;
-        self.file.rewind()?;
+        (&self.file).rewind()?;
         let mut command = jsr_sys::document_helper_command(program, args);
         command
             .arg("sound")
@@ -131,38 +162,74 @@ impl Sound {
         let child = jsr_sys::spawn_reader(&mut command, Some(self.file.try_clone()?))?;
         let ended = collect(child, MINUTE * 2 + 1, TIME, stop)?;
         if ended.stopped {
-            return Ok(Some(Piece::Stopped));
+            return Ok(Some(Own::Done(Piece::Stopped)));
         }
         let text = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
         Ok(Some(match (ended.status, ended.out.split_first()) {
             // Also from a helper that could not take away its own rights.
-            (Some(_), Some((&WAIT, rest))) => Piece::Wait(text(rest)),
+            (Some(_), Some((&WAIT, rest))) => Own::Done(Piece::Wait(text(rest))),
             (Some(status), Some((kind, rest))) if status.success() => match *kind {
-                SAMPLES => Piece::Samples(decoder::samples(rest)),
-                BROKEN => Piece::Broken(text(rest)),
+                SAMPLES => Own::Done(Piece::Samples(decoder::samples(rest))),
+                PART => Own::Rather(Piece::Samples(decoder::samples(rest))),
+                BROKEN => Own::Done(Piece::Broken(text(rest))),
+                DAMAGED => Own::Rather(Piece::Broken(text(rest))),
+                OTHER => Own::Rather(Piece::Unknown(NOTHING.into())),
                 _ => return Ok(None),
             },
-            _ => Piece::Broken("reading it failed".into()),
+            _ => return Ok(None),
         }))
     }
 }
 
+/// A minute from the system's decoder.
+fn system(held: &Held, minute: u32, stop: &dyn Fn() -> bool) -> Piece {
+    match decoder::minute(held, minute, stop) {
+        Ok(samples) => Piece::Samples(samples),
+        Err(Undecoded::NoDecoder(why)) => Piece::Unknown(why),
+        Err(Undecoded::Refused(why)) => Piece::Broken(why),
+        Err(Undecoded::Stopped) => Piece::Stopped,
+    }
+}
+
+/// Why a recording of another coding is not heard.
+const NOTHING: &str = "this computer has no program that decodes this recording";
+
 /// The first byte of the helper's answer.
 const SAMPLES: u8 = b'S';
+/// Samples too, of which another decoder may give more.
+const PART: u8 = b'P';
 const BROKEN: u8 = b'B';
+/// Broken for the decoders here; another may still read it.
+const DAMAGED: u8 = b'D';
 const WAIT: u8 = b'W';
 const OTHER: u8 = b'O';
 
-/// The helper's side: one minute of a WAV file, or why not.
-pub fn answer(file: &mut (impl Read + Seek), minute: u32) -> Vec<u8> {
-    use crate::wav::Unread;
-    match crate::wav::minute(file, minute) {
-        Ok(samples) => std::iter::once(SAMPLES)
+/// The helper's side: one minute of a recording, or why not.
+pub fn answer(file: &mut (impl Read + Seek + Send + Sync), minute: u32) -> Vec<u8> {
+    use crate::{packed::Packed, wav::Unread};
+    let given = |kind: u8, samples: Vec<i16>| {
+        std::iter::once(kind)
             .chain(samples.iter().flat_map(|v| v.to_le_bytes()))
-            .collect(),
-        Err(Unread::Other) => said(OTHER, ""),
-        Err(Unread::Broken(why)) => said(BROKEN, why),
-        Err(Unread::Io(why)) => said(WAIT, &why),
+            .collect()
+    };
+    match crate::wav::minute(file, minute) {
+        Ok(samples) => return given(SAMPLES, samples),
+        Err(Unread::Other) => {}
+        Err(Unread::Broken(why)) => return said(BROKEN, why),
+        Err(Unread::Io(why)) => return said(WAIT, &why),
+    }
+    match crate::packed::minute(file, minute) {
+        Packed::Samples { samples, whole } => given(
+            if whole || plant("listen-part-called-whole") {
+                SAMPLES
+            } else {
+                PART
+            },
+            samples,
+        ),
+        Packed::Other => said(OTHER, ""),
+        Packed::Damaged(why) => said(DAMAGED, why),
+        Packed::Io(why) => said(WAIT, &why),
     }
 }
 
@@ -266,7 +333,7 @@ mod tests {
             let helper = ["/usr/bin/env", "sh", "-c", script, "sh"].map(OsString::from);
             let mut file = File::open(&path).unwrap();
             file.seek(io::SeekFrom::End(0)).unwrap();
-            let mut sound = Sound::open(file, &helper).ok().unwrap();
+            let mut sound = Sound::open(file, &helper);
             sound.minute(3, &|| false)
         };
         assert_eq!(ask("printf 'S\\1\\0\\2\\0'"), Piece::Samples(vec![1, 2]));
@@ -277,15 +344,28 @@ mod tests {
             ask("printf \"B$1 $2 $3\""),
             Piece::Broken("sound minute=3 ms=30000".into())
         );
-        assert!(matches!(ask("printf S; exit 3"), Piece::Broken(_)));
-        assert!(matches!(ask(""), Piece::Broken(_)));
-        // Another coding goes to the system's decoder, which here can read it.
-        let other = ask("printf O");
-        if decoder::available() {
-            assert_eq!(other, Piece::Samples(vec![]), "no fourth minute");
-        } else {
-            assert!(matches!(other, Piece::Wait(_)));
+        // What the helper cannot read, or not all of, goes to the system's decoder, which can.
+        // Without one the helper's word stands.
+        let failed = || Piece::Broken("reading it failed".into());
+        for (script, alone) in [
+            ("printf O", Piece::Unknown(NOTHING.into())),
+            ("printf Dbad", Piece::Broken("bad".into())),
+            ("printf 'P\\1\\0'", Piece::Samples(vec![1])),
+            ("printf S; exit 3", failed()),
+            ("", failed()),
+        ] {
+            let there = decoder::available();
+            let want = if there { Piece::Samples(vec![]) } else { alone };
+            assert_eq!(ask(script), want, "{script}: no fourth minute");
         }
+        // Once is no crash: a lack of memory passes.
+        let once = "test -e once || { touch once; exit 3; }; printf 'S\\1\\0'";
+        let once = once.replace("once", &dir.join("once").display().to_string());
+        assert_eq!(ask(&once), Piece::Samples(vec![1]));
+        // Nor can that one read this file: what the helper has of it stays, also the next time.
+        std::fs::write(&path, "not a sound").unwrap();
+        assert_eq!(ask("printf 'P\\1\\0'"), Piece::Samples(vec![1]));
+        assert!(matches!(ask("printf Dbad"), Piece::Broken(_)));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -296,6 +376,10 @@ mod tests {
         assert_eq!(ask(&good, 0), [SAMPLES, 7, 0, 9, 0]);
         assert_eq!(ask(&good, 1), [SAMPLES]);
         assert_eq!(ask(b"RIFF", 0), b"Bthe file ends early");
-        assert_eq!(ask(&wav(2, 1, RATE, 16, &[]), 0), [OTHER]);
+        assert_eq!(ask(include_bytes!("sounds/old.wma"), 0), [OTHER]);
+        assert_eq!(ask(b"this is not a sound", 0)[0], DAMAGED);
+        let packed = ask(include_bytes!("sounds/flac.flac"), 1);
+        assert_eq!((packed[0], packed.len()), (SAMPLES, 1 + 4 * RATE as usize));
+        assert_eq!(ask(include_bytes!("sounds/aac.aac"), 0)[0], PART);
     }
 }

@@ -30,7 +30,7 @@ hear('applied',data=>{
   if(editing)refreshPanel(message);
   else{tell(message);if(status&&!status.folders.length)first()}
  }else{
-  draft=[];places=null;placesPending=false;if(editing)refreshPanel();
+  draft=[];alsoKept=false;places=null;placesPending=false;if(editing)refreshPanel();
   if(savingLanguages&&status?.busy){rereading=true;paintRing(status)}
  }
  flushEdits();speakAnew();
@@ -105,7 +105,9 @@ function startChoices(){
 // Thunderbird folders the desk found and no chosen folder holds, as opaque choices (as Home is).
 let mailPlaces=[];
 function uncoveredMail(folders){
- return mailPlaces.filter(m=>Array.isArray(m.folders)&&m.folders.some(x=>!folders.some(f=>!f.remove&&holds(f,x.name))));
+ // A home folder without what programs store doesn't hold the mail among it.
+ const read=(f,name)=>!f.remove&&(f.name===name||holds(f,name)&&!f.omitted?.includes(PROGRAM_FILES));
+ return mailPlaces.filter(m=>Array.isArray(m.folders)&&m.folders.some(x=>!folders.some(f=>read(f,x.name))));
 }
 // Said once on the start screen.
 function paintMailOffer(){
@@ -129,6 +131,8 @@ function askExamples(data){
  send({kind:'examples',scope:data.scope});
 }
 hear('examples',examplesArrived);
+// Stopped by a search: asked again once the start screen is there again.
+hear('turn',data=>{if(data.folders.length)askExamples(data)});
 function examplesArrived(data){
  if(data.scope!==examples.scope)return;
  // A search typed meanwhile stopped them: ask again from the start screen.
@@ -151,6 +155,29 @@ function tryExample(text){
  Guide.leave();input.value=text;input.focus({preventScroll:true});input.setSelectionRange(text.length,text.length);
  ask(false,0);
 }
+// What programs keep in a home folder (kept.rs) stays out of a new choice until this says otherwise.
+let alsoKept=false;
+const keptCounts=new Map();
+hear('kept',data=>{keptCounts.set(data.choice,data);$('intro').querySelector('.keptFiles')?.sync()});
+const adding=f=>({op:'add',choice:f.choice,...f.kept?.length&&{without:true}});
+const allNames=folders=>[...new Set(folders.flatMap(f=>f.kept))].map(n=>n.replace(/\/$/,'')).sort((a,b)=>(b==='AppData')-(a==='AppData'));
+// Mail among it is known by its program; its path says little.
+const MAIL_PLACE=/(?:(Thunderbird)[\\/]Profiles|[.](thunderbird)|(evolution)[\\/]mail|(Windows Live Mail)|Microsoft[\\/](Outlook))[\\/]?$/i;
+const mailProgram=name=>String(name).match(MAIL_PLACE)?.slice(1).find(Boolean)?.replace(/^./,c=>c.toUpperCase());
+const mailOf=f=>f.of&&mailProgram(f.name);
+function keptLine(folders){
+ const names=allNames(folders),some=names.length>4?[...names.slice(0,3),t('{n} more',{n:num(names.length-3)})]:names;
+ for(const f of folders)if(!keptCounts.has(f.choice)){keptCounts.set(f.choice,null);send({kind:'kept',choice:f.choice})}
+ const line=switchRow(t('Also search what programs store'),{on:alsoKept,say:'…',tip:[t('Mostly settings and copies made by programs, hardly ever your own files.'),names.length>4?names.join(', '):''].filter(Boolean).join('\n'),
+  run:on=>{alsoKept=on;for(const row of $('intro').querySelectorAll('.ofKept'))row.classList.toggle('within',on)}});
+ line.classList.add('keptFiles');
+ line.sync=()=>{
+  const counts=folders.map(f=>keptCounts.get(f.choice)),n=counts.reduce((sum,c)=>sum+(c?.files||0),0),where=inTurn(some);
+  line.say(counts.includes(null)||!n?t('In {folders}',{folders:where}):counts.every(c=>c.all)?many(n,'{n} file in {folders}','{n} files in {folders}',{folders:where}):
+   t('More than {n} files in {folders}',{n:num(n),folders:where}));
+ };
+ line.sync();return line;
+}
 function stageNewLocation(target,selected){
  // The settings may have been drawn anew while the folder was looked for.
  const f=editing?.folders.find(f=>f.name===target.name&&!f.choice&&!f.remove);
@@ -167,6 +194,8 @@ function stageNewLocation(target,selected){
 }
 function stageFolders(folders){
  if(!status||firstSave()||picking)return;
+ // Mail among what programs store is a folder of its own, so that it stays in.
+ folders=folders.flatMap(f=>[f,...(f.mail||[]).map(m=>({...m,of:f.choice}))]);
  Guide.leave();
  if(!editing&&status.folders.length)showPanel('files');
  const target=editing?editing.folders:draft;
@@ -177,7 +206,7 @@ function stageFolders(folders){
  }
  if(editing){
     const fresh=folders.filter(f=>f.choice&&editing.folders.includes(f));
-    if(fresh.length)commitNow(fresh.map(f=>({op:'add',choice:f.choice})));
+    if(fresh.length)commitNow(fresh.map(adding));
     toCard('files');
     drawFolders();
     panel.querySelector('.places')?.replaceWith(offerPlaces());
@@ -196,7 +225,7 @@ hear('state:page',(data,before)=>{
 hear('state:last',(data,before)=>{
  // A notice is said by the line under the search and the ring's mark, not a second time in a toast.
  if(!data.folders.length&&!Guide.covers()&&(!before||!stage.hidden||otherFolders(data,before)))first();
- if(before&&data.last?.rebuild==='published'&&before.last?.rebuild!=='published')tell(t('Your files were read again. What was read before was kept.'));
+ if(before&&data.last?.rebuild==='published'&&before.last?.rebuild!=='published')tell(t('Your files were read again.'));
 });
 hear('blocked',data=>{
  if(editing)closePanel();
@@ -227,18 +256,22 @@ function first(problem){
   explainOn($('launch-title'),emptyChoice&&!chosen?t('You stopped searching your folders. Your files haven’t been changed.'):'');
   if(emptyChoice&&!chosen)$('launch-title').tabIndex=0;else $('launch-title').removeAttribute('tabindex');
   for(const entry of draft){
-    const row=make('div','bar pick');
+    const row=make('div','bar pick'),mail=mailOf(entry);
+    // With all of it, the mail is in anyway: its row stays where it is, only not to be removed.
+    if(entry.of){row.classList.add('ofKept');row.classList.toggle('within',alsoKept)}
     const remove=button(t('Remove'),()=>{
-      draft=draft.filter(f=>f.choice!==entry.choice);
+      draft=draft.filter(f=>f.choice!==entry.choice&&f.of!==entry.choice);
       first();
     });
-    remove.setAttribute('aria-label',t('Remove folder {folder}',{folder:entry.name}));
+    remove.setAttribute('aria-label',t('Remove folder {folder}',{folder:mail?t('Mail from {program}',{program:mail}):entry.name}));
     // Cut where it is long, but never the folder itself: only that tells it from the next one.
-    const at=make('bdi','path',entry.name),own=entry.name.match(/[\\/][^\\/]+[\\/]?$/u)?.[0];
+    const at=make('bdi','path',mail?t('Mail from {program}',{program:mail}):entry.name),own=!mail&&entry.name.match(/[\\/][^\\/]+[\\/]?$/u)?.[0];
     if(own&&own.length<entry.name.length){at.replaceChildren(make('span','nameHead',entry.name.slice(0,-own.length)),make('span','nameTail',own));at.classList.add('keepEnd')}
     explainOn(at,entry.name);row.append(at,remove);
     intro.append(row);
   }
+  const kept=draft.filter(f=>f.kept?.length);
+  if(kept.length)intro.append(keptLine(kept));
   if(!chosen&&!status?.chosen){
     // The very first choice: one press that suits most people, and what it holds.
     intro.append(startChoices(),...wayBack());
@@ -247,7 +280,7 @@ function first(problem){
     return;
   }
   if(chosen){
-    bar.append(explainOn(button(t('Start searching'),()=>apply(draft.map(f=>({op:'add',choice:f.choice}))),'primary'),STAYS_REST),
+    bar.append(explainOn(button(t('Start searching'),()=>apply(draft.filter(f=>!(alsoKept&&f.of)).map(f=>alsoKept?{op:'add',choice:f.choice}:adding(f))),'primary'),STAYS_REST),
         explainOn(button(t('Add another folder'),pick),t('Or drop a folder into this window.')));
   } else bar.append(explainOn(button(t('Choose a folder'),pick,'primary'),t('Or drop a folder into this window.')+'\n'+STAYS_REST));
   if(status?.chosen)bar.append(button(t('Settings'),showPanel));

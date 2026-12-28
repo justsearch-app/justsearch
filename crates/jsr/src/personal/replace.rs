@@ -1,6 +1,7 @@
 //! A changed format, or `jsr rebuild`, starts a new index from the person's files. Nothing is
 //! copied. One write of the registry names the new folder, and every later run goes on from
-//! there. The old folder stays as it is: the person deletes it.
+//! there. The old folder is removed once the new index has worked for a week and has
+//! everything the old one had.
 use super::*;
 use jsr_engine::Index;
 
@@ -83,6 +84,7 @@ fn start_new(registry: &mut Registry, places: &Places, why: &'static str) -> Res
     };
     let mut entry = index_entry(number, &path);
     entry.because = Some(why.into());
+    let earlier = registry.entry()?.number;
     registry.form = REGISTRY_FORM;
     registry.indexes = vec![entry];
     stop("replace-before-registry");
@@ -93,12 +95,13 @@ fn start_new(registry: &mut Registry, places: &Places, why: &'static str) -> Res
             _ => {}
         }
     }
+    jsr_api::personal::forgetting::replaced(places, earlier)?;
     registry.save(places)?;
     stop("replace-registered");
     println!("new index: {why}; your files are read again");
     if fs::symlink_metadata(&old).is_ok() {
         println!(
-            "the old index is no longer used; you can delete {}",
+            "the old index is no longer used and is removed once the new one is a week old and has everything: {}",
             display_path(&old)
         );
     }

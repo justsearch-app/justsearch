@@ -1,10 +1,14 @@
 use super::{
-    journal::{Event, History, Journal, seconds},
+    journal::{Event, History, seconds},
+    standing::{Indexes, Trust},
     *,
 };
-use jsr_engine::{Index, RunBounds, Summary, WorkStage, plant};
+use jsr_engine::{Folder, Index, RunBounds, Summary, WorkStage, plant};
 use jsr_settings::{Settings, Switch, Work, decode_path};
-use std::io::{BufRead, BufReader};
+use std::{
+    io::{BufRead, BufReader},
+    sync::Arc,
+};
 
 /// What `jsr state` shows: its JSON (step 4, T6), and whether pages or files wait for a full
 /// run that is scheduled for mains power only.
@@ -46,30 +50,56 @@ impl StateView {
     }
 }
 
+/// What was read from the profile. Everything the state says follows from it and from the time.
+pub(super) struct Inputs<'a> {
+    pub places: &'a Places,
+    /// As a run reads them.
+    pub settings: &'a Result<Arc<Settings>>,
+    pub note: &'a Value,
+    pub progress: &'a Value,
+    /// What a run left about how long the rest takes.
+    pub ahead: Option<&'a jsr_engine::ahead::Note>,
+    pub history: Option<&'a History>,
+    pub lock: Option<bool>,
+    pub working: Vec<WorkingFolder<'a>>,
+    pub indexes: &'a Indexes,
+    pub index: &'a Recorded,
+    pub changes: Option<&'a Vec<Value>>,
+    pub schedule: &'a Value,
+    pub models: &'a [super::models::StateEntry],
+    /// Whether the size of each place is asked for: a walk over everything it holds.
+    pub sizes: bool,
+}
+
 pub(super) fn state(mine: &Mine) -> StateView {
-    let places = &mine.places;
+    Standing::once().view(mine, true)
+}
+
+pub(super) fn derive(inputs: Inputs<'_>) -> StateView {
+    let Inputs {
+        places,
+        settings,
+        note,
+        progress,
+        ahead,
+        history,
+        lock,
+        working,
+        ..
+    } = inputs;
     let now = utc_now();
-    let settings = Settings::read_for_run(places);
-    let setting_status = match &settings {
+    let setting_status = match settings {
         Ok(settings) if settings.change.is_some() => "ok",
         Ok(_) => "none",
         Err(error) if error.kind == Kind::AnotherForm => "newer",
         Err(_) => "unreadable",
     };
-    let settings = settings.ok().filter(|s| s.change.is_some());
-    let read_notes = owned::check(&places.run, PlaceKind::Run).is_ok();
-    let (note, progress, history, lock) = if read_notes {
-        let (history, lock) = journal_and_lock(places);
-        (
-            read_note(&places.run.join("looks.json")),
-            read_note(&places.run.join("progress.json")),
-            history,
-            lock,
-        )
-    } else {
-        (Value::Null, Value::Null, None, None)
-    };
-    let events = history.as_ref().map_or(&[][..], |h| h.events.as_slice());
+    let settings = settings
+        .as_ref()
+        .ok()
+        .map(|s| &**s)
+        .filter(|s| s.change.is_some());
+    let events = history.map_or(&[][..], |h| h.events.as_slice());
     let starts: Vec<_> = events
         .iter()
         .filter(|event| event.name == "start")
@@ -91,9 +121,7 @@ pub(super) fn state(mine: &Mine) -> StateView {
                     .is_some_and(|(_, end)| end.text("rebuild") == Some("published"))
         })
         .collect();
-    let last_full = live_starts
-        .iter()
-        .rposition(|event| event.text("kind") == Some("full"));
+    let last_full = live_starts.iter().rposition(|event| looked(event, "full"));
     let last_end = events.iter().rev().find(|event| {
         event.name == "end"
             && event
@@ -122,12 +150,14 @@ pub(super) fn state(mine: &Mine) -> StateView {
                     | "vectors"
                     | "looks"
                     | "listening"
+                    | "photos"
+                    | "scenes"
                     | "removing"
             )
         })
         && progress["since"].as_str().and_then(seconds).is_some()
     {
-        &progress
+        progress
     } else {
         &Value::Null
     };
@@ -161,7 +191,6 @@ pub(super) fn state(mine: &Mine) -> StateView {
         .collect();
     recent.reverse();
     let no_run_since = settings
-        .as_ref()
         .filter(|s| s.work == Work::On)
         .and(last_start)
         .filter(|start| {
@@ -174,37 +203,44 @@ pub(super) fn state(mine: &Mine) -> StateView {
         })
         .map(|start| start.time.as_str());
 
-    let working = settings.as_ref().map_or_else(Vec::new, working_set);
-    let registry = owned::check(&places.data, PlaceKind::Data)
-        .ok()
-        .and_then(|()| Registry::read(places).ok().flatten());
-    let waiting_for_languages = history.as_ref().and_then(|h| h.waiting.clone());
+    let registry = inputs.indexes.registry.as_ref();
+    let waiting_for_languages = history.and_then(|h| h.waiting.clone());
     let language_choice = waiting_for_languages
         .as_ref()
         .map(|w| {
-            journal::LanguageChoice::for_wait(
-                w,
-                history.as_ref().and_then(|h| h.wait_settings),
-                settings.as_ref(),
-            )
+            journal::LanguageChoice::for_wait(w, history.and_then(|h| h.wait_settings), settings)
         })
         .unwrap_or_default();
     let (index, folders, mut files, waiting) = index_state(
-        places,
-        settings.as_ref(),
+        inputs.index,
+        settings,
         &working,
-        &note,
-        registry.as_ref(),
+        note,
+        registry,
+        &inputs.indexes.unused,
         waiting_for_languages
             .as_ref()
             .filter(|_| !language_choice.superseded()),
     );
     // Pictures and recordings are counted by the runs that have a model for them; the index has
-    // no such count.
+    // no such count. A run that only forgets counts nothing.
     if !files["waiting"].is_null() {
+        let counted = |event: &&Event| {
+            event.name == "end"
+                && event
+                    .text("rebuild")
+                    .is_none_or(|outcome| outcome == "published")
+                && (!starts
+                    .iter()
+                    .any(|start| start.run == event.run && forgets(start))
+                    || plant("state-counts-by-forgetting"))
+        };
         let last = |field, on: fn(&Settings) -> Switch| {
-            last_end
-                .filter(|_| settings.as_ref().is_none_or(|s| on(s) == Switch::On))
+            events
+                .iter()
+                .rev()
+                .find(counted)
+                .filter(|_| settings.is_none_or(|s| on(s) == Switch::On))
                 .and_then(|event| event.number(field))
                 .unwrap_or(0)
         };
@@ -214,8 +250,20 @@ pub(super) fn state(mine: &Mine) -> StateView {
         if sounds > 0 {
             files["waiting"]["sounds"] = json!(sounds);
         }
+        // Counted by full runs only, and named only while some wait: a light one knows of none.
+        let full =
+            |field| (events.iter().rev().filter(counted)).find_map(|event| event.number(field));
+        let looks = settings.as_ref().is_none_or(|s| s.pictures == Switch::On);
+        for (kind, n) in [
+            ("photos", full("waiting_photos")),
+            ("scenes", full("waiting_scenes").filter(|_| looks)),
+        ] {
+            if let Some(n) = n.filter(|n| *n > 0) {
+                files["waiting"][kind] = json!(n);
+            }
+        }
     }
-    let schedule = super::schedule::kept(mine);
+    let schedule = inputs.schedule;
     // Step 5, H19: work waits for a full run, light runs go on and full runs do not, and the
     // full entry carries the mains condition. Whether the machine is on battery is not read.
     let within = |event: &&&Event| {
@@ -229,7 +277,7 @@ pub(super) fn state(mine: &Mine) -> StateView {
         live_starts
             .iter()
             .filter(within)
-            .any(|event| event.text("kind") == Some(kind))
+            .any(|event| looked(event, kind))
     };
     let mains_only = waiting.is_some_and(|(pages, vectors)| pages + vectors > 0)
         && recent_kind("light")
@@ -246,11 +294,11 @@ pub(super) fn state(mine: &Mine) -> StateView {
         "version": env!("CARGO_PKG_VERSION"),
         "settings": {
             "found": setting_status,
-            "change": settings.as_ref().and_then(|s| s.change),
-            "last_run_change": settings.as_ref().and(last_run_change),
-            "work": settings.as_ref().map(|s| s.work),
-            "pace": settings.as_ref().map(|s| s.pace),
-            "ocr_languages": settings.as_ref().map(|s| {
+            "change": settings.and_then(|s| s.change),
+            "last_run_change": settings.and(last_run_change),
+            "work": settings.map(|s| s.work),
+            "pace": settings.map(|s| s.pace),
+            "ocr_languages": settings.map(|s| {
                 s.ocr_languages.iter().map(|name| {
                     let listed = |value: &Value| strings(value).map(|values| values.contains(&name.as_str()));
                     let installed = if listed(&found["languages"]) == Some(true) {
@@ -261,7 +309,7 @@ pub(super) fn state(mine: &Mine) -> StateView {
                     json!({"name": name, "installed": installed})
                 }).collect::<Vec<_>>()
             }),
-            "last_changes": settings.as_ref().and_then(|_| last_changes(places)),
+            "last_changes": settings.and(inputs.changes),
         },
         "index": index,
         "folders": folders,
@@ -269,13 +317,17 @@ pub(super) fn state(mine: &Mine) -> StateView {
         "run": {
             "lock_held": lock, "run": current["run"], "work": current["work"], "since": current["since"],
         },
+        "ahead": super::ahead::state(ahead, current["run"].as_u64()),
         "runs": recent,
         "no_run_since": no_run_since,
         "waiting_for_full_run": {
             "pages": waiting.map(|(pages, _)| pages),
             "files_for_vectors": waiting.map(|(_, vectors)| vectors),
             "last_full_start": last_full.map(|position| &live_starts[position].time),
-            "light_runs_since": history.as_ref().map(|_| live_starts.len() - last_full.map_or(0, |n| n + 1)),
+            "light_runs_since": history.as_ref().map(|_| {
+                let since = live_starts.iter().skip(last_full.map_or(0, |n| n + 1));
+                since.filter(|event| looked(event, "light")).count()
+            }),
         },
         "stopped": last_end.and_then(stopped),
         "found_by_last_run": {
@@ -283,9 +335,9 @@ pub(super) fn state(mine: &Mine) -> StateView {
             "languages": strings(&found["languages"]),
             "models": strings(&found["models"]),
         },
-        "models": super::models::states(places),
+        "models": inputs.models,
         "oldest_check": time_field(&note["oldest_check"]),
-        "places": {
+        "places": inputs.sizes.then(|| json!({
             "settings": size(&places.settings, &[]),
             "data": size(&places.data, &[&places.models, &places.run]),
             "models": if fs::symlink_metadata(&places.data).is_ok_and(|m| !physical_directory(&m)) {
@@ -294,7 +346,7 @@ pub(super) fn state(mine: &Mine) -> StateView {
                 size(&places.models, &[])
             },
             "run": size(&places.run, &[]),
-        },
+        })),
         "schedule": schedule,
     });
     // Never infer deletion from a failed stat. Use only a positive observation
@@ -331,10 +383,7 @@ pub(super) fn state(mine: &Mine) -> StateView {
         json: result,
         no_longer_here,
         rebuild: RebuildView {
-            number: registry
-                .as_ref()
-                .and_then(|r| r.entry().ok())
-                .map(|e| e.number),
+            number: registry.and_then(|r| r.entry().ok()).map(|e| e.number),
             in_progress: lock == Some(true) && latest_is_open && stage_start.is_some(),
             result: stage_start.map(|_| {
                 stage_end
@@ -349,14 +398,23 @@ pub(super) fn state(mine: &Mine) -> StateView {
         mains_only,
         waiting_for_languages,
         language_choice,
-        waiting_for_reader: history.as_ref().and_then(|h| h.reader.clone()),
+        waiting_for_reader: history.and_then(|h| h.reader.clone()),
         full_look: full_look(
             live_starts
                 .iter()
-                .filter(|start| start.text("kind") == Some("full"))
+                .filter(|start| looked(start, "full"))
                 .map(|start| (*start, ends.get(&start.run).map(|(_, end)| *end))),
         ),
     }
+}
+
+/// Whether this run was one of this kind that goes through the files; one that only forgets isn't.
+fn looked(start: &Event, kind: &str) -> bool {
+    start.text("kind") == Some(kind) && !forgets(start)
+}
+
+fn forgets(start: &Event) -> bool {
+    start.text("purpose") == Some("forget")
 }
 
 /// When full runs last looked at everything, to tell whether another is due.
@@ -369,6 +427,9 @@ pub struct FullLook {
     pub broke: Option<String>,
     /// How many of the last full runs in a row died or failed.
     pub breaks: u32,
+    /// The last full run that ended did so before its time, for changed settings or for
+    /// something somebody asked for: it says nothing about the work that is left.
+    pub gave_way: bool,
 }
 
 fn full_look<'a>(
@@ -380,9 +441,13 @@ fn full_look<'a>(
     };
     let mut look = FullLook::default();
     let mut unbroken = false;
+    let mut last = None;
     while let Some((start, end)) = full.next_back() {
         let reason = ended(end);
         let reason = reason.as_deref();
+        if let Some(reason) = reason {
+            look.gave_way = *last.get_or_insert(reason == "settings-changed");
+        }
         unbroken |= !matches!(reason, None | Some("failed" | "index-refused"));
         if !unbroken {
             look.broke.get_or_insert_with(|| start.time.clone());
@@ -399,17 +464,21 @@ fn full_look<'a>(
 /// The journal and whether a run holds the run lock. A run that starts or ends between the
 /// two readings must not pass for a dead one: with the lock free, the journal is read again,
 /// and a `start` without its `end` counts only if it was there before the lock was asked for.
-fn journal_and_lock(places: &Places) -> (Option<History>, Option<bool>) {
-    let read = || Journal::new(&places.run).read().ok();
-    let mut history = read();
+///
+/// `read` gives the journal; asked with `true`, as it is after the lock was looked at.
+pub(super) fn journal_and_lock(
+    places: &Places,
+    mut read: impl FnMut(bool) -> Arc<Option<History>>,
+) -> (Arc<Option<History>>, Option<bool>) {
+    let mut history = read(false);
     let mut lock = run_lock(&places.run.join("run-lock"));
     for _ in 0..8 {
-        let open = history.as_ref().and_then(open_start);
+        let open = Option::as_ref(&history).and_then(open_start);
         if lock != Some(false) || open.is_none() || plant("state-reads-journal-once") {
             break;
         }
-        let again = read();
-        let later = again.as_ref().and_then(open_start);
+        let again = read(true);
+        let later = Option::as_ref(&again).and_then(open_start);
         let same = later.is_none() || later == open;
         history = again;
         if same {
@@ -440,7 +509,7 @@ fn run_lock(path: &Path) -> Option<bool> {
     held
 }
 
-fn read_note(path: &Path) -> Value {
+pub(super) fn read_note(path: &Path) -> Value {
     // A damaged or missing note does not invalidate the commit or journal.
     owned::open_read(path)
         .ok()
@@ -485,14 +554,15 @@ fn stopped(event: &Event) -> Option<Vec<Value>> {
     )
 }
 
-fn last_changes(places: &Places) -> Option<Vec<Value>> {
+pub(super) fn last_changes(places: &Places) -> Option<Vec<Value>> {
     let file = match owned::open_read(&places.settings.join("changes.log")) {
         Ok(file) => file,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Some(Vec::new()),
         Err(_) => return None,
     };
     let mut recent = std::collections::VecDeque::with_capacity(10);
-    for line in BufReader::new(file).lines().map_while(|line| line.ok()) {
+    let read = |line| jsr_sys::met::noted(line).ok();
+    for line in BufReader::new(file).lines().map_while(read) {
         let mut fields = line.splitn(4, ' ');
         let (Some(change), Some(at), Some(who @ ("command" | "window")), Some(what)) = (
             fields.next().and_then(|value| value.parse::<u64>().ok()),
@@ -513,67 +583,102 @@ fn last_changes(places: &Places) -> Option<Vec<Value>> {
     Some(recent.into())
 }
 
+/// What the state needs of the index. The index itself is closed again: held open it would keep
+/// the files of its commit from being cleaned up.
+#[derive(Default)]
+pub(super) struct Recorded {
+    found: &'static str,
+    /// The folder of the index in use.
+    pub path: Option<PathBuf>,
+    commit: Option<u64>,
+    time: Option<String>,
+    summary: Option<Summary>,
+    /// Each with whether it was looked at before, where that is asked.
+    folders: Vec<(Folder, bool)>,
+}
+
+impl Recorded {
+    pub fn read(places: &Places) -> (Self, Trust) {
+        let mut path = None;
+        let mut open = || -> Result<Option<Self>> {
+            owned::check(&places.data, PlaceKind::Data)?;
+            let Some(registered) = registered(places)? else {
+                return Ok(None);
+            };
+            let slot = path.insert(registered);
+            if !safe_index(slot)? {
+                return Ok(None);
+            }
+            let index = Index::open_personal(slot)?;
+            let Some(commit) = index.reader.commit_file() else {
+                return Ok(None);
+            };
+            let time = fs::symlink_metadata(slot.join(commit)).and_then(|meta| meta.modified());
+            let time = jsr_sys::met::noted(time).ok().map(utc_time);
+            let looked =
+                |folder: &Folder| !folder.complete && !folder.seen && index.was_looked_at(folder);
+            let folders = index.folders.iter();
+            Ok(Some(Self {
+                found: "ok",
+                path: None,
+                commit: Some(index.reader.commit_number()),
+                time,
+                folders: folders.map(|f| (f.clone(), looked(f))).collect(),
+                summary: Some(index.summary.clone()),
+            }))
+        };
+        let read = open();
+        let trust = match &read {
+            Ok(_) => Trust::Kept,
+            Err(error) if error.kind == Kind::Locked => Trust::No,
+            Err(_) => Trust::Briefly,
+        };
+        let without = |found| Self {
+            found,
+            ..Self::default()
+        };
+        let mut recorded = match read {
+            Ok(Some(recorded)) => recorded,
+            Ok(None) => without("none"),
+            // On Windows the marker cannot be read while the index is being created.
+            Err(error) if error.kind == Kind::Locked => without("none"),
+            Err(error) if error.kind == Kind::AnotherForm => without("other-form"),
+            Err(_) => without("damaged"),
+        };
+        recorded.path = path;
+        (recorded, trust)
+    }
+
+    /// The recorded folder with exactly these path bytes.
+    fn folder(&self, path: &[u8]) -> Option<&(Folder, bool)> {
+        self.folders.iter().find(|(folder, _)| folder.path == path)
+    }
+}
+
 fn index_state(
-    places: &Places,
+    index: &Recorded,
     settings: Option<&Settings>,
     working: &[WorkingFolder<'_>],
     note: &Value,
     registry: Option<&Registry>,
+    unused: &[PathBuf],
     last_language_wait: Option<&journal::LanguageWait>,
 ) -> (Value, Vec<Value>, Value, Option<(u64, u64)>) {
-    let open = || -> Result<Option<_>> {
-        owned::check(&places.data, PlaceKind::Data)?;
-        let Some(path) = registered(places)? else {
-            return Ok(None);
-        };
-        if !safe_index(&path)? {
-            return Ok(None);
-        }
-        let index = Index::open_personal(&path)?;
-        let Some(commit) = index.reader.commit_file() else {
-            return Ok(None);
-        };
-        let time = fs::symlink_metadata(path.join(commit))
-            .and_then(|meta| meta.modified())
-            .ok()
-            .map(utc_time);
-        Ok(Some((index, time)))
-    };
-    let opened = open();
-    let (status, index, commit, time) = match &opened {
-        Ok(Some((index, time))) => (
-            "ok",
-            Some(index),
-            Some(index.reader.commit_number()),
-            time.as_deref(),
-        ),
-        Ok(None) => ("none", None, None, None),
-        // On Windows the marker cannot be read while the index is being created.
-        Err(error) if error.kind == Kind::Locked => ("none", None, None, None),
-        Err(error) if error.kind == Kind::AnotherForm => ("other-form", None, None, None),
-        Err(_) => ("damaged", None, None, None),
-    };
-    // A new index says why it was made. The folder of the one before stays until it is deleted.
-    let unused: Vec<_> = registry
-        .and_then(|registry| registry.entry().ok()?.path().ok())
-        .map_or_else(Vec::new, |current| unused_indexes(places, &current))
-        .iter()
-        .map(|path| path_json(path))
-        .collect();
+    let unused: Vec<_> = unused.iter().map(|path| path_json(path)).collect();
     let index_json = json!({
-        "found": status, "commit": commit, "last_commit": time,
+        "found": index.found, "commit": index.commit, "last_commit": index.time,
         "made_again_because": registry.and_then(|r| r.entry().ok()).and_then(|e| e.because.as_deref()),
         "unused_folders": unused,
     });
     let folders = settings.map_or_else(Vec::new, |s| folder_state(s, working, index, note));
-    let (files, waiting) = file_state(index.map(|i| &i.summary), last_language_wait);
+    let (files, waiting) = file_state(index.summary.as_ref(), last_language_wait);
     (index_json, folders, files, waiting)
 }
 
 fn folder_state(
     settings: &Settings,
     working: &[WorkingFolder<'_>],
-    index: Option<&Index>,
+    index: &Recorded,
     note: &Value,
 ) -> Vec<Value> {
     let excluded = whole_exclusions(working);
@@ -599,8 +704,7 @@ fn folder_state(
                 .iter()
                 .find(|root| root.choices().any(|choice| choice == path))
                 .map_or(path, |root| root.path);
-            let row =
-                index.and_then(|index| index.recorded_folder(root.as_os_str().as_encoded_bytes()));
+            let row = index.folder(root.as_os_str().as_encoded_bytes());
             let note = observations.get(root).copied().unwrap_or(&Value::Null);
             let left_out = excluded.get(path);
             let complete = time_field(&note["complete"]);
@@ -608,13 +712,11 @@ fn folder_state(
                 "left-out"
             } else {
                 match row {
-                    Some(row) if row.complete => "complete",
-                    Some(row) if row.seen && note["look"] == "leaving" => "leaving",
-                    Some(row) if row.seen => "incomplete",
-                    Some(row)
-                        if complete.is_some()
-                            || note["look"] == "not-seen"
-                            || index.is_some_and(|index| index.was_looked_at(row)) =>
+                    Some((row, _)) if row.complete => "complete",
+                    Some((row, _)) if row.seen && note["look"] == "leaving" => "leaving",
+                    Some((row, _)) if row.seen => "incomplete",
+                    Some((_, looked))
+                        if complete.is_some() || note["look"] == "not-seen" || *looked =>
                     {
                         "not-seen"
                     }
@@ -643,32 +745,31 @@ fn folder_state(
             entry
         })
         .collect();
-    if let Some(index) = index {
-        for row in &index.folders {
-            let Ok(path) = jsr_sys::os_string(&row.path).map(PathBuf::from) else {
-                continue;
-            };
-            let chosen = if plant("state-duplicates-nested-folder") {
-                working.iter().any(|choice| choice.path == path)
-            } else {
-                settings.folders.iter().any(|choice| {
-                    jsr_sys::choice_bytes(&choice.path) == jsr_sys::choice_bytes(&path)
-                })
-            };
-            if chosen {
-                continue;
-            }
-            let mut entry = path_json(&path);
-            entry["inside"] = Value::Null;
-            entry["look"] = json!("leaving");
-            entry["last_complete"] = json!(
-                observations
-                    .get(&path)
-                    .and_then(|entry| time_field(&entry["complete"]))
-            );
-            entry["left_out_as_a_whole_by"] = Value::Null;
-            folders.push(entry);
+    for (row, _) in &index.folders {
+        let Ok(path) = jsr_sys::os_string(&row.path).map(PathBuf::from) else {
+            continue;
+        };
+        let chosen = if plant("state-duplicates-nested-folder") {
+            working.iter().any(|choice| choice.path == path)
+        } else {
+            settings
+                .folders
+                .iter()
+                .any(|choice| jsr_sys::choice_bytes(&choice.path) == jsr_sys::choice_bytes(&path))
+        };
+        if chosen {
+            continue;
         }
+        let mut entry = path_json(&path);
+        entry["inside"] = Value::Null;
+        entry["look"] = json!("leaving");
+        entry["last_complete"] = json!(
+            observations
+                .get(&path)
+                .and_then(|entry| time_field(&entry["complete"]))
+        );
+        entry["left_out_as_a_whole_by"] = Value::Null;
+        folders.push(entry);
     }
     folders
 }
@@ -724,7 +825,7 @@ fn file_state(
     (
         json!({
             "listed": summary.map(|s| s.places),
-            "findable_by_words": summary.map(|s| s.documents),
+            "findable_by_words": summary.map(Summary::findable),
             "waiting": {
                 "reading": get("waiting"),
                 "recognition": waiting.map(|(pages, _)| pages),
@@ -733,8 +834,7 @@ fn file_state(
             },
             "failed": failed,
             "without_text": get("no-text"),
-            // Of a kind that no reader reads: found by name only. `findable_by_words` counts every file
-            // with a record, also one that couldn't be read, so it can't be told from that.
+            // Of a kind that no reader reads: found by name only.
             "unread_kind": get("unread-kind").filter(|_| !plant("state-unread-kinds-untold")),
             "not_on_this_machine": get("not on this machine"),
             "with_vectors_share": meaning.map(|m| if m.eligible == 0 { 0.0 } else { m.served as f64 / m.eligible as f64 }),
@@ -810,7 +910,7 @@ mod tests {
                 .collect(),
         };
         let start = |hour| event("start", hour, &[]);
-        let end = |hour, reason| event("end", hour, &[("reason", reason)]);
+        let end = |hour, reason: &str| event("end", hour, &[("reason", reason)]);
         let look = |runs: &[(Event, Option<Event>)]| {
             let look = full_look(runs.iter().map(|(start, end)| (start, end.as_ref())));
             let hour = |time: Option<String>| time.map(|time| time[11..13].to_owned());
@@ -840,6 +940,36 @@ mod tests {
         assert_eq!(look(&runs), (None, some("05")));
         assert_eq!(breaks(&runs), 2);
         assert_eq!(breaks(&runs[..3]), 0);
+        // The last one that ended says whether it made room, not one before or after it.
+        let gave_way = |reasons: &[&str]| {
+            let runs = reasons.iter().zip(1..).map(|(reason, hour)| {
+                let ended = !reason.is_empty();
+                (start(hour), ended.then(|| end(hour, reason)))
+            });
+            let runs: Vec<_> = runs.collect();
+            full_look(runs.iter().map(|(start, end)| (start, end.as_ref()))).gave_way
+        };
+        assert!(gave_way(&["done", "settings-changed"]));
+        assert!(gave_way(&["settings-changed", ""]));
+        assert!(!gave_way(&["settings-changed", "slice-over"]));
+        assert!(!gave_way(&["settings-changed", "done"]));
+        assert!(!gave_way(&[]));
+    }
+
+    #[test]
+    fn a_run_that_only_forgets_has_looked_at_nothing() {
+        let run = |purpose: &[(&str, &str)]| Event {
+            name: "start".into(),
+            time: "2026-12-22T01:00:00Z".into(),
+            run: 1,
+            fields: (purpose.iter().chain(&[("kind", "full")]))
+                .map(|(key, value)| ((*key).into(), (*value).into()))
+                .collect(),
+        };
+        assert!(looked(&run(&[]), "full"));
+        assert!(looked(&run(&[("purpose", "rebuild")]), "full"));
+        assert!(!looked(&run(&[("purpose", "forget")]), "full"));
+        assert!(!looked(&run(&[]), "light"));
     }
 
     #[test]

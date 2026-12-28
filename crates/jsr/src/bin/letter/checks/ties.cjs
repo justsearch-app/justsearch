@@ -7,6 +7,10 @@ const {Node}=require('./dom.cjs');
 const read=f=>fs.readFileSync(join(__dirname,'..',...f.split('/')),'utf8');
 let ties=read('look/ties.js'),ground=read('workspace.js');
 const plants={
+ 'ties-new-card-under-a-loose-one':["?!clash(box,[spot],0):","?true:"],
+ 'ties-card-beside-sent-down':["near=(a,b)=>over(a,b)&&","near=(a,b)=>a.x<b.x+b.w+12&&a.x+a.w+12>b.x&&"],
+ 'ties-new-card-on-a-drawing':["if(clash(spot,marks))return null;",""],
+ 'ties-card-pulled-off-its-drawing':["if(clash(box,marks)||clash(to,marks))return null;",""],
  'ties-frame-too-small':["h:b-y+HEAD+SIDE","h:b-y+HEAD"],
  'ties-card-stays-out':["if(to)into.set(to,","if(false)into.set(to,"],
  'ties-card-never-leaves':["else out.push(h);","" ],
@@ -37,6 +41,8 @@ const plants={
  'ties-line-to-nothing':["const there=!!a&&!!b;","const there=true;if(!a||!b)return;"],
  'ties-through-the-cards':["hidden*5","hidden*0"],
  'ties-own-line-missing':["layer.own.append(p)","0"],
+ 'ties-new-card-on-those-below':["if(stay.includes(box)||","if(true||"],
+ 'ties-group-torn-as-it-goes-down':["there.push(to);","there.push(to);list.splice(1);"],
  'ties-dropped-beside-the-group':["group:window.Ties?.under(at(x,y))||null","group:null"],
  'ties-arranged-apart':["...rows(grouped()).map(g=>g.of),...fresh","...fresh"],
  'ties-sorted-over-each-other':["...fresh.map(g=>g.cards)]","]"],
@@ -232,4 +238,23 @@ test('laid out while some files are away, no card and no frame of an assistantâ€
  // The same in a window opened later.
  const later=desk([]);later.room(500,2400);Object.assign(later.ties,g.ties);later.Surface.draw({space:2,open:[],files:back,groups:g.ties.groups,links:[],labels:new Map(back.map(c=>[c,{name:c.name,more:''}]))});
  const boxes=back.map(c=>later.Surface.box(c.handle));for(let i=1;i<4;i++)assert.ok(boxes[i].y>=boxes[i-1].y+boxes[i-1].h+(i===2?44:0),'opened later '+i);
+});
+test('a new card goes below those of its group, and what lies in the way goes down, a group as a whole',()=>{
+ const d=desk([{id:'g:1',name:'Mar 2024',cards:['s:a','s:b']},{id:'g:2',name:'Apr 2024',cards:['s:e','s:g']}]),foot=d.Surface.box('s:a').h,next=foot+14+28+44,files=[f('a'),f('b',344),f('c',1200),f('e',0,next),f('g',344,next),f('h',0,next+foot+40)];d.draw(files);
+ const box=h=>d.Surface.box('s:'+h),{spot,moves}=plain(d.Surface.below(f('n'),['s:a','s:b'])),to=new Map(moves);
+ assert.ok(spot.x===0&&spot.y>=box('a').y+box('a').h,'at the foot of a column');assert.deepEqual([...to.keys()].sort(),['s:e','s:g','s:h'],'what is beside it stays');
+ const by=to.get('s:e').y-box('e').y;assert.ok(by>0&&to.get('s:g').y-box('g').y===by&&to.get('s:e').x===0);
+ // Laid down like this no frame and no card lies on another.
+ d.ties.groups=[{id:'g:1',name:'Mar 2024',cards:['s:a','s:b','s:n']},{id:'g:2',name:'Apr 2024',cards:['s:e','s:g']}];d.draw([...files.map(c=>({...c,spot:{...c.spot,...(to.get(c.handle)||{})}})),{...f('n'),spot}]);
+ const [p,q]=[d.T.frames('g:2')[0],d.T.frames('g:1')[0]],on=(a,b)=>a.x<b.x+b.w&&a.x+a.w>b.x&&a.y<b.y+b.h&&a.y+a.h>b.y;assert.ok(!on(p,q));for(const h of ['c','h'])assert.ok(!on(box(h),p)&&!on(box(h),q));
+ // With room below nothing moves.
+ const free=desk();free.draw([f('a'),f('b',344),f('c',1200)]);assert.deepEqual(plain(free.Surface.below(f('n'),['s:a','s:b']).moves),[]);
+ assert.equal(free.Surface.below(f('n'),['s:zz']),null);
+ // A loose card that only touches the frame goes down too where the new one would come to lie on it, and nothing else it meets is covered.
+ const low=desk([{id:'g:1',name:'Mar 2024',cards:['s:a','s:b']}]);low.draw([f('a'),f('b',344),f('c',20,foot+10),f('h',0,foot*2+60)]);const got=plain(low.Surface.below(f('n'),['s:a','s:b'])),went=new Map(got.moves),lies=h=>({...low.Surface.box('s:'+h),...(went.has('s:'+h)?{y:went.get('s:'+h).y}:{})});
+ const fresh={...got.spot,h:foot};assert.ok(went.has('s:c')&&!on(lies('c'),fresh)&&!on(lies('h'),fresh)&&!on(lies('c'),lies('h')));
+ // What stands close beside the frame, or close above it, is not in the way.
+ const beside=desk([{id:'g:1',name:'Mar 2024',cards:['s:a','s:b']}]);beside.draw([f('a'),f('b',344)]);const frame=plain(beside.T.frames()[0]);beside.draw([f('a'),f('b',344),f('c',frame.x+frame.w+6,60),f('g',frame.x+frame.w+6,foot+30),f('h',0,frame.y-foot-6)]);assert.deepEqual(plain(beside.Surface.below(f('n'),['s:a','s:b']).moves),[]);
+ // A drawing keeps its place, and what lies on it: then the card goes where there is room.
+ for(const [mark,there] of [[{x:40,y:foot+40,w:10,h:10},false],[{x:40,y:next+20,w:10,h:10},false],[{x:1300,y:20,w:10,h:10},true]]){const m=desk([{id:'g:1',name:'Mar 2024',cards:['s:a','s:b']}]);m.draw([f('a'),f('b',344),f('e',0,next)]);m.window.Strokes={places:()=>[mark]};assert.equal(!!m.Surface.below(f('n'),['s:a','s:b']),there,JSON.stringify(mark))}
 });

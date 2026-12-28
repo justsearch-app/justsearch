@@ -39,6 +39,8 @@ function Uninstall([string]$more = '') {
 # Plain `jsr`, as a person or an assistant types it: it must use the installed index without being told.
 function J { $o = & $jsr @args 2>$null; if ($LASTEXITCODE -ne 0) { throw "jsr $args ended with $LASTEXITCODE" }; return ($o -join "`n") }
 function Hits([string]$words, [string]$how = '--words') { return @((J search mine $words $how --all --json | ConvertFrom-Json).hits | ForEach-Object { $_.path }) }
+# What the person chose. The number of changes goes up when a setup asks a working run to stop.
+function Chosen { return (J folders --json | ConvertFrom-Json | Select-Object folders, working_set | ConvertTo-Json -Depth 9 -Compress) }
 function Tree([string]$folder) {
     return (@(Get-ChildItem -LiteralPath $folder -Recurse -Force -File | Sort-Object FullName | ForEach-Object { "$($_.FullName) $((Get-FileHash -LiteralPath $_.FullName).Hash)" }) -join "`n")
 }
@@ -57,11 +59,16 @@ function Installed {
     Check ($s.TargetPath -eq (Join-Path $at 'letter.exe') -and $s.Arguments -eq '--installed') 'the Start menu opens the installed window'
     Check ((Get-ItemProperty $key).DisplayName -eq 'JustSearch Desktop') 'Windows lists the program for removal'
 }
-# Windows gives a window that a script opened no keyboard; a person's click on it would. An Alt key lifts that.
+# Windows gives a window that a script opened no keyboard; a person's click on it would. An Alt key lifts that. It also
+# opens the window menu of whoever has the keyboard, and beside an open menu Windows brings nothing forward: Escape, to
+# the menu alone, closes it.
 function Front($w) {
-    Add-Type -Namespace Trial -Name Desk -MemberDefinition '[DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();'
+    Add-Type -Namespace Trial -Name Desk -MemberDefinition '[DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); [DllImport("user32.dll")] public static extern bool GetGUIThreadInfo(uint thread, byte[] told);'
     for ($i = 0; $i -lt 10 -and [Trial.Desk]::GetForegroundWindow() -ne $w.MainWindowHandle; $i++) {
-        [System.Windows.Forms.SendKeys]::SendWait('%'); $null = (New-Object -ComObject WScript.Shell).AppActivate($w.Id); Start-Sleep -Milliseconds 400
+        [System.Windows.Forms.SendKeys]::SendWait('%'); Start-Sleep -Milliseconds 100
+        $told = New-Object byte[] 72; $told[0] = 72
+        for ($j = 0; $j -lt 3 -and [Trial.Desk]::GetGUIThreadInfo(0, $told) -and $told[4] -band 4; $j++) { [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep -Milliseconds 100 }
+        $null = (New-Object -ComObject WScript.Shell).AppActivate($w.Id); Start-Sleep -Milliseconds 400
     }
     Check ([Trial.Desk]::GetForegroundWindow() -eq $w.MainWindowHandle) 'the window has the keyboard'
 }
@@ -112,8 +119,98 @@ function Boxes {
 function FirstStart { return (Until $w 'Choose your folders') -and (Until $w '1 Find a file') -and (Test-Path (Join-Path $data 'justsearch-place')) }
 function Shut($w) { $null = $w.CloseMainWindow(); if (!$w.WaitForExit(12000)) { throw 'the window did not close' } }
 
+# --- "update": a release on this machine, and what the window does with it.
+$once = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce'
+$record = Join-Path $settings 'updates.json'
+$news = Join-Path $data 'run\update'
+function Version { return (Get-ItemProperty $key -ErrorAction SilentlyContinue).Number }
+# The comma keeps one process a list: alone it would have no Count.
+function Waiter { return ,@(Get-CimInstance Win32_Process -Filter "Name='jsr.exe'" | Where-Object { $_.CommandLine -match 'programs"? +"?renew' }) }
+function Entry { return (Get-ItemProperty $once -ErrorAction SilentlyContinue).'!JustSearch Desktop' }
+function Within([int]$seconds, [scriptblock]$what) {
+    for ($i = 0; $i -lt $seconds * 4; $i++) { if (& $what) { return $true }; Start-Sleep -Milliseconds 250 }
+    return $false
+}
+function Serve {
+    $script = @'
+param($folder)
+$l = New-Object Net.Sockets.TcpListener([Net.IPAddress]::Loopback, 8765); $l.Start()
+while ($true) {
+    $c = $l.AcceptTcpClient(); $s = $c.GetStream(); $r = New-Object IO.StreamReader($s)
+    try {
+        $path = ($r.ReadLine() -split ' ')[1]; while ($r.ReadLine()) { }
+        $file = Join-Path $folder ([Uri]::UnescapeDataString($path.TrimStart('/')))
+        $there = Test-Path -LiteralPath $file -PathType Leaf
+        $bytes = if ($there) { [IO.File]::ReadAllBytes($file) } else { [byte[]]@() }
+        $state = if ($there) { '200 OK' } else { '404 Not Found' }
+        $head = [Text.Encoding]::ASCII.GetBytes("HTTP/1.1 $state`r`nContent-Length: $($bytes.Length)`r`nConnection: close`r`n`r`n")
+        $s.Write($head, 0, $head.Length); $s.Write($bytes, 0, $bytes.Length); $s.Flush()
+    } catch { } finally { $c.Close() }
+}
+'@
+    $at = Join-Path $env:TEMP 'serve.ps1'; Set-Content $at $script
+    $null = Start-Process powershell.exe -WindowStyle Hidden -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$at`"", "`"$(Join-Path $Root 'release')`""
+    # Explorer, which starts the window from the menu, hears of a person's own variables at once.
+    [Environment]::SetEnvironmentVariable('JUSTSEARCH_UPDATES_ADDRESS', 'http://127.0.0.1:8765/version.json', 'User'); Start-Sleep 2
+}
+function Again([int]$before) {
+    $there = Within 150 { $script:w = @(Get-Process letter -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 -and $_.Id -ne $before }) | Select-Object -First 1; $script:w }
+    if (!$there) { Shot 'not-again'; throw 'the window did not come back' }
+    # Its first window can be another one for a moment.
+    Start-Sleep 3; $script:w = Get-Process -Id $script:w.Id; $null = $script:w.Handle; $null = Until $script:w 'Feedback'
+}
+# The older version once more, which finds the newer one anew.
+function Back {
+    $code = Setup; if ($code) { Tell 'back' @{ exit = $code; version = (Version); waiters = (Waiter).Count } }
+    Check ($code -eq 0 -and (Version) -eq '0.9.8.0') 'the older version is there again'
+    if (Test-Path $record) {
+        $was = Get-Content $record -Raw | ConvertFrom-Json
+        foreach ($name in 'looked', 'asked', 'ended') { $was.PSObject.Properties.Remove($name) }
+        [IO.File]::WriteAllText($record, ($was | ConvertTo-Json -Compress -Depth 9))
+    }
+}
+function Ready { return (Within 90 { (Names $w) -match 'JustSearch 0\.9\.9 is ready' }) }
+function Killed([bool]$waiterToo) {
+    $id = $w.Id; Press 'Restart to update'
+    $setup = $null; $clock.Restart()
+    # The waiter goes while the setup still unpacks: finding it takes a second, in which a setup that is
+    # further on would end, and the waiter would take the entry away again.
+    if ($waiterToo) {
+        while ($clock.Elapsed.TotalSeconds -lt 60 -and !((Entry) -and (Get-Process | Where-Object { $_.Path -like "$news\*" }))) { }
+        (Waiter) | ForEach-Object { $null = cmd /c "taskkill /F /PID $($_.ProcessId) >nul 2>&1" }
+    }
+    while ($clock.Elapsed.TotalSeconds -lt 60 -and !(Test-Path "$at.new")) { }
+    $setup = @(Get-Process | Where-Object { $_.Path -like "$news\*" }) | Select-Object -First 1
+    $entry = [bool](Entry)
+    if ($setup) { $null = cmd /c "taskkill /F /T /PID $($setup.Id) >nul 2>&1" }
+    return @{ window = $id; killed = [bool]$setup; entry = $entry; waiters = (Waiter).Count; version = (Version); new = (Test-Path "$at.new") }
+}
+
 $mark = Join-Path $env:USERPROFILE 'trial-restarted'
 try {
+    if ($scenario -eq 'update' -and (Test-Path $mark)) {
+        $stage, $kept, $held = [IO.File]::ReadAllLines($mark); $clock = [Diagnostics.Stopwatch]::StartNew(); Serve
+        if ($stage -eq 'waiting') {
+            Check ((Version) -eq '0.9.8.0' -and (Whole) -and !(Waiter).Count) 'restarting Windows beside the open window installs nothing'
+            $w = Open; Check (Ready) 'and the update still waits'
+            # The power goes between the two renames: nothing that repairs is left but the entry for the next sign-in.
+            $cut = Killed $true; Tell 'power-cut' $cut
+            Check ($cut.killed -and $cut.entry -and !$cut.waiters -and $cut.version -eq '0.9.8.0') 'before anything is exchanged the next sign-in is told to repair it'
+            Start-Sleep 2; if (Test-Path $at) { if (Test-Path "$at.old") { Remove-Item "$at.old" -Recurse -Force }; Rename-Item $at "$(Split-Path $at -Leaf).old" }
+            Tell 'gone' @{ programs = (Test-Path $jsr); entry = [bool](Entry); beside = @(Get-ChildItem (Split-Path $at) | ForEach-Object { $_.Name }) }
+            Check (!(Test-Path $jsr) -and [bool](Entry)) 'the programs are gone from their place'
+            [IO.File]::WriteAllLines($mark, [string[]](@('cut', $kept) + $held)); $port.Close(); shutdown.exe /r /t 0 /f; Start-Sleep 90
+        }
+        Check (Within 90 { (Test-Path $jsr) -and (Whole) }) 'after the sign-in the programs are back'
+        Check (Within 30 { !(Entry) }) 'and nothing is started at the sign-in after that'
+        $w = Open; Check (Ready) 'the window opens, and the update still waits'; Shot 'repaired'
+        $id = $w.Id; Press 'Restart to update'; Again $id
+        Check ((Version) -eq '0.9.9.0') 'which then goes through'; Installed
+        Check ((Hits 'seaglass') -contains 'lantern.txt' -and (Chosen) -eq $kept) 'folders and index are as they were'
+        Shot 'updated-after-all'; Shut $w
+        Tell 'finished' $held
+        return
+    }
     if (Test-Path $mark) {
         $w = Open
         Keys '^l'; Keys 'seaglass'
@@ -256,13 +353,13 @@ try {
             if (!$worker.HasExited -or $worker.ExitCode -ne 3) { break }
         }
         $index = (J state --json | ConvertFrom-Json).index
-        $working = !$worker.HasExited; $kept = J folders --json; $was = Get-Content (Join-Path $at 'programs.txt') -Raw; $clock.Restart()
+        $working = !$worker.HasExited; $kept = Chosen; $was = Get-Content (Join-Path $at 'programs.txt') -Raw; $clock.Restart()
         $code = Setup; $seconds = $clock.Elapsed.TotalSeconds; $null = $worker.WaitForExit(60000)
         Tell 'update' @{ exit = $code; seconds = $seconds; runWasWorking = $working; runExit = $worker.ExitCode; indexBefore = $index; indexAfter = (J state --json | ConvertFrom-Json).index; runsTold = ((J state --json | ConvertFrom-Json).runs | Select-Object -Last 2) }
         Check ($working -and $code -eq 0) 'an update meets a working run, lets it stop and goes through'
         Check ((Get-Content (Join-Path $at 'programs.txt') -Raw) -ne $was) 'the new programs are there'
         Installed
-        Check ((J folders --json) -eq $kept -and (Hits 'nightjar') -contains 'later.txt') 'folders and index survive the update'
+        Check ((Chosen) -eq $kept -and (Hits 'nightjar') -contains 'later.txt') 'folders and index survive the update'
         Check ((J schedule --json | ConvertFrom-Json).on -eq 'yes') 'background updates go on after the update'
 
         $deaths = @()
@@ -293,7 +390,7 @@ try {
         Check ((Test-Path $jsr) -and (TaskNames).Count -eq 2) 'uninstalling beside the open window changes nothing'
         Shut $w
         $choices = Tree $settings; Uninstall
-        Tell 'uninstalled' @{ programs = (Test-Path $at); link = (Test-Path $link); entry = (Test-Path $key); tasks = @(TaskNames); data = (Test-Path (Join-Path $data 'indexes.json')) }
+        Tell 'uninstalled' @{ programs = (Test-Path $at); link = (Test-Path $link); entry = (Test-Path $key); tasks = @(TaskNames); data = (Test-Path (Join-Path $data 'indexes.json')); working = @(Get-CimInstance Win32_Process | Where-Object { $_.Name -match '^(Un|jsr|letter|uninstall)' } | ForEach-Object CommandLine) }
         Check (!(Test-Path $at) -and !(Test-Path $link) -and !(Test-Path $key) -and !(TaskNames).Count) 'uninstalling removes programs, Start menu entry, list entry and both tasks'
         Check ((Tree $settings).Split("`n").Count -eq $choices.Split("`n").Count -and (Test-Path (Join-Path $data 'indexes.json'))) 'settings and index stay'
         Check ((Setup) -eq 0) 'it can be installed again'
@@ -495,6 +592,45 @@ try {
         Check ((Whole-Data) -and (Test-Path $key)) 'without the programs the data is not deleted, and nothing claims it'
         Check ((Setup) -eq 0) 'the setup repairs that'; Uninstall '/DATA'
         Check (!(Test-Path $data) -and !(Test-Path $settings) -and !(Test-Path $at)) 'and then everything goes'
+    }
+    if ($scenario -eq 'update') {
+        Serve; $kept = Chosen
+        $w = Open; Check (Until $w 'Keep JustSearch up to date') 'it asks once whether to stay up to date'; Shot 'asked'
+        Check (!(Test-Path $news)) 'and fetches nothing before the answer'
+        Press 'Yes'; Check (Ready) 'the newer version is fetched by itself'; Shot 'ready'
+
+        # Beside an assistant, which has its program open.
+        $how = New-Object Diagnostics.ProcessStartInfo $jsr, 'mcp'; $how.UseShellExecute = $false; $how.RedirectStandardInput = $true; $how.RedirectStandardOutput = $true; $how.CreateNoWindow = $true
+        $assistant = [Diagnostics.Process]::Start($how); Start-Sleep 2; $id = $w.Id
+        Press 'Restart to update'; Again $id
+        Check (Until $w 'using JustSearch|JustSearch is in use') 'beside an assistant the window comes back and says what to close'; Shot 'in-use'
+        Check ((Version) -eq '0.9.8.0' -and (Whole) -and !$assistant.HasExited) 'nothing was changed and the assistant goes on'
+        $assistant.StandardInput.Close(); Check ($assistant.WaitForExit(10000)) 'the assistant ends'
+        $id = $w.Id; $clock.Restart(); Press 'Restart to update'; Again $id
+        Tell 'restart' @{ seconds = $clock.Elapsed.TotalSeconds }
+        Check ((Version) -eq '0.9.9.0') 'Restart installs the newer version and opens the window'; Shot 'updated'
+        Installed
+        Check ((Names $w) -notmatch 'is ready|Not updated') 'with nothing left to say'
+        Check ((Hits 'seaglass') -contains 'lantern.txt' -and (Chosen) -eq $kept) 'folders and index are as they were'
+        Check (!(Entry) -and (Within 20 { !(Test-Path $news) })) 'the package and the entry for the sign-in are gone'
+        Shut $w; Start-Sleep 5; Check (!(Waiter).Count -and (Version) -eq '0.9.9.0') 'closing without anything newer only closes'
+
+        Back; $w = Open; Check (Ready) 'the older version finds it again'; Shut $w
+        Check (Within 120 { (Version) -eq '0.9.9.0' }) 'closing the window installs it'
+        Start-Sleep 5; Check (!(Get-Process letter -ErrorAction SilentlyContinue)) 'and opens nothing'; Installed
+
+        # The setup is killed while it works.
+        foreach ($round in 1, 2) {
+            Back; $w = Open; Check (Ready) 'it waits'; $cut = Killed $false; Again $cut.window
+            Tell "killed-$round" @{ cut = $cut; version = (Version); whole = (Whole); entry = [bool](Entry) }
+            Check ($cut.killed -and (Whole) -and !(Entry)) 'a killed setup leaves whole programs, put in order at once'
+            Check (Until $w 'installation didn') 'and the window says that it did not work'; Shot "killed-$round"
+            Shut $w; $null = Within 120 { !(Waiter).Count }
+        }
+
+        # Windows is restarted beside the open window.
+        Back; $w = Open; Check (Ready) 'it waits'
+        [IO.File]::WriteAllLines($mark, [string[]](@('waiting', $kept) + $held)); $port.Close(); shutdown.exe /r /t 0 /f; Start-Sleep 90
     }
     Check ((Tree $older) -eq $before -and (Get-Content (Join-Path $outside 'thesis.txt')) -eq 'years of work') 'the older JustSearch folder and what it links to are unchanged'
     Tell 'finished' $held

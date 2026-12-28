@@ -316,6 +316,10 @@ impl Journal {
         }
     }
 
+    pub(super) fn path(&self) -> &Path {
+        &self.path
+    }
+
     pub fn read(&self) -> io::Result<History> {
         self.patiently(true)
     }
@@ -377,16 +381,17 @@ impl Journal {
         light: bool,
         rebuild: bool,
     ) -> Result<(u64, BTreeMap<WorkStage, PriorStop>)> {
-        self.start_with(settings, None, light, rebuild)
+        self.start_with(settings, None, light, rebuild.then_some("rebuild"))
     }
 
-    /// Start a run, naming the choices it walks by (`personal::choices_mark`).
+    /// Start a run, naming the choices it walks by (`personal::choices_mark`) and its purpose if
+    /// it isn't the usual reading: `rebuild`, or `forget` for one that reads nothing.
     pub fn start_with(
         &self,
         settings: Option<u64>,
         choices: Option<&str>,
         light: bool,
-        rebuild: bool,
+        purpose: Option<&str>,
     ) -> Result<(u64, BTreeMap<WorkStage, PriorStop>)> {
         let history = match owned::open_read(&self.path) {
             Ok(mut file) => {
@@ -411,7 +416,7 @@ impl Journal {
         }
         let settings = settings.map_or_else(|| "none".into(), |n| n.to_string());
         let kind = if light { "light" } else { "full" };
-        let purpose = if rebuild { " purpose=rebuild" } else { "" };
+        let purpose = purpose.map_or_else(String::new, |why| format!(" purpose={why}"));
         let choices = choices.map_or_else(String::new, |mark| format!(" choices={mark}"));
         self.append(format!(
             "start {} run={run} version={} settings={settings} kind={kind}{choices}{purpose}\n",
@@ -546,6 +551,8 @@ impl History {
                         "waiting_vectors",
                         "waiting_looks",
                         "waiting_sounds",
+                        "waiting_photos",
+                        "waiting_scenes",
                     ]
                     .iter()
                     .all(|key| fields.get(key).is_none_or(|n| n.parse::<u64>().is_ok()))

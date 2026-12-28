@@ -1,42 +1,62 @@
 #!/usr/bin/env python3
-"""icon.py <out.ico> <side.bmp>: the drawn JustSearch icon, a page with one found line, in the window's own colours,
-and the same as the picture beside the first and last page of the Windows setup."""
+"""icon.py <out.ico> <side.bmp>: the drawn JustSearch icon, quiet lines and the one you meant rising out of them,
+and the same on a dark ground as the picture beside the first and last page of the Windows setup."""
 import sys
 from PIL import Image, ImageDraw
 
 SIZES = [16, 20, 24, 32, 40, 48, 64, 128, 256]
+# All in units of 512: the quiet lines (left, top, right, bottom), and both colour runs as from, to, colour, colour.
+LINES = [(32, 32, 256, 96), (32, 128, 288, 192), (32, 320, 416, 384), (32, 416, 256, 480)]
+QUIET = (0, 32), (0, 480), (0x74, 0x84, 0xFF), (0x52, 0x45, 0xDC)
+FOUND = (130, 290), (470, 50), (0xFF, 0x7A, 0x45), (0xFF, 0xCF, 0x33)
+
+
+def curve(a, b, c, d, steps=64):
+    for i in range(steps + 1):
+        t = i / steps
+        u = 1 - t
+        yield tuple(u**3 * p + 3 * u * u * t * q + 3 * u * t * t * r + t**3 * s for p, q, r, s in zip(a, b, c, d))
+
+
+def run(n, colours):
+    """A square of n pixels filled with a colour run; it is smooth, so 64 pixels are worked out and enlarged."""
+    (x0, y0), (x1, y1), first, last = colours
+    dx, dy = x1 - x0, y1 - y0
+    small = Image.new("RGB", (64, 64))
+    for y in range(64):
+        for x in range(64):
+            t = ((x * 8 + 4 - x0) * dx + (y * 8 + 4 - y0) * dy) / (dx * dx + dy * dy)
+            t = min(1, max(0, t))
+            small.putpixel((x, y), tuple(round(a + (b - a) * t) for a, b in zip(first, last)))
+    return small.resize((n, n), Image.BICUBIC)
 
 
 def draw(size):
     n = size * 8
-    s = lambda v: v * n / 64
+    s = lambda *v: [x * n / 512 for x in v]
+    # Pillow counts the last pixel in, so right and bottom are one less.
+    box = lambda l, t, r, b: [*s(l, t), *(x - 1 for x in s(r, b))]
     image = Image.new("RGBA", (n, n), (0, 0, 0, 0))
-    d = ImageDraw.Draw(image)
-    d.rounded_rectangle([s(3), s(3), s(61), s(61)], s(14), fill="#205d54")
-    small = size <= 24
-    rows = [(19, 46), (32, 46), (45, 34)] if small else [(17, 47), (27, 41), (37, 47), (47, 33)]
-    high = 3.6 if small else 2.4
-    for i, (y, right) in enumerate(rows):
-        found = i == (1 if small else 2)
-        if found:
-            d.rounded_rectangle([s(12), s(y - high * 1.9), s(52), s(y + high * 1.9)], s(2.5), fill="#f6dfa6")
-        d.rounded_rectangle([s(17), s(y - high / 2), s(right), s(y + high / 2)], s(high / 2),
-                            fill="#1c2526" if found else "#9ad5c2")
-    return image.resize((size, size), Image.LANCZOS)
+    quiet, found = Image.new("L", (n, n)), Image.new("L", (n, n))
+    d = ImageDraw.Draw(quiet)
+    for line in LINES:
+        d.rounded_rectangle(box(*line), s(32)[0], fill=255)
+    d = ImageDraw.Draw(found)
+    rising = [(128, 224), *curve((264, 224), (344, 224), (384, 172), (384, 92)), (384, 80), (480, 80),
+              *curve((480, 92), (480, 216), (396, 288), (272, 288)), (128, 288)]
+    d.polygon([tuple(s(*p)) for p in rising], fill=255)
+    d.ellipse(box(96, 224, 160, 288), fill=255)
+    d.ellipse(box(384, 32, 480, 128), fill=255)
+    image.paste(run(n, QUIET), mask=quiet)
+    image.paste(run(n, FOUND), mask=found)
+    return image.resize((size, size), Image.BOX)
 
 
 def side(width, height):
-    n = 4
-    image = Image.new("RGB", (width * n, height * n), "#205d54")
-    d = ImageDraw.Draw(image)
-    s = lambda v: v * n * width / 164
-    d.rounded_rectangle([s(26), s(40), s(138), s(190)], s(7), fill="#fdfdfb")
-    for y, right in [(60, 92), (78, 122), (92, 112), (106, 120), (124, 118), (142, 116), (156, 122), (170, 86)]:
-        if y == 124:
-            d.rounded_rectangle([s(36), s(y - 8), s(128), s(y + 8)], s(3), fill="#ffe07a")
-        high = 3.2 if y in (60, 124) else 1.6
-        d.rounded_rectangle([s(42), s(y - high), s(right), s(y + high)], s(high), fill="#1c2526" if y in (60, 124) else "#c9d3d0")
-    return image.resize((width, height), Image.LANCZOS).quantize(64)
+    image = Image.new("RGB", (width, height), "#17162b")
+    mark = draw(width * 5 // 8)
+    image.paste(mark, ((width - mark.width) // 2, (height - mark.height) * 2 // 5), mark)
+    return image.quantize(256)
 
 
 images = [draw(size) for size in SIZES]

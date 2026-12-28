@@ -11,46 +11,25 @@ pub fn same_path(a: &Path, b: &Path) -> bool {
     path_within(a, b) && path_within(b, a)
 }
 
-/// Look up the ancestors as well: a chosen path may be below a marker, or
-/// lead to a program place through a link.
+/// Look up the ancestors as well: a chosen path may be below one of JustSearch's own folders
+/// reached by another name. A file named like a marker says nothing: anyone can make one.
 pub fn in_place(places: &Places, typed: &Path, real: &Path) -> io::Result<bool> {
     if places.contains(typed) || places.contains(real) {
         return Ok(true);
     }
-    if places.guide_files().is_some_and(|files| files == typed)
-        || typed.ends_with("how-it-works/files") && plant("guide-files-for-anyone")
-    {
+    if places.guide_files().is_some_and(|files| files == typed) {
         return Ok(false);
     }
+    let own = places.own_folders();
     for ancestor in real.ancestors() {
-        if jsr_sys::place_marker(ancestor)?.is_some() || index_marker(ancestor)? {
+        if jsr_sys::one_of(ancestor, &own)?
+            || plant("chosen-folder-trusts-any-marker")
+                && ancestor.join(jsr_sys::PLACE_MARKER).is_file()
+        {
             return Ok(true);
         }
     }
     Ok(false)
-}
-
-fn index_marker(at: &Path) -> io::Result<bool> {
-    let path = at.join(jsr_store::MARKER_NAME);
-    match std::fs::symlink_metadata(&path) {
-        Ok(meta) if meta.is_file() => {
-            #[cfg(windows)]
-            {
-                use std::os::windows::fs::MetadataExt;
-                if jsr_sys::windows_file_unavailable(meta.file_attributes()) {
-                    return Err(io::Error::other("index marker is not on this machine"));
-                }
-            }
-            let bytes = jsr_store::MARKER_BYTES;
-            let file = jsr_sys::open_listed(&path)?;
-            let mut prefix = Vec::new();
-            file.take(bytes.len() as u64).read_to_end(&mut prefix)?;
-            Ok(prefix == bytes)
-        }
-        Ok(_) => Ok(false),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
-        Err(e) => Err(e),
-    }
 }
 
 pub(super) fn validate(entry: &str, relative: bool) -> Result<(), String> {
@@ -95,6 +74,78 @@ struct Scope<'a> {
     prefix: Vec<Vec<u8>>,
     entries: &'a [String],
     whole_exclusion: Option<&'a str>,
+    /// The home folders in it whose program files stay out (`ChosenFolder::homes_without_programs`).
+    homes: Vec<Vec<Vec<u8>>>,
+}
+
+fn starts_with(parts: &[&[u8]], wanted: &[Vec<u8>]) -> bool {
+    parts.len() >= wanted.len()
+        && parts
+            .iter()
+            .zip(wanted)
+            .all(|(part, wanted)| names_equal(part, wanted))
+}
+
+/// Whether a folder standing directly in a home folder is one that programs keep for themselves.
+pub fn of_programs(name: &[u8]) -> bool {
+    name.starts_with(b".") && name != b".thunderbird" || names_equal(name, b"AppData")
+}
+
+/// The home folders a folder is or holds, by what programs keep in them: of one person, of
+/// everybody (`C:\Users`), or of a whole disk.
+pub fn homes(folder: &Path) -> Vec<PathBuf> {
+    /// No more folders in it are looked at than this.
+    const LOOKS: usize = 64;
+    let is_home = |folder: &Path| {
+        ["AppData", ".cache", ".config"]
+            .iter()
+            .any(|name| folder.join(name).is_dir())
+            && !plant("program-files-unseen")
+    };
+    if is_home(folder) {
+        return vec![folder.to_owned()];
+    }
+    let mut homes = Vec::new();
+    for inner in folders_in(folder).take(LOOKS) {
+        if is_home(&inner) {
+            homes.push(inner);
+        } else if inner.file_name().is_some_and(|name| {
+            ["Users", "home"]
+                .iter()
+                .any(|all| name.eq_ignore_ascii_case(all))
+        }) {
+            homes.extend(
+                folders_in(&inner)
+                    .take(LOOKS)
+                    .filter(|inner| is_home(inner)),
+            );
+        }
+    }
+    homes
+}
+
+/// The folders in it that are no links: a link would mean what lies elsewhere.
+pub fn folders_in(folder: &Path) -> impl Iterator<Item = PathBuf> + use<> {
+    fs::read_dir(folder)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+        .map(|entry| entry.path())
+}
+
+/// Whether what is chosen now has the folder at `path` read.
+pub fn reads(settings: &Settings, path: &Path) -> bool {
+    let path = follow_path(path).0;
+    working_set(settings).iter().any(|chosen| {
+        let inside: Vec<_> = path
+            .components()
+            .skip(chosen.followed.components().count())
+            .map(|part| part.as_os_str().as_encoded_bytes())
+            .collect();
+        path_within(&path, &chosen.followed)
+            && (inside.is_empty() || !chosen.excludes(&inside, true))
+    })
 }
 
 /// Use the system's spelling of the longest reachable prefix. The next part
@@ -175,6 +226,14 @@ fn whole_exclusion<'a>(typed: &Path, followed: &Path, entries: &'a [String]) -> 
 
 pub fn working_set(settings: &Settings) -> Vec<WorkingFolder<'_>> {
     working_set_by(settings, follow_path, false)
+}
+
+/// The same where it is known already what `follow_path` says of each chosen folder.
+pub fn working_set_known(
+    settings: &Settings,
+    follow: impl Fn(&Path) -> (PathBuf, bool),
+) -> Vec<WorkingFolder<'_>> {
+    working_set_by(settings, follow, false)
 }
 
 /// The working set as the folders are spelled in the settings, for answering from an index:
@@ -267,6 +326,16 @@ fn working_set_by(
                             .collect(),
                         entries: &nested.left_out,
                         whole_exclusion: *whole_exclusion,
+                        homes: nested
+                            .homes_without_programs()
+                            .iter()
+                            .map(|home| {
+                                home.split('/')
+                                    .filter(|part| !part.is_empty())
+                                    .map(|part| part.as_bytes().to_vec())
+                                    .collect()
+                            })
+                            .collect(),
                     })
                 })
                 .collect();
@@ -395,17 +464,40 @@ impl<'a> WorkingFolder<'a> {
                         || !presentation())
             })
             || self.scopes.iter().any(|scope| {
-                parts.len() >= scope.prefix.len()
-                    && parts
-                        .iter()
-                        .zip(&scope.prefix)
-                        .all(|(part, wanted)| names_equal(part, wanted))
+                starts_with(parts, &scope.prefix)
                     && (scope.whole_exclusion.is_some()
                         || scope
                             .entries
                             .iter()
                             .any(|entry| matched(entry, &parts[scope.prefix.len()..], directory)))
             })
+            || self.stored_by_programs(parts, directory)
+    }
+
+    /// What programs keep in a home folder that was chosen without it: only what stands directly
+    /// in that home, so a folder of the person's own never goes by its name. Of a folder chosen
+    /// for itself in there, or anywhere below, that choice alone decides.
+    fn stored_by_programs(&self, parts: &[&[u8]], directory: bool) -> bool {
+        self.scopes.iter().any(|scope| {
+            starts_with(parts, &scope.prefix)
+                && scope.homes.iter().any(|home| {
+                    let inside = &parts[scope.prefix.len()..];
+                    if plant("program-files-below-a-home-left-out") {
+                        return inside.iter().any(|name| of_programs(name));
+                    }
+                    starts_with(inside, home)
+                        && inside.get(home.len()).is_some_and(|name| of_programs(name))
+                        && (directory || inside.len() > home.len() + 1)
+                })
+                && !self.scopes.iter().any(|inner| {
+                    let same = |(part, wanted): (&&[u8], &Vec<u8>)| names_equal(part, wanted);
+                    inner.prefix.len() > scope.prefix.len()
+                        && (parts.len() >= inner.prefix.len() || directory)
+                        // It is there, or on the way there, which is walked.
+                        && parts.iter().zip(&inner.prefix).all(same)
+                        && !plant("chosen-folder-lost-to-its-home")
+                })
+        })
     }
 }
 

@@ -32,7 +32,7 @@ window.Guide=(()=>{
  function arrives(current){if(!wanted||current!==told.space)return '';const how=wanted;wanted='';return how}
  function look(){
   if(!status||waits())return;
-  const now=here(),begins=was===undefined;paint();named(now?t('Search this Space'):t('Search your files'));if(now===was&&(!now||asked===scope()))return;was=now;asked=scope();
+  const now=here(),begins=was===undefined;paint();named(now?t('Search the examples'):t('Search your files'));if(now===was&&(!now||asked===scope()))return;was=now;asked=scope();
   // The search of the person's own files stands already.
   if(begins&&!now&&status.folders.length)return;
   if(!begins){deskClues.close();deskClues.reset(false);input.value=along;along='';list.route='files';Layout.fold()}

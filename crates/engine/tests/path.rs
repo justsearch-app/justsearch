@@ -1318,3 +1318,63 @@ fn a_recent_complete_mailbox_has_saved_source_context_before_its_recency_recheck
         run(&mut engine, data());
     }
 }
+
+fn leaked(text: String) -> &'static str {
+    Box::leak(text.into_boxed_str())
+}
+
+#[test]
+fn a_reading_the_store_cannot_hold_is_that_file_s_outcome_and_the_run_goes_on() {
+    let mut options = Options::default();
+    options.bounds.chars = 100_000_000;
+    let most = options.store().max_item_bytes;
+    let (mut e, d) = engine(options);
+    let large = leaked("a".repeat(most));
+    let set = || {
+        files(&[
+            ("a.txt", "early", 1),
+            ("large.txt", large, 1),
+            ("z.txt", "late", 1),
+        ])
+    };
+    run(&mut e, set());
+    let mut out = Vec::new();
+    index(&e, &d).dump(&mut out).unwrap();
+    let dump = String::from_utf8(out).unwrap();
+    assert_eq!(dump.lines().count(), 3, "every file is served");
+    assert!(
+        dump.contains("\"status\":\"over memory-bytes\""),
+        "{}",
+        &dump[..dump.len().min(2000)]
+    );
+    // Settled: the next run reads nothing again.
+    let commit = index(&e, &d).reader.commit_number();
+    run(&mut e, set());
+    assert_eq!(index(&e, &d).reader.commit_number(), commit);
+}
+
+#[test]
+fn a_text_with_more_words_than_a_piece_holds_is_read_in_part_and_the_run_goes_on() {
+    let (mut e, d) = engine(Options::default());
+    // One character stands for four words here, so this text is within every other bound.
+    let long = leaked("\u{337f}".repeat(2_500_001));
+    let set = |m| {
+        files(&[
+            ("a.txt", "early", 1),
+            ("long.txt", long, m),
+            ("z.txt", "late", 1),
+        ])
+    };
+    run(&mut e, set(1));
+    let ix = index(&e, &d);
+    assert_eq!(ix.summary.outcomes.get("cut chars"), Some(&1));
+    assert_eq!(ix.summary.outcomes.get("full"), Some(&2));
+    let commit = ix.reader.commit_number();
+    run(&mut e, set(1));
+    assert_eq!(index(&e, &d).reader.commit_number(), commit, "settled");
+    // Touched only: the same words, still said to be a part.
+    run(&mut e, set(2));
+    let ix = index(&e, &d);
+    assert_eq!(ix.summary.outcomes.get("cut chars"), Some(&1));
+    ix.check().unwrap();
+}

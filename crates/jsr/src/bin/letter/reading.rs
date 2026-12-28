@@ -25,6 +25,8 @@ pub struct Read {
     jump: Option<String>,
     /// Only this mail of a mailbox, by its number: never its neighbours' text.
     mail: Option<u64>,
+    /// Of a mailbox found by its name under a filter by days: only a mail from this day to that one.
+    days: Option<[Option<String>; 2]>,
 }
 
 #[derive(Clone)]
@@ -65,7 +67,14 @@ fn read(programs: &std::path::Path, item: &Item, request: &Read) -> Result<Value
     let (mine, index) = item.recorded(programs)?;
     // One mail alone: its own lines.
     let mail = match request.mail {
-        None => None,
+        None => match &request.days {
+            None => None,
+            Some(days) => {
+                let list = item.mails(&index, jsr_engine::MailsAsked::Every)?;
+                let mails = list.map_or_else(Vec::new, |list| list.mails);
+                Some(newest_of(mails, days).ok_or("No mail in this mailbox is from these days.")?)
+            }
+        },
         Some(n) => Some(
             item.mails(&index, jsr_engine::MailsAsked::Number(n))?
                 .and_then(|list| list.mails.into_iter().next())
@@ -100,6 +109,9 @@ fn read(programs: &std::path::Path, item: &Item, request: &Read) -> Result<Value
     let reading = item.read_for_display(&index, cell_focus)?;
     let row: Value = serde_json::from_str(&reading.row).map_err(|e| e.to_string())?;
     let mut body = json!({"limits":crate::limits::limits(&reading, &row)});
+    if let Some(m) = &mail {
+        body["mail"] = json!({"line":m.lines.0});
+    }
     for (key, property) in [
         ("creator_property", reading.saved_creator.as_ref()),
         ("from_property", reading.saved_mail_from.as_ref()),
@@ -132,7 +144,10 @@ fn read(programs: &std::path::Path, item: &Item, request: &Read) -> Result<Value
             Some(m) => mail_text(whole, m.lines)
                 .ok_or("This mail is no longer in the saved reading. Search again.")?,
         };
-        let line = request.line.max(1);
+        let line = match (&mail, request.mail) {
+            (Some(m), None) => m.lines.0,
+            _ => request.line.max(1),
+        };
         let (chunk, start) =
             piece(text, line.checked_sub(lines_before).ok_or(PLACE)?).ok_or(PLACE)?;
         body["from"] = json!(line);
@@ -153,6 +168,20 @@ fn read(programs: &std::path::Path, item: &Item, request: &Read) -> Result<Value
     }
     item.check(&mine)?;
     Ok(body)
+}
+
+/// The newest mail from the first of these days to the last, either of which may be open.
+fn newest_of(
+    mails: Vec<jsr_engine::MailEntry>,
+    [from, to]: &[Option<String>; 2],
+) -> Option<jsr_engine::MailEntry> {
+    let asked = |mail: &jsr_engine::MailEntry| {
+        mail.date.as_ref().is_some_and(|day| {
+            from.as_ref().is_none_or(|from| day >= from) && to.as_ref().is_none_or(|to| day <= to)
+        }) || jsr_engine::plant("desktop-unfolded-mail-of-any-day")
+    };
+    let asked = mails.into_iter().filter(asked);
+    asked.max_by(|a, b| a.date.cmp(&b.date))
 }
 
 const VIEW: usize = 16 * 1024;
@@ -251,6 +280,37 @@ mod since_tests {
 
 #[cfg(test)]
 mod mail_tests {
+    #[test]
+    fn a_mailbox_under_a_filter_by_days_unfolds_its_newest_mail_of_those() {
+        let mail = |number: u64, date: Option<&str>| jsr_engine::MailEntry {
+            number,
+            subject: String::new(),
+            from: String::new(),
+            date: date.map(str::to_owned),
+            lines: (1, 1),
+            words: 0,
+            print: String::new(),
+        };
+        let all = || {
+            vec![
+                mail(1, Some("2019-05-03")),
+                mail(2, Some("2024-06-20")),
+                mail(3, Some("2024-06-12")),
+                mail(4, None),
+                mail(5, Some("2026-10-01")),
+            ]
+        };
+        let of = |from: Option<&str>, to: Option<&str>| {
+            let days = [from.map(str::to_owned), to.map(str::to_owned)];
+            super::newest_of(all(), &days).map(|mail| mail.number)
+        };
+        assert_eq!(of(Some("2024-06-01"), Some("2024-06-20")), Some(2));
+        assert_eq!(of(Some("2024-06-12"), Some("2024-06-12")), Some(3));
+        assert_eq!(of(None, Some("2020-01-01")), Some(1));
+        assert_eq!(of(Some("2025-01-01"), None), Some(5));
+        assert_eq!(of(Some("2025-01-01"), Some("2025-12-31")), None);
+    }
+
     #[test]
     fn a_mail_is_only_its_own_lines() {
         let text = "From a\nSubject: one\nbody one\nFrom b\nSubject: two\nbody two";

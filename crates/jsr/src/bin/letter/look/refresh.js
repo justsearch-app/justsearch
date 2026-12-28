@@ -25,6 +25,11 @@ hear('state:search',(data,before)=>{
  explain();
  if(redrawn&&!panel.open&&$('speak').dataset.source==='results'&&$('speak').textContent!==countAnnouncement())announce(countAnnouncement(),'results');
 });
+// New files came in while the search was still on its way: asked again once that is over and nothing was found.
+hear('turn',data=>{
+ if(Guide.here()||stage.hidden||!data.folders.length||!list.question||list.stamp===stampOf(data))return;
+ const was=list.dirty;follow(data,data);if(list.dirty!==was)explain();
+});
 // The search field appears: empty, or with what was asked before the window restarted.
 function begin(data){
  const recovered=incomingView;

@@ -1,6 +1,6 @@
 //! The pinned catalogue and the notes shared by `models` and `state`.
 mod fetch;
-pub use fetch::curl;
+pub use fetch::{allowed, curl, stop_download};
 #[cfg(not(windows))]
 mod languages;
 #[path = "models_tests.rs"]
@@ -11,7 +11,7 @@ mod probe;
 use super::Mine;
 use jsr_engine::plant;
 use jsr_settings::{Settings, Switch};
-use jsr_sys::{PLACE_MARKER, PlaceKind, Places, owned};
+use jsr_sys::{PLACE_MARKER, PlaceKind, Places, met, owned};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
@@ -416,19 +416,18 @@ impl Mine {
     }
 
     fn reader_from(&self, system: bool, options: &mut jsr_engine::Options) {
-        if system && !plant("reader-ignores-system") {
-            options.route = jsr_scans::Route::Cheap;
-            return;
-        }
-        options.route = jsr_scans::Route::Heavy;
+        hand_reader(system, self.own_program(), options);
+    }
+
+    fn own_program(&self) -> Option<jsr_engine::SecondReader> {
         let runtime = self.programs().join(probe::RUNTIME);
-        if let Some(folder) = self.own_reader()
-            && probe::admitted_runtime(&runtime).is_ok()
-        {
-            options.models = Some(folder);
-            options.runtime = Some(runtime);
-            options.runner = Some(self.program("jsr-ocr"));
-        }
+        let models = self.own_reader()?;
+        probe::admitted_runtime(&runtime).ok()?;
+        Some(jsr_engine::SecondReader {
+            models,
+            runtime,
+            runner: self.program("jsr-ocr"),
+        })
     }
 
     /// Only the current revision, admitted with the same files, is eligible.
@@ -595,16 +594,31 @@ pub(super) struct StateEntry {
     status: ModelStatus,
 }
 
-pub(super) fn states(places: &Places) -> Vec<StateEntry> {
+impl StateEntry {
+    /// Whether another program works on it, which only its lock tells.
+    pub(super) fn going(&self) -> bool {
+        ["fetching", "checking"].contains(&self.status.state)
+    }
+}
+
+/// How each download stands, and the files that tells it beside the folder itself.
+pub(super) fn observed(places: &Places) -> (Vec<StateEntry>, Vec<PathBuf>) {
     let view = Observation::new(places);
-    catalogue()
-        .unwrap_or_default()
-        .iter()
-        .map(|entry| StateEntry {
+    let mut files = Vec::new();
+    let mut states = Vec::new();
+    for entry in catalogue().unwrap_or_default() {
+        let status = view.status(entry).0;
+        let notes = [entry.note(view.place), entry.fetch_note(view.place)];
+        files.extend(notes.into_iter().filter(|note| view.may_hold(note)));
+        if ["usable", "not checked"].contains(&status.state) {
+            files.extend(entry.files(view.place).map(|(_, path)| path));
+        }
+        states.push(StateEntry {
             name: &entry.name,
-            status: view.status(entry).0,
-        })
-        .collect()
+            status,
+        });
+    }
+    (states, files)
 }
 
 const FORM: u32 = 1;
@@ -664,6 +678,9 @@ impl Stamp {
 
 struct Observation<'a> {
     place: &'a Path,
+    /// The names in the place, in small letters; none where they can't be listed. Of about 120
+    /// downloads most have no note: asking the system for each was most of what a status cost.
+    there: Option<std::collections::HashSet<String>>,
     refused: Option<String>,
     agreed: BTreeMap<String, String>,
 }
@@ -682,17 +699,50 @@ impl<'a> Observation<'a> {
         } else {
             BTreeMap::new()
         };
+        let listed = || -> io::Result<_> {
+            let entries = match met::noted(fs::read_dir(place)) {
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                    return Ok(Default::default());
+                }
+                entries => entries?,
+            };
+            entries
+                .map(|entry| Ok(entry?.file_name().to_string_lossy().to_lowercase()))
+                .collect()
+        };
         Self {
             place,
+            there: (!plant("state-asks-for-every-note"))
+                .then(|| listed().ok())
+                .flatten(),
             refused,
             agreed,
         }
+    }
+
+    /// Whether a file of this name may be there.
+    fn may_hold(&self, path: &Path) -> bool {
+        self.there.as_ref().is_none_or(|names| {
+            path.file_name()
+                .is_none_or(|name| names.contains(&name.to_string_lossy().to_lowercase()))
+        })
     }
 
     fn status(&self, entry: &Entry) -> (ModelStatus, Option<u64>) {
         let failed = |why: String| (ModelStatus::because("failed", why), None);
         if let Some(why) = &self.refused {
             return failed(why.clone());
+        }
+        let never_asked = || {
+            let agreed = self.agreed.get(&entry.name) == Some(&entry.digest);
+            (
+                ModelStatus::new(if agreed { "agreed" } else { "not asked" }),
+                None,
+            )
+        };
+        if !self.may_hold(&entry.note(self.place)) && !self.may_hold(&entry.fetch_note(self.place))
+        {
+            return never_asked();
         }
         if newer_note(&entry.note(self.place)) || newer_note(&entry.fetch_note(self.place)) {
             return (ModelStatus::new("not checked"), None);
@@ -713,11 +763,7 @@ impl<'a> Observation<'a> {
             Err(error) => return failed(error.to_string()),
         };
         let Some(mut note) = note.filter(|note| note.digest == entry.digest) else {
-            let agreed = self.agreed.get(&entry.name) == Some(&entry.digest);
-            return (
-                ModelStatus::new(if agreed { "agreed" } else { "not asked" }),
-                None,
-            );
+            return never_asked();
         };
         if note.form != FORM {
             return failed("unknown model check note form".into());
@@ -764,9 +810,7 @@ fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> io::Result<Option<T
         Err(e) => return Err(e),
     };
     let mut bytes = Vec::new();
-    file.take(NOTE_LIMIT + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|e| at(path, e))?;
+    met::noted(file.take(NOTE_LIMIT + 1).read_to_end(&mut bytes)).map_err(|e| at(path, e))?;
     if bytes.len() as u64 > NOTE_LIMIT {
         return Err(at(path, io::Error::other("model note is too large")));
     }
@@ -1046,7 +1090,7 @@ fn open_regular(path: &Path) -> io::Result<File> {
 }
 
 fn physical_metadata(path: &Path, directory: bool) -> io::Result<Option<Metadata>> {
-    let metadata = match fs::symlink_metadata(path) {
+    let metadata = match met::noted(fs::symlink_metadata(path)) {
         Ok(metadata) => metadata,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(at(path, e)),
@@ -1109,4 +1153,23 @@ fn absent_msvc(programs: &Path, system: &Path) -> Vec<String> {
     .filter(|name| !programs.join(name).is_file() && !system.join(name).is_file())
     .map(str::to_owned)
     .collect()
+}
+
+/// Tesseract reads every scan where the system has it; the own reader is then for photographed pages.
+fn hand_reader(
+    system: bool,
+    own: Option<jsr_engine::SecondReader>,
+    options: &mut jsr_engine::Options,
+) {
+    if system && !plant("reader-ignores-system") {
+        options.route = jsr_scans::Route::Cheap;
+        options.second = own.filter(|_| !plant("photo-pages-own-reader-forgotten"));
+        return;
+    }
+    options.route = jsr_scans::Route::Heavy;
+    if let Some(own) = own {
+        options.models = Some(own.models);
+        options.runtime = Some(own.runtime);
+        options.runner = Some(own.runner);
+    }
 }

@@ -12,7 +12,7 @@ pub enum Heard {
 }
 
 const MAX_WORDS: usize = 2_000;
-const MAX_WORD_BYTES: usize = 200;
+pub const MAX_WORD_BYTES: usize = 200;
 
 /// The key of `minute` (from 0) of the recording with this fingerprint.
 fn key<'a>(fingerprint: [u8; 32], given: &'a [u8; 4], maker: &'a str) -> Key<'a> {

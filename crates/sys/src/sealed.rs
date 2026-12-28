@@ -131,25 +131,6 @@ pub fn sealed_over(
     }
 }
 
-/// `sealed` for what another program is still writing: `pipe` is its standard input.
-pub fn sealed_from(
-    program: &Path,
-    args: &[OsString],
-    pipe: &std::fs::File,
-    memory_bytes: u64,
-    cpu_seconds: u64,
-) -> Result<Command, String> {
-    #[cfg(target_os = "linux")]
-    {
-        walled(program, args, &[], pipe, memory_bytes, cpu_seconds)
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        let _ = (program, args, pipe, memory_bytes, cpu_seconds);
-        Err(NOWHERE.into())
-    }
-}
-
 /// Runs `bwrap`, its arguments from the second one on, with three descriptors and the filter as
 /// the fourth. Whatever else this process has open without the mark that closes it goes first:
 /// the program could use it, and no safe call here closes the descriptors of a child. The filter

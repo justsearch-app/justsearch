@@ -6,7 +6,9 @@ license.workspace = true
 publish.workspace = true
 
 [features]
-planted = ["jsr-engine/planted", "jsr-settings/planted", "jsr-sys/planted"]
+planted = ["jsr-engine/planted", "jsr-settings/planted", "jsr-sys/planted", "jsr-update/planted"]
+# Only for packages that try an update out: they take another key. tools and packaging refuse it for a release.
+trial = ["jsr-update/trial"]
 test-new-search = ["jsr-engine/test-new-search"]
 
 [dependencies]
@@ -17,6 +19,7 @@ jsr-look.workspace = true
 jsr-places.workspace = true
 jsr-scans.workspace = true
 jsr-settings.workspace = true
+jsr-update.workspace = true
 jsr-store.workspace = true
 jsr-sys.workspace = true
 jsr-tokenize.workspace = true
@@ -26,6 +29,8 @@ sha2.workspace = true
 unicode-normalization.workspace = true
 
 [dev-dependencies]
+base64.workspace = true
+ed25519-dalek.workspace = true
 jsr-listen.workspace = true
 jsr-record.workspace = true
 

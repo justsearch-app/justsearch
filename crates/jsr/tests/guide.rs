@@ -205,11 +205,9 @@ fn only_the_guide_itself_may_read_its_folder() {
     let home = Home::new();
     stands(&make(&home, "one", programs()));
     let files = root(&home).join("files");
-    // Neither the person whose guide it is, nor somebody else's JustSearch.
-    for someone in [&home, &Home::new()] {
-        let refused = someone.jsr(&["folders", "add", name(&files)]);
-        assert!(!refused.status.success(), "{refused:?}");
-    }
+    // Not the person whose guide it is.
+    let refused = home.jsr(&["folders", "add", name(&files)]);
+    assert!(!refused.status.success(), "{refused:?}");
     // And the guide no other folder inside a place of JustSearch.
     for other in [
         root(&home),

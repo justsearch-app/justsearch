@@ -10,7 +10,7 @@ function helpCard(card){
  for(const [words,finds] of TO_TYPE){const b=explainOn(button(words,()=>{closePanel();tryExample(words)},'chip'),finds);b.setAttribute('aria-label',t('Search for {words}',{words}));b.disabled=!status?.folders?.length;line.append(b)}
  card.keys=on=>{const keys=setCard('keys');if(!keys)return;keys.hidden=!on;all.setAttribute('aria-expanded',String(on));if(on)keys.scrollIntoView?.({block:'nearest'})};
  all.setAttribute('aria-expanded',String(!status));how.hidden=all.hidden=!status;
- return [status?.installed&&shortcutRow(),make('h3','',t('You can type')),line,last];
+ return [status?.installed&&shortcutRow(),...Updates.settings(),make('h3','',t('You can type')),line,last];
 }
 function keysCard(card){
  const help=make('div','help'),list=(name,rows)=>{const box=make('section'),dl=make('dl');dl.append(...rows);box.append(make('h3','',name),dl);return box};

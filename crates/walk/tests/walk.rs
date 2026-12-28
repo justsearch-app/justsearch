@@ -25,11 +25,8 @@ impl Tree {
         Walk::new(
             &self.0,
             OsStr::new("marker"),
-            b"ours",
-            Bounds {
-                marker_read_bytes: 2,
-                ..bounds
-            },
+            &[self.0.clone(), self.0.join("excluded")],
+            bounds,
         )
         .unwrap()
     }
@@ -57,8 +54,9 @@ fn w1_files_markers_links_metadata_and_missing_folders() {
     t.file("nested/b.txt", b"hello");
     t.file("excluded/marker", b"ours plus anything");
     t.file("excluded/no.txt", b"no");
-    t.file("wrong/marker", b"other");
-    t.file("short/marker", b"our");
+    // The same file in a folder that isn't one of the caller's own hides nothing.
+    t.file("wrong/marker", b"ours plus anything");
+    t.file("wrong/justsearch-place", b"justsearch data 1\n");
     t.file("vanishes/x", b"gone");
     #[cfg(unix)]
     {
@@ -94,7 +92,7 @@ fn w1_files_markers_links_metadata_and_missing_folders() {
     assert!(files.contains(&names(&["a.txt"])));
     assert!(files.contains(&names(&["nested", "b.txt"])));
     assert!(files.contains(&names(&["wrong", "marker"])));
-    assert!(files.contains(&names(&["short", "marker"])));
+    assert!(files.contains(&names(&["wrong", "justsearch-place"])));
     assert_eq!(files.len(), if cfg!(unix) { 5 } else { 4 });
     assert_eq!(
         files
@@ -125,22 +123,14 @@ fn w1_root_empty_error_and_bounds_are_explicit() {
         Walk::new(
             &t.0.join("absent"),
             OsStr::new("marker"),
-            b"ours",
+            &[],
             Bounds::default()
         )
         .is_err()
     );
     t.file("a", b"");
-    assert!(
-        Walk::new(
-            &t.0.join("a"),
-            OsStr::new("marker"),
-            b"ours",
-            Bounds::default()
-        )
-        .is_err()
-    );
-    assert!(Walk::new(&t.0, OsStr::new("../marker"), b"ours", Bounds::default()).is_err());
+    assert!(Walk::new(&t.0.join("a"), OsStr::new("marker"), &[], Bounds::default()).is_err());
+    assert!(Walk::new(&t.0, OsStr::new("../marker"), &[], Bounds::default()).is_err());
     t.file("dir/f", b"");
     let events: Vec<_> = t
         .walk(Bounds {
@@ -176,18 +166,6 @@ fn w1_root_empty_error_and_bounds_are_explicit() {
         matches!(walk.next(), Some(Event::Bound { parts, bound: Bound::Entries }) if parts.is_empty())
     );
     assert_eq!(walk.next().map(|e| key(&e)), None);
-    assert!(
-        Walk::new(
-            &t.0,
-            OsStr::new("marker"),
-            b"ours",
-            Bounds {
-                marker_read_bytes: 0,
-                ..Bounds::default()
-            }
-        )
-        .is_err()
-    );
     t.file("marker", b"ours");
     assert!(
         matches!(t.walk(Bounds::default()).next(), Some(Event::Excluded { parts }) if parts.is_empty())
@@ -231,7 +209,7 @@ fn root_link_is_refused() {
         Walk::new(
             &t.0.join("link"),
             OsStr::new("marker"),
-            b"ours",
+            &[],
             Bounds::default()
         )
         .is_err()
@@ -273,7 +251,7 @@ fn a_folder_reached_through_a_link_put_above_it_is_incomplete() {
         Walk::checked(
             &root,
             OsStr::new("marker"),
-            b"ours",
+            &[],
             Bounds::default(),
             jsr_walk::Opened::Unbound,
             by_path,
@@ -298,7 +276,7 @@ fn a_folder_reached_through_a_link_put_above_it_is_incomplete() {
         "{events:?}"
     );
     // An unchecked walk is the caller's: it follows the path as given.
-    let names: Vec<_> = Walk::new(&root, OsStr::new("marker"), b"ours", Bounds::default())
+    let names: Vec<_> = Walk::new(&root, OsStr::new("marker"), &[], Bounds::default())
         .unwrap()
         .map(|e| e.parts().to_vec())
         .collect();
@@ -325,7 +303,7 @@ fn a_relative_root_is_walked() {
     }
     relative.extend(target.components().skip(common));
     assert!(relative.is_relative());
-    let names: Vec<_> = Walk::new(&relative, OsStr::new("marker"), b"ours", Bounds::default())
+    let names: Vec<_> = Walk::new(&relative, OsStr::new("marker"), &[], Bounds::default())
         .unwrap()
         .map(|e| e.parts().to_vec())
         .collect();
@@ -346,7 +324,7 @@ fn a_plain_drive_path_is_walked() {
     t.file("a.txt", b"a");
     let root = t.0.clone();
     assert!(!root.as_os_str().to_string_lossy().starts_with(r"\\?\"));
-    let events: Vec<_> = Walk::new(&root, OsStr::new("marker"), b"ours", Bounds::default())
+    let events: Vec<_> = Walk::new(&root, OsStr::new("marker"), &[], Bounds::default())
         .unwrap()
         .collect();
     assert!(

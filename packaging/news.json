@@ -1,0 +1,8 @@
+{
+  "version": "0.10.0",
+  "changes": {
+    "en": "First files are found sooner, and slow computers no longer give up long scans. MP3 and M4A are heard on Windows too. A Space can be saved as a folder, and JustSearch can keep itself up to date.",
+    "de": "Erste Dateien sind früher zu finden, langsame Computer geben lange Scans nicht mehr auf. MP3 und M4A auch unter Windows. Spaces lassen sich als Ordner speichern, Updates kommen auf Wunsch."
+  },
+  "again_before": null
+}

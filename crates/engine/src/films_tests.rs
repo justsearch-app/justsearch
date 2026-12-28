@@ -9,6 +9,11 @@ const UNDECODABLE: u8 = b'u';
 const FATAL: u8 = b'f';
 /// Written to while its third frame is drawn.
 const WRITTEN: u8 = b'w';
+/// Long enough for 12 frames, and one that is also written to while its seventh is drawn.
+const LASTS: u8 = b'l';
+const LASTS_WRITTEN: u8 = b'm';
+/// Its drive does not answer in time.
+const SLOW: u8 = b'z';
 
 #[derive(Default)]
 struct Told {
@@ -19,6 +24,8 @@ struct Told {
     drawn: Vec<(u8, u32)>,
     asked: Vec<(u8, u8)>,
     all_fail: bool,
+    decoder_gone: bool,
+    drive_slow: bool,
     at_once: usize,
     /// The slice is over after so many frames.
     most: Option<(usize, Rc<Slice>)>,
@@ -37,6 +44,11 @@ impl Eyes for Told {
         self.opened.push(self.now);
         Ok(match self.now {
             UNDECODABLE => Err(film::NO_DECODER.into()),
+            SLOW => Err(film::SLOW.into()),
+            LASTS if self.drive_slow => Err(film::SLOW.into()),
+            LASTS | LASTS_WRITTEN if self.decoder_gone => Err(film::NO_DECODER.into()),
+            LASTS | LASTS_WRITTEN => Ok(200.0),
+            b'h' => Ok(3600.0),
             _ => Ok(80.0),
         })
     }
@@ -47,7 +59,7 @@ impl Eyes for Told {
         {
             slice.test_expire();
         }
-        if self.now == WRITTEN && n == 3 {
+        if self.now == WRITTEN && n == 3 || self.now == LASTS_WRITTEN && n == 7 {
             std::fs::write(self.root.join("a.mp4"), "x another film")?;
         }
         Ok(match self.now {
@@ -127,6 +139,15 @@ impl Shelf {
             Some(told),
             &mut std::io::sink(),
         )
+    }
+
+    /// The further places of long videos; whether nothing is left to do, and what still waits.
+    fn closer(&mut self, slice: &Slice, told: &mut Told, turn: bool) -> Result<(bool, u64)> {
+        let folders = [self.folder.clone()];
+        let out = &mut std::io::sink();
+        let engine = &mut self.engine;
+        let done = engine.look_at_scenes(slice, &folders, &FolderSource, Some(told), turn, out)?;
+        Ok((done, slice.facts().waiting_scenes))
     }
 
     fn run(&mut self, told: &mut Told) -> Result<crate::RunFacts> {
@@ -245,6 +266,33 @@ fn a_video_nothing_decodes_waits_with_the_reason_and_is_not_read() -> Result<()>
         let place = shelf.place("a.wmv")?;
         assert_eq!((&*place.kind, place.served), ("unread-kind", None));
     }
+    Ok(())
+}
+
+/// A drive that wakes up or is far away is no damage of the file.
+#[test]
+fn a_video_that_is_not_opened_in_time_waits_and_a_few_of_them_end_the_tries_of_a_run() -> Result<()>
+{
+    assert_eq!(must_wait(&Refused::Timeout).as_deref(), Some(film::SLOW));
+    assert_eq!(
+        must_wait(&Refused::NoReader("x".into())).as_deref(),
+        Some("x")
+    );
+    assert_eq!(must_wait(&Refused::Died), None);
+    let mut shelf = Shelf::new("slow")?;
+    for i in 0..20 {
+        shelf.put(&format!("{i}.mp4"), &format!("z {i}"), i)?;
+    }
+    let mut told = Told::default();
+    let facts = shelf.run(&mut told)?;
+    assert_eq!(
+        (told.opened.len(), told.drawn.len()),
+        (6, 0),
+        "a minute or two at most"
+    );
+    assert_eq!(facts.waiting_looks, 0, "no work left for this run");
+    assert_eq!(facts.stopped[&WorkStage::Looks], film::SLOW);
+    assert_eq!(shelf.place("0.mp4")?.kind, "unread-kind");
     Ok(())
 }
 
@@ -437,3 +485,6 @@ fn a_model_that_fails_on_one_video_looks_at_the_others_and_one_that_only_fails_s
     assert!(facts.stopped[&WorkStage::Looks].contains("ended"));
     Ok(())
 }
+
+#[path = "scenes_tests.rs"]
+mod scenes_tests;

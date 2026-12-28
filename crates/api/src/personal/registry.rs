@@ -2,7 +2,7 @@
 use super::safe_index;
 use jsr_engine::{Error, Kind, Result};
 use jsr_settings::{Settings, decode_path, path_fields};
-use jsr_sys::{Places, owned};
+use jsr_sys::{Places, met, owned};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
@@ -205,7 +205,7 @@ fn inspect_marked<T>(
         use std::os::windows::fs::MetadataExt;
         const REPARSE_POINT: u32 = 0x400;
         let marker = path.join(jsr_store::MARKER_NAME);
-        match fs::symlink_metadata(marker) {
+        match met::noted(fs::symlink_metadata(marker)) {
             Ok(meta)
                 if meta.is_file()
                     && meta.file_attributes() & REPARSE_POINT == 0
@@ -302,15 +302,13 @@ fn known_indexes(places: &Places, header: &Value) -> BTreeMap<PathBuf, bool> {
     let recovering = !jsr_engine::plant("newer-skips-registration-candidates")
         && fs::symlink_metadata(data.join("indexes.json"))
             .is_err_and(|e| e.kind() == io::ErrorKind::NotFound);
-    if let Ok(entries) = fs::read_dir(data) {
-        for entry in entries.flatten() {
-            if numbered_slot(&entry.file_name())
-                || (recovering && entry.file_type().is_ok_and(|kind| kind.is_dir()))
-            {
-                paths
-                    .entry(places.data.join(entry.file_name()))
-                    .or_default();
-            }
+    for entry in met::entries(data.as_path()) {
+        if numbered_slot(&entry.file_name())
+            || (recovering && entry.file_type().is_ok_and(|kind| kind.is_dir()))
+        {
+            paths
+                .entry(places.data.join(entry.file_name()))
+                .or_default();
         }
     }
     paths
@@ -319,10 +317,7 @@ fn known_indexes(places: &Places, header: &Value) -> BTreeMap<PathBuf, bool> {
 /// Index folders in the data place other than the one in use, such as those a new index
 /// replaced. Nothing here reads, changes or removes what they hold.
 pub fn unused_indexes(places: &Places, current: &Path) -> Vec<PathBuf> {
-    let mut found: Vec<_> = fs::read_dir(&places.data)
-        .into_iter()
-        .flatten()
-        .flatten()
+    let mut found: Vec<_> = met::entries(&places.data)
         .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
         .filter(|entry| entry.path() != current)
         .filter(|entry| {
@@ -337,39 +332,58 @@ pub fn unused_indexes(places: &Places, current: &Path) -> Vec<PathBuf> {
     found
 }
 
+/// Folders in the data place whose name doesn't say that they hold an index.
+pub(super) fn unnumbered(places: &Places) -> Vec<PathBuf> {
+    met::entries(&places.data)
+        .filter(|entry| !numbered_slot(&entry.file_name()))
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+        .map(|entry| entry.path())
+        .collect()
+}
+
 pub const UNVERIFIED_INDEX: &str =
     "The registry reports a newer index. This program cannot verify its format (index-refused)";
 
-enum IndexForm {
+pub(super) enum SlotForm {
     Supported,
     Newer,
-    Unknown,
+    /// No index is there.
+    None,
+    Unreadable,
 }
 
-fn index_form(path: &Path) -> IndexForm {
+pub(super) fn slot_form(path: &Path) -> SlotForm {
     match inspect_marked(path, |path, marker| {
         if marker > jsr_store::SEARCH_FORM {
-            return Ok(IndexForm::Newer);
+            return Ok(SlotForm::Newer);
         }
         if jsr_engine::plant("newer-trusts-marker-only") {
-            return Ok(IndexForm::Supported);
+            return Ok(SlotForm::Supported);
         }
         let engine = jsr_engine::saved_personal_form(path)?;
         Ok(if engine > jsr_engine::PERSONAL_ENGINE_FORM {
-            IndexForm::Newer
+            SlotForm::Newer
         } else {
-            IndexForm::Supported
+            SlotForm::Supported
         })
     }) {
         Ok(Some(form)) => form,
-        Err(error) if error.is_newer_form() => IndexForm::Newer,
-        _ => IndexForm::Unknown,
+        Err(error) if error.is_newer_form() => SlotForm::Newer,
+        Ok(None) => SlotForm::None,
+        Err(_) => SlotForm::Unreadable,
     }
 }
 
 /// Only older-program refusal is special here. Other unreadable state is
 /// diagnosed by the command that owns it.
 fn refuse_newer_index(places: &Places) -> Result<()> {
+    refuse_newer_index_by(places, slot_form)
+}
+
+pub(super) fn refuse_newer_index_by(
+    places: &Places,
+    mut form: impl FnMut(&Path) -> SlotForm,
+) -> Result<()> {
     if super::erase::unfinished(places) {
         return Err(Error::new(Kind::Refused, super::erase::UNFINISHED));
     }
@@ -388,10 +402,10 @@ fn refuse_newer_index(places: &Places) -> Result<()> {
         if declared && jsr_engine::plant("newer-marker-trusts-entry-forms") {
             return Err(newer_index());
         }
-        match index_form(&path) {
-            IndexForm::Newer => return Err(newer_index()),
-            IndexForm::Supported => {}
-            IndexForm::Unknown => uncertain |= declared,
+        match form(&path) {
+            SlotForm::Newer => return Err(newer_index()),
+            SlotForm::Supported => {}
+            SlotForm::None | SlotForm::Unreadable => uncertain |= declared,
         }
     }
     if uncertain && !jsr_engine::plant("newer-assumes-unreadable-supported") {
@@ -438,4 +452,16 @@ pub fn registered(places: &Places) -> Result<Option<PathBuf>> {
 /// Whether a physical folder holds this store's marker, of any declared form.
 pub fn store_marker(path: &Path) -> Result<bool> {
     Ok(index_marker_form(path)?.is_some())
+}
+
+impl super::Mine {
+    /// The days of the files, in a file of the data place that can be worked out again at any time.
+    pub fn keep_days(
+        &self,
+        days: &crate::gather::days::Days,
+        index: &crate::SearchIndex,
+    ) -> jsr_engine::Result<()> {
+        let path = self.places.data.join(crate::gather::days::FILE);
+        Ok(jsr_sys::owned::replace(&path, &days.saved(index)?)?)
+    }
 }

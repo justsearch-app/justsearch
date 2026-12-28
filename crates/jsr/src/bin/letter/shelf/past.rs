@@ -30,6 +30,25 @@ impl Past {
         self.step(before, after, false);
     }
 
+    /// The page measures a collection after it arrives. Its first places belong to the
+    /// step that made it. Otherwise Undo sees a Space changed since, and leaves it there.
+    pub fn laid(&mut self, id: u32, spots: &HashMap<u64, spaces::Spot>) {
+        for step in self.done.iter_mut().rev() {
+            if !step.after.spaces.iter().any(|s| s.id == id) {
+                break;
+            }
+            for all in [&mut step.after, &mut step.before] {
+                if let Some(space) = Arc::make_mut(all).spaces.iter_mut().find(|s| s.id == id) {
+                    for card in &mut space.files {
+                        if let Some(spot) = spots.get(&card.id) {
+                            card.spot = *spot;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     pub fn drew(&mut self, before: Spaces, after: Spaces) {
         self.step(
             before,

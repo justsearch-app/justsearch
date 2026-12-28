@@ -179,7 +179,8 @@ fn hold_directory(path: &Path, flags: i32) -> io::Result<(std::fs::File, std::pa
     let file = std::fs::OpenOptions::new()
         .read(true)
         .custom_flags(no_follow | flags)
-        .open(path)?;
+        .open(path);
+    let file = met::noted(file)?;
     // With O_PATH | O_NOFOLLOW, a link opens as the link itself.
     if !file.metadata()?.is_dir() {
         return Err(changed_folder());
@@ -520,10 +521,30 @@ pub fn no_window(command: &mut std::process::Command) -> &mut std::process::Comm
     command
 }
 
+/// How long a process that this one started has worked: its processor time, all its threads
+/// together. None where the system does not say.
+#[cfg(target_os = "linux")]
+pub fn worked(id: u32) -> Option<std::time::Duration> {
+    let stat = std::fs::read_to_string(format!("/proc/{id}/stat")).ok()?;
+    // The name in brackets can hold anything; user and system time follow it as the 12th and
+    // 13th field, in the hundredths of a second Linux promises to programs.
+    let mut times = stat.rsplit_once(')')?.1.split_whitespace().skip(11);
+    let mut next = || times.next()?.parse::<u64>().ok();
+    Some(std::time::Duration::from_millis((next()? + next()?) * 10))
+}
+#[cfg(windows)]
+pub use jsr_confine::worked;
+#[cfg(not(any(target_os = "linux", windows)))]
+pub fn worked(_: u32) -> Option<std::time::Duration> {
+    None
+}
+
 mod reader_command;
+#[cfg(windows)]
+pub use jsr_confine::media;
 pub use reader_command::{ReaderChild, document_helper_command, spawn_reader};
 #[cfg(windows)]
-pub use reader_command::{reader_loader_failure, relay_reader};
+pub use reader_command::{reader_loader_failure, relay_reader, spawn_player};
 pub mod installed;
 mod local_time;
 pub use local_time::local_offset;
@@ -532,15 +553,14 @@ mod places;
 pub mod reader_rights;
 pub use places::{
     GUIDE_FOLDERS, PLACE_MARKER, PlaceKind, Places, absolute_choice, choice_bytes, environment,
-    name_ends_with, name_key, names_equal, path_within, place_marker, thunderbird_folders_in,
-    windows_places,
+    name_ends_with, name_key, names_equal, one_of, path_within, place_marker,
+    thunderbird_folders_in, windows_places,
 };
 
+pub mod met;
 pub mod owned;
 mod sealed;
-pub use sealed::{
-    Held, INPUT, never_started, sealed, sealed_from, sealed_on, sealed_over, sealing_lacks,
-};
+pub use sealed::{Held, INPUT, never_started, sealed, sealed_on, sealed_over, sealing_lacks};
 #[cfg(feature = "letter")]
 pub mod power;
 #[cfg(feature = "letter")]
@@ -694,6 +714,15 @@ fn runs(path: &Path) -> bool {
     })
 }
 
+/// Whether what a person's folders hold here is a link or a junction, so that what is found
+/// behind it lies elsewhere. A file or folder that OneDrive keeps in step has the same mark in
+/// Windows without being one.
+pub fn leads_elsewhere(m: &std::fs::Metadata) -> bool {
+    m.file_type().is_symlink()
+}
+
+/// Whether this is anything but a plain file or folder, for places of JustSearch's own. Not for
+/// a person's files: see [`leads_elsewhere`].
 pub fn linked(m: &std::fs::Metadata) -> bool {
     #[cfg(windows)]
     {

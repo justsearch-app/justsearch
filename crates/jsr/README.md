@@ -81,6 +81,36 @@ way; 20 with `--data`, the data could not be deleted and the programs stay; 1 an
 else. Except after 0 and 17, the programs are as they were. One line
 says why.
 
+`jsr programs renew <folder>` puts the newer version in place that lies ready in the run place
+([crates/update](../update/README.md) says how it is known to be ours). The window starts it when a person
+closed it and everything was saved, from a copy outside the program folder, and it begins once the window's
+process is gone. It promises:
+
+* Nothing happens without a saved Yes to keeping JustSearch up to date. A version that reads all files again
+  needs `--again`, which only a press in the window gives.
+* The newest release is asked for once more. If it is another one, the waiting package is deleted; if nobody
+  answers, it waits on, and the next close tries again.
+* What stands in the way is said by the next window: on Ubuntu, where a password was typed for it, after any
+  close, and then only a press tries that version again; on Windows, where nobody was asked, after a press. There
+  the setup isn't even started while an assistant or a terminal uses the search.
+* A package that is deleted, for that or because its bytes are wrong, is made up for: the next window looks for
+  the newest release at once, not only after a week.
+* The package's bytes are checked again right before. On Windows it is held against writing while its setup
+  works; on Ubuntu `justsearch-renew` checks everything itself, as root, after the person's password.
+* Nothing is begun while the session or the computer goes down, and that uses no try up: on Ubuntu a version is
+  noted as asked for right before the question for the password.
+* Nothing is begun without the room to unpack it. Restart says so while the window is still open; after a plain
+  close the version waits for a later one.
+* Where the copy can't be made or started, what there is of it goes, the next window says that it didn't work, and
+  after Restart the program in the folder opens it (`--unchanged`).
+* Windows: before anything is exchanged, an entry for the next sign-in is made that brings the last programs
+  back (`--repair`). A setup that was killed is put in order at once, and the entry goes when the programs are whole.
+* `--finish` puts a package in order that Ubuntu left half done, with the package that waits: also if it is the
+  version this program already counts itself as, if nobody answers, or if all files are read again. Without one,
+  or if that release was withdrawn, `dpkg` does what it can.
+* With `--reopen` the window opens again, whatever came of it. How it ended stands in `updates.json`, and the
+  next window says it.
+
 ### Deleting your data
 
 `jsr data` shows what JustSearch keeps about you and where. `jsr data delete` deletes it:
@@ -113,6 +143,7 @@ a place is not provably JustSearch's.
 ```text
 jsr folders
 jsr folders add <folder> | remove <folder>
+jsr folders with-programs <folder> | without-programs <folder>
 jsr folders relocate <missing old folder> <existing new folder>
 jsr folders first <already chosen folder> | normal-order
 jsr folders leave-out <folder> <entry> | take-in <folder> <entry>
@@ -510,6 +541,19 @@ different-looking filename. This is separate from the copied document text
 and from the displayed From label. Use the explicit command to look for other
 labels by name.
 
+### Collecting a search in the window
+
+When at least three different files name the words together in their text or path,
+**Collect** offers to put them in a Space. The count includes copies once. It follows
+the folder and file type in the search. With a day limit or an excluded word the offer
+stays away. Gathering waits for the results, then runs on its own thread. A new search
+discards the previous answer. Closing the window does not wait for gathering.
+
+Review related names and numbers before making the Space. Each is optional. For more
+than 200 files, pick years or parts of a year. A Space takes its name from the search
+(up to 80 characters), belongs to you and can be undone in one step. If all 32 Spaces
+are in use, remove one first.
+
 ### Assistant access
 
 Configure an MCP client to launch `jsr` with the argument `mcp`. The client and
@@ -600,7 +644,8 @@ are limited to 1 MiB per line.
   elsewhere since. With the title alone it lists what the Space holds. Cards whose files are not
   in the index now stay as they were, under their heading. Without `change` a Space of an earlier
   conversation is never replaced, nor one changed elsewhere since: the call is refused and says
-  so. A Space the person made is not touched, and once they changed an assistant's Space, what is
+  so. In a Space the person made nothing is changed or taken out: with `change: true` files are added
+  below what is there, and they can undo it. Once they changed an assistant's Space, what is
   asked for stands beside it as a new one, and later corrections of either title go there. The
   same happens where they change it in an open window at the moment an assistant corrects it.
   Periods that were asked for stay. A mail that was taken out can come back once its mailbox was
@@ -671,8 +716,8 @@ leaves out directories of that name, a bare name leaves out a file of that name,
 `*.ext` leaves out files with that suffix. Folder-specific entries can use paths
 relative to the chosen folder. Nested choices share a walk, with the inner choice's
 exclusions applied inside it even while the folder is unavailable. Removing a choice
-takes effect on the next run. What was read from it is no longer searched and stays
-on the disk until `jsr data delete`.
+takes effect on the next run. What was read from it is no longer searched, and a full run
+forgets it ([what is forgotten](#what-is-forgotten)).
 
 If you renamed or moved one chosen project folder, use
 `jsr folders relocate "/old/Score cards" "/new/Filed season"` and then check
@@ -700,8 +745,14 @@ state JSON's `look: complete` continues to mean the inspection finished.
 
 When a global directory exclusion matches a chosen folder's own path, `folders` and
 the run report name the entry.
-If a chosen folder's place marker cannot be checked, the run names the folder, reports
-it as unseen and continues with the other folders.
+If it cannot be told whether a chosen folder is one of JustSearch's own, the run names the
+folder, reports it as unseen and continues with the other folders.
+
+The search passes by JustSearch's own folders: the settings, data, models and run places of
+the command and of the installed program, and for `jsr index` the index being written. They
+are told by what they are, not by a marker file, so a file named `justsearch-place` or
+`justsearch-index` hides nothing. Older copies of these places and other indexes kept in a
+chosen folder are read like any folder; leave them out by name if they disturb.
 
 A new setup puts the complete list of default exclusions in `settings.json`.
 `jsr settings` labels exclusions, OCR languages, work and pace as defaults when
@@ -758,8 +809,13 @@ A client may bind the shown catalogue revision with
 `jsr models fetch <name> --agree-digest <digest>`; the ordinary `--agree`
 continues to mean the current entry shown by the CLI.
 
-On Linux with Tesseract, Tesseract alone reads every scan, also when `ppocr6-small` is
-usable. Text an earlier version made with both readers stays searchable until the
+On Linux with Tesseract, Tesseract reads every scan, also when `ppocr6-small` is usable.
+With both, a full run ends by reading photographed pages once more with `ppocr6-small`: picture
+files that look like a photo of a page, not like a scan. It begins when nothing else waits that can be read
+now (a scan on a drive that is away doesn't count), and only if `ppocr6-small` can write every chosen scan language. What it reads replaces Tesseract's
+text, unless it finds no word, fails, or would lose as many surely read words as it adds: then Tesseract's stays. The state counts these photos as
+`files.waiting.photos` while some wait (`waiting_photos` in the journal). The places in long videos that
+still get a look are counted the same way (`files.waiting.scenes`, `waiting_scenes`). Text an earlier version made with both readers stays searchable until the
 scan is read again. A route change, even back to a previous route, reads the scans
 again. A page that fails permanently keeps its earlier text while other pages
 publish their new readings. Text made with both readers is the exception: such a
@@ -803,7 +859,18 @@ A run takes one 15-minute slice. At the end of the slice or after a settings cha
 completed work and exits. Each run walks the chosen folders from the start. A cut-off walk
 keeps files it has yet to reach. With time left, a run rechecks unchanged files starting with
 those checked least recently, aiming to cover them once every 14 days at one run per five
-minutes. The `slice-ms`, `period-ms` and `interval-ms` bounds can be set with `--bound name=value`.
+minutes. The `slice-ms`, `period-ms`, `interval-ms` and `publish-ms` bounds can be set with
+`--bound name=value`.
+What was read is served after 4 seconds of reading (`publish-ms`), then after gaps twice as long
+each, up to a minute, and whenever a commit's bytes or files are reached. A first index reads
+papers over 1 MiB after the smaller ones, and every fifth of its first papers is a PDF. While
+it still reads files, scans known so far get up to six turns of 15 seconds (after 4 seconds to
+about 10 minutes): PDFs of at most four pages first, then longer ones and scans inside mails
+and archives. The turns need Tesseract, since another reader would load its models for each of
+them. A turn that ends on failing pages charges them nothing and is the last one of the run.
+Measured on 27 December 2026 with 30,084 invented and public files on two slow cores with 300
+disk operations a second: first words after 12 instead of 84 seconds, the five newest scanned
+letters after 29 instead of 861. All text and recognition cost the same processor time.
 On Linux, a recently restored file can get an extra turn even when its size and saved
 modification date did not change. The run uses the filesystem's status-change time as
 a hint, then checks the bytes. It checks at most one extra file across all chosen
@@ -840,6 +907,34 @@ its lock and journal agree. `--json` emits one object. State leaves the four pla
 unchanged. If a folder is gone for good, remove it from the chosen set with
 `jsr folders remove <folder>`.
 
+### What is forgotten
+
+`jsr run` notes when a text lost its last file: deleted, saved anew, removed or left out. A full
+run forgets it after 7 days, after 30 when a hundred or more went within a week or another drive
+stands at the path, and at once when the person removed the folder or left the name out. Before
+that no file of the same size may be left that was not opened yet, so a moved file keeps its text (a
+file that cannot be opened, or lies unread on a drive that is away, counts for 7 more days). What goes for a removed folder or a name left out includes its deleted files and earlier
+versions, and nothing of other folders. At most once a week the files of the index are written anew
+without the words of what is gone, so a deleted text stands there for 7 to 14 days. It needs room for a second copy of the index and otherwise waits. Files that were not seen
+and files that are only online keep their text. Minutes of a recording that is still being heard
+stay up to 30 days without a file.
+
+`jsr forget mine` forgets everything that has no file any more now, also while work is paused, and
+removes the index before a new one if the new one has everything. A run that reads ends for it.
+Exit 0: done. 3: another run did not end within a minute. 6: not enough room. 4: something is
+left, because
+
+- another program holds the index open,
+- a file changed and was not read again yet: until then its earlier text serves it, and goes
+  with the full run after that. If it can't be read, the earlier text stays,
+- a file seems to have moved and was not read at its new place yet, or
+- the earlier index is still needed. It goes once the new one has everything.
+
+The next runs go on with it. The end line in the journal has `forgotten=`,
+`earlier_indexes_removed=` and `forget_waits=`.
+
+An index of your own making forgets only with `jsr forget <index-dir>`.
+
 ### A new index
 
 A run starts a new index when the recorded, marked or saved form of the old one is older than
@@ -850,10 +945,11 @@ vectors follow in full runs and can take an hour or more. Files on a disconnecte
 missing until it is back.
 
 One write of `indexes.json` decides. It names the next free `index-<number>`. A stop before it
-leaves the old index in use, and any later run goes on from it. No run changes or removes the
-old folder: it takes up its space until you delete it, and the run prints its path. Until the
-new index has its first commit, `search`, `names`, `text`, `list`, `check` and the assistant
-connection say there is no index yet.
+leaves the old index in use, and any later run goes on from it. The old folder takes up its space
+until the new index has been in use for a week and has everything the old one had; then a full run
+removes it. The run that starts the new index prints its path. Only the folder written down at that
+switch is removed, never another one. Until the new index has its first commit, `search`, `names`,
+`text`, `list`, `check` and the assistant connection say there is no index yet.
 
 `jsr state` gives the reason as `made_again_because`, and every other index folder in the data
 place as `unused_folders`, both under `index`. These folders are not serving searches;

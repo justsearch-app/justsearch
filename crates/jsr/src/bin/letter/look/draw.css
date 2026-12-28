@@ -25,7 +25,7 @@
 
 /* The pen is out: the ground, the cards and the pages are all paper. */
 .drawing :is(#canvasSurface,.fvScroll){touch-action:none}
-.drawing :is(#canvasDock,#canvasActs,.cardOut,.cardCorner,.tiePort,#spaceTake){display:none}.drawing .fvBar{bottom:calc(var(--drawn,48px) + 26px)}
+.drawing :is(#canvasDock,#canvasActs,.cardOut,.cardCorner,.cardPlays>:not(.cardPlayer),.cardPlayer>.fvTime,.tiePort,#spaceTake){display:none}.drawing .fvBar{bottom:calc(var(--drawn,48px) + 26px)}
 .drawing .spaceCard:hover{box-shadow:var(--at-rest)}
 :is(.tool-pen,.tool-marker,.tool-rubber) :is(#canvasSurface,#canvasSurface *,.fvPage,.fvPage *){cursor:var(--dot,crosshair)!important}
 .tool-text :is(#canvasSurface,#canvasSurface *,.fvPage,.fvPage *){cursor:text!important}.tool-move :is(#canvasSurface,#canvasSurface *,.fvPage,.fvPage *){cursor:default!important}

@@ -5,6 +5,32 @@ const test=require('node:test'),assert=require('node:assert/strict'),fs=require(
 const shipped=require('./shipped.cjs'),{p}=shipped;
 // Fault injection mutates the test copy in memory, never the shipped asset: before, after, and the file.
 const plants={
+ 'update-said-while-loading':["(!now.installs||ready(now.news)||ended)","true",'updates.js'],
+ 'update-reread-unasked':["act('restart',{again:!!news.again})","act('restart',{again:false})",'updates.js'],
+ 'update-cut-short-unsaid':["if(now.half&&!left&&!ended)ended='half-done'","",'updates.js'],
+ 'update-failure-hidden-by-a-space':["box.classList.toggle('must',!!ended)","box.classList.toggle('must',false)",'updates.js'],
+ 'update-failure-unsaid':["if(now.ended&&now.ended!==ended)","if(false)",'updates.js'],
+ 'update-install-unsaid':["now.installs?INSTALLS:t('Asks GitHub once a week.')),","t('Asks GitHub once a week.')),",'updates.js'],
+ 'examples-stopped-for-good':["hear('turn',data=>{if(data.folders.length)askExamples(data)});",'','look/start.js'],
+ 'assistants-unasked-after-settings':["hear('turn',data=>{if(data.folders.length&&!assistantOffer.id)paintAssistantOffer()});",'','assistants.js'],
+ 'program-files-searched-unsaid':["if(kept.length)intro.append(keptLine(kept));","",'look/start.js'],
+ 'program-files-switch-ignored':["map(f=>alsoKept?{op:'add',choice:f.choice}:adding(f))","map(adding)",'look/start.js'],
+ 'program-files-added-from-settings':["commitNow(fresh.map(adding))","commitNow(fresh.map(f=>({op:'add',choice:f.choice})))",'look/start.js'],
+ 'program-files-by-their-sign':["v===PROGRAM_FILES?t('What programs store'):v","v",'look/choices.js'],
+ 'program-mail-not-offered-later':["&&!f.omitted?.includes(PROGRAM_FILES)","",'look/start.js'],
+ 'mail-folder-by-its-path-only':["if(program&&mails.indexOf","if(false&&mails.indexOf",'look/settings.js'],
+ 'mail-folders-alike':["mails.indexOf(program)===mails.lastIndexOf(program)","true",'look/settings.js'],
+ 'program-files-count-made-up':["counts.every(c=>c.all)?many","true?many",'look/start.js'],
+ 'program-mail-removed-in-vain':["alsoKept=on;for(const row of $('intro').querySelectorAll('.ofKept'))row.classList.toggle('within',on)}","alsoKept=on}",'look/start.js'],
+ 'program-mail-by-its-path':["const mailOf=f=>f.of&&","const mailOf=f=>false&&",'look/start.js'],
+ 'program-mail-lost':["(f.mail||[]).map(","[].map(",'look/start.js'],
+ 'updates-question-stays-after-the-press':["&&!answered.has('updates')","",'updates.js'],
+ 'updates-hidden-comes-back':["&&!known.hidden&&","&&",'updates.js'],
+ 'updates-shown-after-a-no':["const known=now?.on&&now.news","const known=(found||now?.news)&&(now.news??=found)",'updates.js'],
+ 'updates-reread-unsaid':["[changed(news),again(news)].filter(Boolean).join(' '))]","changed(news))]",'updates.js'],
+ 'updates-failure-called-newest':["said=why||(found?'':NEWEST)","said=found?'':NEWEST",'updates.js'],
+ 'updates-silent-failure':["now.unanswered?t('The last look got no answer.'):''","''",'updates.js'],
+ 'updates-looked-for-twice':["if(waits)return;","",'updates.js'],
  'plays-on-under-the-settings':["window.FileView?.quiet?.();\n","\n",'look/settings.js'],
  'pen-over-the-player':["#drawBar{margin-bottom:56px}","#drawBar{margin-bottom:0}",'look/draw.css'],
  'settings-undo-a-leave-out':["was?redone(was.omitted,","was?!was.was.length?was.omitted:redone(was.omitted,",'look/settings.js'],
@@ -57,7 +83,7 @@ const plants={
  'check-end-silent':["if(before?.busy&&!data.busy&&!list.question&&!panel.open)announce(","if(false)announce(",'look/start.js'],
  'switch-drops-focus':["view.pending=true;knob.setAttribute('aria-disabled','true');","view.pending=true;knob.disabled=true;",'background.js'],
  'switch-focus-not-handed':["if(held&&(v.knob.disabled||v.knob.hidden))","if(false)",'background.js'],
- 'mail-offer-ignores-cover':["m.folders.some(x=>!folders.some(f=>!f.remove&&holds(f,x.name)))","true",'look/start.js'],
+ 'mail-offer-ignores-cover':["m.folders.some(x=>!folders.some(f=>read(f,x.name)))","true",'look/start.js'],
  'language-offer-silent':["status?.files?.waiting?.recognition>0?code:''","false?code:''",'model-tools.js'],
  'language-offer-forgets-not-now':['!refused(c)&&','','model-tools.js'],
  'background-offer-asks-again-after-failure':["if(failed)send({kind:'notNow',code:'background'});","",'background.js'],
@@ -86,30 +112,30 @@ const plants={
  'example-press-does-nothing':["ask(false,0);\n}","}",'look/start.js'],
  'places-held-offered':["if(chosen.some(f=>holds(f,p.name)))continue;","",'look/start.js'],
  'ring-always':['ring.hidden=!show;','ring.hidden=false;','look/shell.js'],
- 'progress-only-on-pointing':["if(ring.said.textContent!==said)ring.said.textContent=said;","",'look/shell.js'],
- 'progress-unsaid-in-settings':["if(count.textContent!==beside)count.textContent=beside;","",'look/settings.js'],
+ 'progress-unsaid-in-settings':["if(count.textContent!==beside)count.textContent=beside;","if(status.clock?.said)count.textContent=beside;",'look/settings.js'],
+ 'progress-photos-unnamed':["photos:t('Reading photos more closely'),","",'look/progress.js'],
+ 'progress-photos-left-unsaid':["w.photos>0&&phase!=='photos'","false",'look/progress.js'],
+ 'progress-long-videos-unnamed':["scenes:t('Looking through long videos'),","",'look/progress.js'],
+ 'progress-long-videos-left-unsaid':["w.scenes>0&&phase!=='scenes'","false",'look/progress.js'],
  'progress-listening-unnamed':["listening:t('Listening to recordings'),","",'look/progress.js'],
  'progress-behind-what-is-read':["if(phase==='walking'&&w.reading>0&&!added)phase='reading';","",'look/progress.js'],
- 'progress-of-the-index-before':["if(!data?.rebuilding){","{",'look/progress.js'],
+ 'progress-of-the-index-before':["if(!data?.rebuilding){","if(!data?.rebuilding||phase==='reading'){",'look/progress.js'],
  'progress-old-count-of-pictures':["w.looks>0&&phase!=='looks'","w.looks>0",'look/progress.js'],
- 'progress-each-short-check-speaks':["phase==='walking'&&added?name:'')","phase==='walking'?name:'')",'look/progress.js'],
- 'progress-lives-while-paused':["alive:running&&!!said","alive:!!said",'look/progress.js'],
- 'progress-lives-at-each-short-check':["!!said&&p.alive&&","p.state==='running'&&",'look/shell.js'],
- 'progress-ring-dead':["ring.classList.toggle('turns',!!said&&p.alive&&!Move.calm());","",'look/shell.js'],
- 'progress-ring-never-calm':["&&p.alive&&!Move.calm()","&&p.alive",'look/shell.js'],
- 'progress-turns-smoothly':["steps(24) infinite","linear infinite",'look/shell.css'],
- 'progress-old-total-at-the-ring':["if(ring.said.textContent!==said)","if(ring.said.textContent.split(' of ')[0]!==said.split(' of ')[0])",'look/shell.js'],
+ 'progress-lives-while-paused':["moving=running&&!!(","moving=!!(",'look/progress.js'],
+ 'progress-lives-at-each-short-check':["||phase==='walking'&&added);","||phase==='walking');",'look/progress.js'],
+ 'progress-ring-dead':["ring.classList.toggle('turns',show&&(p.alive||!!load||data.forgetting==='going')&&!need&&!Move.calm());","",'look/shell.js'],
+ 'progress-ring-never-calm':["&&!need&&!Move.calm());","&&!need);",'look/shell.js'],
+ 'progress-turns-smoothly':["60%,var(--rule));animation:goesRound calc(var(--pace-open)*15) steps(24) infinite","60%,var(--rule));animation:goesRound calc(var(--pace-open)*15) linear infinite",'look/shell.css'],
  'progress-old-total-in-settings':["if(count.textContent!==beside)","if(count.textContent.split(' of ')[0]!==beside.split(' of ')[0])",'look/settings.js'],
  'progress-jumps-back':["?Math.min(data.least.left,n):n","?n:n",'look/progress.js'],
  'progress-folder-of-the-next-check':["const added=!data?.pending&&","const added=",'look/progress.js'],
- 'progress-share-of-scans':["if(phase==='reading'&&left!==null","if(left!==null",'look/progress.js'],
- 'progress-no-share':["ring.style.setProperty('--share',String(share?p.share:0))","0",'look/shell.js'],
+ 'progress-share-of-scans':["if(phase==='reading'&&left!==null","if(phase!=='recognition'&&left!==null",'look/progress.js'],
+ 'progress-no-share':["ring.style.setProperty('--share',String(share??0))","0",'look/shell.js'],
  'progress-folder-silent':["const step=Progress.folder(f,status);if(step)return step;","",'look/settings.js'],
  'progress-empty-not-checked':[":t('Nothing found in it')",":t('Not checked yet')",'look/settings.js'],
  'progress-all-at-once':["&&next?.folder===f.folder","",'look/progress.js'],
  'progress-before-it-is-known':["return !data.pending&&","return ",'look/progress.js'],
  'progress-drawn-anew':["  if(had&&refresh.hidden","  box.replaceChildren(explainOn(make('strong','',words),lines.join()),...[...box.childNodes].slice(1));if(had&&refresh.hidden",'look/settings.js'],
- 'ring-tip-forgets-search':["lines.push(t('You can search meanwhile.'))","0",'look/shell.js'],
  'question-while-folded':[',#line>:not(.must))',')','look/layout.css'],
  'needs-silent':['box.hidden=!key;',"box.hidden=!key||id==='needs';",'look/shell.js'],
  'paused-start-silent':["if(data.work==='paused')return {words:","if(false)return {words:",'look/shell.js'],
@@ -166,8 +192,12 @@ const plants={
  'restart-hides-settings':["data.settings?","false?",'letter.js'],
  'settings-open-untold':["requestPlaces();tellSettings()}","requestPlaces()}",'look/settings.js'],
  'reassurance-struck-through':[".folder.removing .path{",".folder.removing .path,.folder.removing small{",'look/settings.css'],
- 'ring-moves-the-buttons':["<button id=\"ring\" type=\"button\" class=\"ring\" hidden><span class=\"mark\" aria-hidden=\"true\"></span></button><button id=\"clear\" data-do=\"clear\" aria-label=\"Clear search\" title=\"Clear search\" hidden></button><button type=\"button\" id=\"narrowSearch\" aria-controls=\"clueDrawer\" aria-expanded=\"false\" data-tip=\"Filter\"></button>","<button id=\"clear\" data-do=\"clear\" aria-label=\"Clear search\" title=\"Clear search\" hidden></button><button type=\"button\" id=\"narrowSearch\" aria-controls=\"clueDrawer\" aria-expanded=\"false\" data-tip=\"Filter\"></button><button id=\"ring\" type=\"button\" class=\"ring\" hidden><span class=\"mark\" aria-hidden=\"true\"></span></button>",'index.html'],
- 'removal-said-forgotten':["What was read from it stays on this computer until “Delete all JustSearch data”.","What was read from it goes at the next check.",'look/settings.js'],
+ 'ring-moves-the-buttons':["<button id=\"ring\" type=\"button\" class=\"ring\" hidden><span class=\"mark\" aria-hidden=\"true\"></span></button><span id=\"collect\" aria-live=\"polite\"></span><button id=\"clear\" data-do=\"clear\" aria-label=\"Clear search\" title=\"Clear search\" hidden></button><button type=\"button\" id=\"narrowSearch\" aria-controls=\"clueDrawer\" aria-expanded=\"false\" data-tip=\"Filter\"></button>","<span id=\"collect\" aria-live=\"polite\"></span><button id=\"clear\" data-do=\"clear\" aria-label=\"Clear search\" title=\"Clear search\" hidden></button><button type=\"button\" id=\"narrowSearch\" aria-controls=\"clueDrawer\" aria-expanded=\"false\" data-tip=\"Filter\"></button><button id=\"ring\" type=\"button\" class=\"ring\" hidden><span class=\"mark\" aria-hidden=\"true\"></span></button>",'index.html'],
+ 'removal-said-kept':["What was read from it is forgotten in one of the next checks.","What was read from it stays on this computer.",'look/settings.js'],
+ 'forget-asks-nothing':["editing.confirmForget=true;sync();ask.ask()","send({kind:'forget'})",'look/choices.js'],
+ 'forget-end-unsaid':["done:t('Forgotten.')","done:''",'look/choices.js'],
+ 'forget-old-end-beside-the-question':["!editing.confirmForget&&(going||editing.forgetSent)","(going||editing.forgetSent)",'look/choices.js'],
+ 'forget-offered-before-a-check':["gate.hidden=status.index?.found!=='ok'||!status.folders?.length;","",'look/choices.js'],
  'scans-read-in-what-is-missing':["lack=chosen.filter(c=>!here.includes(c))","lack=[]",'model-tools.js'],
  'removal-said-done':[" if(f.remove)return t('Removed when you close settings, your files stay');"," if(f.remove)return t('Removed');",'look/settings.js'],
  'folder-row-no-wrap':[".folder{flex-wrap:wrap}",".folder{flex-wrap:nowrap}",'look/settings.css'],
@@ -259,17 +289,17 @@ const plants={
 const {scene,Node,html,text,tipOf}=require('./scene.cjs')(plants);
 const board=require('./board.cjs')(scene);
 const TWO=[{folder:0,name:'/h/Docs',look:'complete',omitted:[]},{folder:1,name:'/h/Old',look:'complete',omitted:[]}];
-test('the still ring stands beside settings only while something is waiting or running, and says on pointing how much is left',()=>{
+test('the still ring stands beside settings only while something is waiting or running, and on pointing says what goes on and that one can search',()=>{
  const s=scene(),ring=s.els.ring;
  assert.equal(ring.hidden,true,'nothing waits: no ring');
  s.window.letter({...s.status,busy:true,run:{work:'recognition'},chain:'reading',closing:'stops',files:{listed:15217,waiting:{reading:0,recognition:4519}}});
  assert.equal(ring.hidden,false);
- assert.match(tipOf(ring),/^Reading scans and photos\n4,519 scans and photos still to read\nYou can search meanwhile[.]/);
- assert.equal(tipOf(ring).split('Reading stops when you close this window').length,2,'what closing does is said once');
+ assert.equal(tipOf(ring),'Reading scans and photos\nYou can search already');assert.equal(ring.textContent,'','the number stands in what it opens');
  assert.equal(ring.classList.contains('needs'),false,'no mark while all is well');
  s.window.letter({...s.status,files:{listed:9,waiting:{reading:3,recognition:0}}});
  s.ask('rechnung');assert.equal(ring.hidden,false,'files still to read, also during a search');
  s.window.letter(s.status);assert.equal(ring.hidden,true,'gone when nothing is left');
+ for(const more of [{download:{name:'eng',bytes:5,size:10,left:null,stops:true}},{forgetting:'going'}]){s.window.letter({...s.status,...more});assert.equal(ring.hidden,false,JSON.stringify(more))}
 });
 test('the buttons of the search bar keep their place while the ring and its words come, change and go',()=>{
  // In the order of the page, which is the one of the keyboard; the arrows are put before the filter as the window starts.
@@ -282,6 +312,9 @@ test('the buttons of the search bar keep their place while the ring and its word
  for(const ring of [32,90,210])assert.deepEqual(places(ring),places(0),'with a ring of '+ring);
  assert.equal(order[0],'input');assert.equal(order.at(-1),'options');
 });
+// The pop-up the ring opens: its title, its line and its buttons.
+const popped=s=>s.run('document').body.all().find(n=>n.classList.contains('popup'));
+const pressRing=s=>{s.run("$('ring').onclick()");return popped(s).querySelectorAll('button')};
 test('what needs the person stands in one short line with its act; the ring marks only what no line says',()=>{
  const s=scene(),line=s.els.needs,words=()=>line.querySelector('span').textContent;
  s.window.letter({...s.status,pending:true});
@@ -298,7 +331,7 @@ test('what needs the person stands in one short line with its act; the ring mark
  s.window.letter({...s.status,busy:true,run:{work:'reading'},pending:true});assert.equal(line.hidden,true,'not while a check runs');
  const t=scene();t.window.letter({...t.status,readerWait:{pages:3,windows:false,install:null},files:{listed:9,waiting:{reading:0,recognition:3}}});
  assert.equal(t.els.ring.classList.contains('needs'),true,'a missing reader marks the ring');
- t.run("var went;toCard=name=>{went=name};$('ring').onclick()");assert.equal(t.run('went'),'scans','and leads to where scans are read');
+ const set=pressRing(t).find(b=>b.textContent==='Set up');t.run('var went;toCard=name=>{went=name}');set.click();assert.equal(t.run('went'),'scans','and leads to where scans are read');
 });
 test('a folder says how it is under its name, and what can be done with it is described by that',()=>{
  const s=board(),line=s.all('.folder')[0],said=line.querySelector('small');
@@ -309,13 +342,13 @@ test('a folder says how it is under its name, and what can be done with it is de
 });
 // What stands in the line under the search: the page's order and the rule of look/shell.css, for the start (home) or over results.
 const lineShown=(s,home=true)=>{
- const order=[...html.slice(html.indexOf('<div id="line"')).matchAll(/<p id="(\w+)"(?: class="(\w+)")?/g)].slice(0,10).map(m=>({id:m[1],cls:m[2]||''}));
+ const order=[...html.slice(html.indexOf('<div id="line"')).matchAll(/<p id="(\w+)"(?: class="(\w+)")?/g)].slice(0,11).map(m=>({id:m[1],cls:m[2]||''}));
  assert.ok(text('look/shell.css').includes('#line>.must:not([hidden])~p,#line>.ask:not([hidden])~.ask,#work.home #meaningOffer,#work:not(.home) .ask,#work:not(.start) #examples{display:none}'),'the rule read here is the one of the page');
  const said=order.filter(o=>!s.els[o.id].hidden);
  return said.filter((o,i)=>!said.slice(0,i).some(b=>b.cls==='must'||b.cls==='ask'&&o.cls==='ask')&&(o.cls==='must'||(home?o.cls==='ask':o.id==='meaningOffer'))).map(o=>o.id);
 };
 test('one line at a time under the search, in the order of use: what must be acted on, then one question',()=>{
- const s=scene(),all=['needs','spaceTrouble','folderGone','readerOffer','languageOffer','scanOffer','backgroundOffer','mailOffer','assistantOffer'];
+ const s=scene(),all=['needs','spaceTrouble','folderGone','readerOffer','languageOffer','scanOffer','updateLine','backgroundOffer','mailOffer','assistantOffer'];
  for(const id of [...all,'meaningOffer'])s.els[id].hidden=false;
  for(const [i,id] of all.entries()){
   assert.deepEqual(lineShown(s),[id],'on the start screen');assert.deepEqual(lineShown(s,false),[i<3?id:'meaningOffer'],'over results only what must be acted on, else the question about meaning');s.els[id].hidden=true;
@@ -373,10 +406,26 @@ test('a removal held until Settings close says so in its word, and on pointing w
  assert.equal(word.textContent,'Removed when you close settings, your files stay','not “Removed” before it is saved');
  assert.match(text('look/settings.css'),/\.folder\.removing \.path\{text-decoration:line-through/,'the line goes through the name');
  assert.doesNotMatch(text('look/settings.css'),/\.removing (small|\.rowName)[^{]*\{[^}]*line-through/,'not through that');
- const stays=/no longer searched.*What was read from it stays on this computer until “Delete all JustSearch data”[.]/i;
- assert.match(tipOf(word),stays,'never that it goes by itself');assert.match(tipOf(word),/Your files stay/);
+ const stays=/no longer searched.*What was read from it is forgotten in one of the next checks[.]/i;
+ assert.match(tipOf(word),stays,'what becomes of it');assert.match(tipOf(word),/Your files stay/);
  const t=board({folders:[{...TWO[0],look:'leaving'}]});assert.match(tipOf(t.all('.folder')[0].querySelector('small')),stays,'nor once it was removed');
  assert.match(tipOf(word),/If you close the whole window first, the folder stays/);
+});
+test('forgetting deleted files says first what goes and what stays, then how it ended',()=>{
+ const ok={index:{found:'ok'},folders:TWO,work:'paused'},s=board(ok),asked=()=>s.sent.filter(m=>m.kind==='forget').length;
+ const lead=s.press('Forget deleted files…'),box=s.all('.forgetControl')[0],ask=box.querySelector('.askFirst');
+ assert.equal(asked(),0,'nothing goes before the second press');
+ for(const w of [/text of deleted files and earlier versions by itself after one to two weeks/,/a month when many files go at once/,/isn’t connected stay searchable/,/Backups/])assert.match(ask.textContent,w);
+ assert.equal(s.at().textContent,'Cancel','the keyboard stands on the way back');s.press('Cancel');assert.equal(asked(),0);assert.equal(s.at(),lead);
+ s.press('Forget deleted files…');s.press('Forget now');assert.equal(asked(),1,'also while reading is paused');
+ const note=()=>box.querySelector('p[role=status]')?.textContent??box.kids.at(-1).textContent;
+ assert.equal(note(),'Forgetting…');assert.equal(lead.disabled,true,'once');
+ for(const [how,said] of [['done',/^Forgotten[.]$/],['later',/^Not everything could go yet[.]/],['room',/not enough free space/],['failed',/^That didn’t work[.]/]]){s.tell({forgetting:how});assert.match(note(),said)}
+ assert.equal(lead.disabled,false);
+ s.press('Forget deleted files…');assert.equal(note(),'','the last ending is no answer to the new question');
+});
+test('there is nothing to forget before a first check',()=>{
+ for(const none of [{index:{found:'none'},folders:TWO},{index:{found:'ok'},folders:[]}]){const s=board(none);assert.equal(s.all('.forgetControl')[0].hidden,true)}
 });
 test('with reading paused one line says so with Resume, and the ring beside it carries no mark of its own',()=>{
  const s=scene();s.window.letter({...s.status,work:'paused'});
@@ -649,9 +698,9 @@ test('first unconfirmed folder distinguishes a new empty shelf from a disconnect
  assert.equal(note({look:'incomplete'}),'Not every file in it could be reached.');
 });
 // What the ring says on pointing, without its word that one can search meanwhile.
-const ringSays=s=>tipOf(s.els.ring).split('\n').filter(l=>l!=='You can search meanwhile.').join('\n');
-test('the ring says what is read and what is left, and what closing the window does',()=>{
- const s=scene(),scans='4,519 scans and photos still to read',says=(more,closing)=>{s.window.letter({...s.status,files:{listed:15217,waiting:{reading:0,recognition:4519}},...more});assert.equal(ringSays(s),(more.busy?'Reading scans and photos\n':'')+scans+(closing?'\n'+closing:''))};
+const ringSays=s=>tipOf(s.els.ring).split('\n').filter(l=>l!=='You can search already').join('\n');
+test('what the ring opens says on its line what closing the window does',()=>{
+ const says=(more,closing='')=>{const s=scene();s.window.letter({...s.status,files:{listed:15217,waiting:{reading:0,recognition:4519}},...more});pressRing(s);assert.equal(tipOf(popped(s).querySelector('.waitLine')),closing)};
  const busy={busy:true,run:{work:'recognition'},chain:'reading',schedule:'no'};
  says({...busy,closing:'stops'},'Reading stops when you close this window, and goes on when you open it again.');
  says({...busy,closing:'finishes'},'Closing this window stops the reading within 15 minutes. It goes on when you open it again.');
@@ -769,8 +818,12 @@ test('after connecting, the tile itself says the one step that is left, and afte
  tell({},null,'claude-desktop');s.press('Connect claude-desktop');tell({status:'connected',message:SAID.on},SAID.desk,'claude-desktop');assert.equal(line('claude-desktop').textContent,'Restart it to finish');
  s.press('Disconnect claude-desktop');const more='Access has ended, also for the entry you made yourself. Close sessions of it that are still open.';tell({},more,'claude-desktop');assert.equal(line('claude-desktop').textContent,more);
 });
+test('the offer of an assistant that settings held back comes by itself once they are closed, though no other status comes',()=>{
+ const s=scene(),looks=()=>s.sent.filter(m=>m.kind==='assistants').length;s.run('showPanel()');s.sent.length=0;s.window.letter({...s.status,installed:true});
+ const offers=()=>s.run('assistantOffer.id');s.turn();assert.equal(offers(),0,'not under open settings');s.run('closePanel()');s.sent.length=0;s.turn();assert.equal(looks(),1,'they were closed');s.turn();assert.equal(looks(),1,'looked for once');
+});
 test('an assistant on this computer is offered once on the start page, after every other question, and only leads to its card',()=>{
- const ids=['needs','spaceTrouble','folderGone','meaningOffer','readerOffer','languageOffer','scanOffer','backgroundOffer','mailOffer','assistantOffer'],row=(name,more={})=>({id:name,name,program_found:true,can_revoke:false,status:'available',message:SAID.off,...more});
+ const ids=['needs','spaceTrouble','folderGone','meaningOffer','readerOffer','languageOffer','scanOffer','backgroundOffer','mailOffer','assistantOffer','updateLine'],row=(name,more={})=>({id:name,name,program_found:true,can_revoke:false,status:'available',message:SAID.off,...more});
  const start=(more={},rows=[row('A',{program_found:false,status:'not-found'}),row('B'),row('C')],hasIndex=true)=>{
   const s=scene();for(const id of ids)s.els[id].hidden=true;s.window.letter({...s.status,installed:true,...more});const ask=s.sent.filter(m=>m.kind==='assistants');
   if(ask.length)s.window.letter({kind:'assistants',id:ask[0].id,hasIndex,list:{notice,assistants:rows}});return {...s,ask,offer:s.els.assistantOffer,press:t=>s.els.assistantOffer.querySelectorAll('button').find(b=>b.textContent===t).click()};
@@ -985,14 +1038,12 @@ test('after a restart the window promises nothing, and says so when Settings was
  const s=scene(),told=()=>s.sent.filter(m=>m.kind==='settings').map(m=>m.open);
  s.run('showPanel()');assert.deepEqual(told(),[true]);s.run('closePanel()');assert.deepEqual(told(),[true,false]);
 });
-test('the ring says how many files cannot be searched by their words yet',()=>{
- const s=scene(),line=files=>{s.window.letter({...s.status,files,busy:true,run:{work:'reading'}});return ringSays(s)};
- assert.equal(line({listed:212,waiting:{reading:130,recognition:0}}),'Reading files\n130 files still to read');
- assert.equal(line({listed:212,waiting:{reading:0,recognition:1}}),'Reading files\n1 scan or photo still to read');
+test('the settings say how many files cannot be searched by their words yet',()=>{
+ const r=reading(),line=(work,waiting)=>{r.to(work,waiting);return tipOf(r.line().children[0])};
+ assert.match(line('reading',{reading:130}),/130 files still to read/);
  // A phone's photos wait for recognition too; they are not called scanned pages.
- s.window.letter({...s.status,files:{listed:2839,waiting:{reading:0,recognition:1285}},busy:true,run:{work:'recognition'}});
- assert.equal(ringSays(s),'Reading scans and photos\n1,285 scans and photos still to read');
- assert.equal(line({listed:212,waiting:{reading:0,recognition:0}}),'Reading files');
+ assert.match(line('reading',{recognition:1}),/1 scan or photo still to read/);assert.match(line('recognition',{recognition:1285}),/1,285 scans and photos still to read/);
+ assert.doesNotMatch(line('reading',{}),/still to read/);
 });
 test('scans read in another language than the files are offered once on the start screen, and nothing is enabled',()=>{
  const s=scene(),models=()=>s.sent.filter(m=>m.kind==='models').length,offer=s.els.scanOffer;
@@ -1023,7 +1074,7 @@ test('pages waiting for a chosen language that is not here say so in the ring, a
  const items=[{name:'deu',purpose:'Read German text with Tesseract.',size:1500000,state:'missing'},{name:'eng',purpose:'Read English text with Tesseract.',state:'usable'}];
  s.window.letter(german);assert.equal(models(),1,'the names and sizes are asked for once');s.window.letter(german);assert.equal(models(),1);
  s.window.letter({kind:'models',items});
- assert.equal(ringSays(s),'2,509 scans and photos read as English until German is added');
+ assert.equal(ringSays(s),'2,509 scans and photos read as English until German is added');assert.equal(s.run('Progress.of(status).rest.join()'),'2,509 scans and photos read as English until German is added','the settings too');
  assert.equal(offer.hidden,false);
  assert.equal(offer.querySelector('span').textContent,'Read German scans? It needs a download of 1.5 MB.','what it costs stands in sight');
  assert.equal(s.sent.filter(m=>m.kind==='apply'||m.kind==='fetch').length,0,'nothing chosen or downloaded');
@@ -1038,7 +1089,7 @@ test('pages waiting for a chosen language that is not here say so in the ring, a
  assert.equal(u.els.languageOffer.hidden,true);assert.match(ringSays(u),/until German is added/);
  // Once German is here the wait is gone and so are the words.
  const v=scene();v.window.letter(german);v.window.letter({kind:'models',items});v.window.letter({...german,languageWait:null});
- assert.equal(v.els.languageOffer.hidden,true);assert.equal(ringSays(v),'2,509 scans and photos still to read');
+ assert.equal(v.els.languageOffer.hidden,true);assert.equal(ringSays(v),'Files waiting to be read');
 });
 test('scans that wait because no text reader is on this computer say what is missing and what to do, per system',()=>{
  const items=[{name:'ppocr6-small',purpose:'Read scanned pages and document pictures on the CPU, where the system has no Tesseract.',size:24000000,state:'not asked'}];
@@ -1046,7 +1097,7 @@ test('scans that wait because no text reader is on this computer say what is mis
  const look=(readerWait,more={})=>{const s=scene();s.window.letter({...wait,readerWait,...more});s.window.letter({kind:'models',items});return s};
  // Linux with a known package manager: the package and the line that installs it.
  const s=look({pages:77,windows:false,install:{package:'tesseract-ocr',command:'sudo apt install tesseract-ocr'}}),offer=s.els.readerOffer;
- assert.equal(ringSays(s),'77 scans and photos can’t be read yet');
+ assert.equal(ringSays(s),'77 scans and photos can’t be read yet');assert.equal(s.run('Progress.of(status).rest.join()'),'77 scans and photos can’t be read yet','the settings too');
  assert.equal(offer.hidden,false);
  assert.equal(offer.querySelector('span').textContent,'Read scans and photos? It needs a download of 24 MB.');
  assert.equal(tipOf(offer.querySelector('span')),'Or install tesseract-ocr: the command is in Settings, under Text in scans.');
@@ -1067,7 +1118,7 @@ test('scans that wait because no text reader is on this computer say what is mis
  assert.doesNotMatch(full(w.els.readerOffer),/Tesseract/);
  // Once a reader is here the wait is gone, and so are the words.
  const x=look({pages:77,windows:false,install:null});x.window.letter({...wait,readerWait:null});
- assert.equal(x.els.readerOffer.hidden,true);assert.equal(ringSays(x),'77 scans and photos still to read');
+ assert.equal(x.els.readerOffer.hidden,true);assert.equal(ringSays(x),'Files waiting to be read');
 });
 test('Copy beside the line that installs a reader copies it, and says so where it can’t',()=>{
  const command='sudo apt install tesseract-ocr',s=board({readerWait:{pages:3,windows:false,install:{package:'tesseract-ocr',command}}}),{doc}=s,body=doc.body,taken=[];
@@ -1186,11 +1237,10 @@ const settingsFor=(model,field,item)=>{
  const s=board();s.models([{name:model,purpose:'Find.',size:9,licence:'MIT',source:['huggingface.co'],digest:'d',...item}]);return s.card(field);
 };
 const LACKS=[['embeddinggemma-2','pictures','no /usr/bin/ffmpeg, /usr/bin/ffprobe, /usr/bin/bwrap','Only photos are looked at until ffmpeg and bubblewrap are installed.'],
- ['granite-speech-5','recordings','no /usr/bin/ffmpeg','Only WAV files are heard until ffmpeg is installed.'],
- ['granite-speech-5','recordings','a system program cannot be sealed off on this platform','Only WAV files are heard on this system.'],
+ ['embeddinggemma-2','pictures','no /usr/bin/ffmpeg','Only photos are looked at until ffmpeg is installed.'],
+ ['embeddinggemma-2','pictures','a system program cannot be sealed off on this platform','Only photos are looked at on this system.'],
  ['embeddinggemma-2','pictures','bwrap: setting up uid map: Permission denied','Only photos are looked at: this system doesn’t let videos be opened safely.'],
- ['granite-speech-5','recordings','this computer has no program that decodes this recording: bwrap: setting up uid map: Permission denied','Only WAV files are heard: this system doesn’t let other recordings be opened safely.'],
- ['granite-speech-5','recordings','/usr/bin/ffmpeg does not work','Only WAV files are heard: ffmpeg doesn’t work on this computer.']];
+ ['embeddinggemma-2','pictures','/usr/bin/ffmpeg does not work','Videos are not looked at: ffmpeg doesn’t work on this computer.']];
 test('a download whose programs are missing is not called ready',()=>{
  for(const [model,field,lacks] of LACKS)
   assert.equal(settingsFor(model,field,{state:'usable',lacks}).querySelector('.kindState').textContent,'Partly ready');
@@ -1200,7 +1250,7 @@ test('the settings name the programs to install, before the download too',()=>{
  for(const [model,field,lacks,line] of LACKS)for(const state of ['usable','not asked']){
   const detail=settingsFor(model,field,{state,lacks}),said=detail.querySelectorAll('.warning').map(n=>n.textContent);
   assert.deepEqual([...said],[line]);
-  assert.equal(detail.querySelectorAll('button').some(b=>/^Download/.test(b.textContent)),state!=='usable','WAV files and photos need no other program');
+  assert.equal(detail.querySelectorAll('button').some(b=>/^Download/.test(b.textContent)),state!=='usable','photos need no other program');
  }
 });
 test('a download without a connection says so, not that the file was bad',()=>{
@@ -1237,7 +1287,7 @@ test('a folder that is no longer at its saved location is said on the start scre
 });
 test('Thunderbird mail no chosen folder covers is offered in settings and once on the start screen; nothing is added without the press',()=>{
  // As in the page, every offer starts hidden until it paints itself.
- const scene0=scene,fresh=()=>{const x=scene0();for(const id of ['needs','spaceTrouble','folderGone','meaningOffer','readerOffer','languageOffer','scanOffer','backgroundOffer','mailOffer','assistantOffer'])x.els[id].hidden=true;return x};
+ const scene0=scene,fresh=()=>{const x=scene0();for(const id of ['needs','spaceTrouble','folderGone','meaningOffer','readerOffer','languageOffer','scanOffer','backgroundOffer','mailOffer','assistantOffer','updateLine'])x.els[id].hidden=true;return x};
  const mail={name:'/h/.thunderbird',folders:[{choice:7,name:'/h/.thunderbird'}]},places=s=>s.window.letter({kind:'places',folders:[],mail:[mail]});
  const s=fresh(),offer=s.els.mailOffer;places(s);
  assert.equal(offer.hidden,false);assert.equal(offer.querySelector('span').textContent,'Add Thunderbird mail?');assert.equal(tipOf(offer.querySelector('span')),'Thunderbird mail found in /h/.thunderbird.');
@@ -1246,7 +1296,7 @@ test('Thunderbird mail no chosen folder covers is offered in settings and once o
  assert.deepEqual(s.sent.filter(m=>m.kind==='apply').at(-1).changes,[{op:'add',choice:7}]);
  const t=fresh();places(t);t.els.mailOffer.querySelectorAll('button').find(b=>b.textContent==='No').click();
  assert.equal(t.els.mailOffer.hidden,true);assert.deepEqual(t.sent.filter(m=>m.kind==='notNow'),[{kind:'notNow',code:'thunderbird'}]);
- for(const more of [{notNow:['thunderbird']},{folders:[{folder:0,name:'/h',look:'complete',omitted:[]}]}]){
+ for(const more of [{notNow:['thunderbird']},{folders:[{folder:0,name:'/h',look:'complete',omitted:[]}]},{folders:[{folder:0,name:'/h',look:'complete',omitted:['Old/']}]},{folders:[{folder:0,name:'/h',look:'complete',omitted:['/programs']},{folder:1,name:'/h/.thunderbird',look:'complete',omitted:[]}]}]){
   const u=fresh();u.window.letter({...u.status,...more});places(u);assert.equal(u.els.mailOffer.hidden,true,JSON.stringify(more));
  }
  // Only the assistants are asked about after it: any other, also one that comes later, stands instead of it.
@@ -1283,9 +1333,11 @@ test('the start screen offers a few searches this person\'s files answer, and a 
  assert.equal(t.els.examples.hidden,false,'stopped by typing: the examples shown stay');
  t.window.letter({...t.status,index:{...t.status.index,commit:4}});
  assert.equal(asks().length,3,'and are asked again from the start screen');
+ t.window.letter({kind:'examples',scope:'s',stopped:true});t.turn();assert.equal(asks().length,4,'also by itself, though no other status comes');
+ t.turn();assert.equal(asks().length,4,'and once');
  shown[1].click();
  t.window.letter({...t.status,index:{...t.status.index,commit:7}});
- assert.equal(asks().length,3,'not while a search is shown');
+ assert.equal(asks().length,4,'not while a search is shown');
  assert.equal(t.run('input.value'),'bilder vom august 2025','a press types the example');
  assert.equal(t.run('list.question'),'bilder vom august 2025','and searches it');
  t.window.letter({kind:'examples',scope:'s',items:[]});
@@ -1303,7 +1355,10 @@ test('the first window offers one press that suits most people, the home folder,
  assert.deepEqual(s.els.intro.querySelectorAll('p').map(n=>n.textContent),['Search stays on this computer.'],'one quiet line: the promise, nothing more');
  buttons[0].click();
  assert.equal(s.els['launch-title'].textContent,'Search here?');
- assert.match(s.els.intro.textContent,/\/home\/mara/);assert.equal(s.els.intro.querySelector('.pick').querySelector('.nameTail')?.textContent,'/mara','the end of its place is never cut');
+ assert.match(s.els.intro.textContent,/\/home\/mara/);
+ const stored=start([{...place('Home',4),kept:['.cache/']}]);stored.els.intro.querySelector('.startChoices').querySelector('button').click();
+ assert.equal(stored.els.intro.querySelectorAll('.pick').length,1,'a home folder that stores something for programs is chosen by the one press too');
+ assert.equal(s.els.intro.querySelector('.pick').querySelector('.nameTail')?.textContent,'/mara','the end of its place is never cut');
  const name='Einladungen und Protokolle der Mitgliederversammlungen seit 1998',long=start([place('Home',4)].map(p=>({...p,name:'/home/mara/'+name})));long.els.intro.querySelector('.startChoices').querySelectorAll('button')[0].click();
  assert.equal(long.els.intro.querySelector('.pick').querySelector('.nameTail')?.textContent,'/'+name,'however long it is');
  assert.deepEqual(s.els.intro.querySelectorAll('p').map(n=>n.textContent),['Search stays on this computer.'],'the promise stays under Start searching');
@@ -1319,12 +1374,64 @@ test('the first window offers one press that suits most people, the home folder,
  const u=start([]);
  assert.equal(u.els.intro.querySelector('.startChoices').querySelector('button').textContent,'Choose a folder');
 });
+const plain=v=>JSON.parse(JSON.stringify(v));
+const applies=s=>s.sent.filter(m=>m.kind==='apply');
+test('what programs store in a home folder stays out unless a switch says otherwise, and the mail in it stays in',()=>{
+ const home={label:'Home',choice:4,name:'/home/mara',kept:['.cache/','.codex/','AppData/'],mail:[{choice:5,name:'/home/mara/AppData/Roaming/Thunderbird/Profiles',kept:[]}]};
+ const start=(f=home)=>{const s=scene();s.window.letter({...s.status,folders:[],chosen:false,revision:'2'});s.run('pick()');
+  s.window.letter({kind:'picked',id:s.sent.findLast(m=>m.kind==='pick').id,folders:[f]});return s};
+ const s=start(),line=()=>s.els.intro.querySelector('.keptFiles'),knob=()=>line().querySelector('input'),said=()=>line().querySelector('small').textContent;
+ const go=v=>v.els.intro.querySelectorAll('button').find(b=>b.textContent==='Start searching').click();
+ assert.equal(knob().checked,false,'left out until told otherwise');
+ assert.equal(said(),'In AppData, .cache and .codex','the names stand there before anything is counted');
+ assert.deepEqual(plain(s.sent.filter(m=>m.kind==='kept')),[{kind:'kept',choice:4}],'asked once');
+ s.window.letter({kind:'kept',choice:4,files:40379,all:true});
+ assert.equal(said(),'40,379 files in AppData, .cache and .codex');
+ s.window.letter({kind:'kept',choice:4,files:12000,all:false});
+ assert.equal(said(),'More than 12,000 files in AppData, .cache and .codex','a count that was cut short says so');
+ assert.deepEqual(s.els.intro.querySelectorAll('.path').map(n=>n.textContent),['/home/mara','Mail from Thunderbird'],'its mail is seen by its name and can be removed');
+ go(s);
+ assert.deepEqual(plain(applies(s).at(-1).changes),[{op:'add',choice:4,without:true},{op:'add',choice:5}]);
+ // Told otherwise, everything is one folder.
+ const u=start(),all=u.els.intro.querySelector('.keptFiles').querySelector('input'),rows=()=>u.els.intro.querySelectorAll('.pick').map(n=>n.classList.contains('within'));
+ assert.deepEqual(rows(),[false,false]);all.checked=true;all.onchange();assert.deepEqual(rows(),[false,true]);go(u);
+ assert.deepEqual(plain(applies(u).at(-1).changes),[{op:'add',choice:4}]);
+ // Without the home folder there is nothing to say of it.
+ const v=start();v.els.intro.querySelector('.pick').querySelector('button').click();
+ assert.equal(v.els.intro.querySelector('.keptFiles'),null);assert.equal(v.els.intro.querySelectorAll('.pick').length,0);
+ // Many names: three of them, all on pointing.
+ const w=start({...home,kept:['.a/','.b/','.c/','.d/','AppData/'],mail:[]});
+ assert.equal(w.els.intro.querySelector('.keptFiles').querySelector('small').textContent,'In AppData, .a, .b and 2 more');
+ const x=start({...home,kept:[],mail:[]});
+ assert.equal(x.els.intro.querySelector('.keptFiles'),null,'an ordinary folder says nothing');
+});
+test('a home folder added in the settings leaves out what programs store as well',()=>{
+ const s=scene();s.run("showPanel('files')");s.run('pick()');
+ const asked=s.sent.findLast(m=>m.kind==='pick');
+ s.window.letter({kind:'picked',id:asked.id,folders:[{choice:7,name:'/home/mara',kept:['.cache/'],mail:[]}]});
+ assert.deepEqual(plain(applies(s).at(-1).changes),[{op:'add',choice:7,without:true}]);
+});
+test('what programs store stands as one among the names left out in a home folder, and is taken in there; mail among it is still offered',()=>{
+ const home={...TWO[1],name:'/h',omitted:['/programs','Old/']},s=board({folders:[TWO[0],home]}),r=rulesOf(s,1);
+ s.clock.now=5000;s.menu(1,'Leave something out here…');s.clock.now=9000;
+ assert.deepEqual(r.names(),['What programs store','Old/']);
+ r.chip('What programs store').click();assert.ok(!r.names().join().includes('/programs'),'never by its sign');s.run('closePanel()');
+ assert.deepEqual(plain(s.applies().at(-1).changes),[{op:'exclude',folder:1,entry:'/programs',omit:false}]);
+ const mail=[{name:'/h/AppData/Mail',folders:[{choice:7,name:'/h/AppData/Mail'}]}],offered=folders=>{const u=scene();u.window.letter({kind:'places',folders:[],mail});return u.run('uncoveredMail')(folders).length};
+ assert.equal(offered([home]),1);
+});
 test('a warning that opens and closes is a button that says whether it is open',()=>{
  const s=scene();
  const box=s.run("technical('exit status 1')"),summary=box.kids[0];
  assert.equal(summary.attrs.role,'button');assert.equal(summary.attrs['aria-expanded'],'false');
  box.open=true;for(const f of box.handlers.toggle||[])f({});
  assert.equal(summary.attrs['aria-expanded'],'true');
+});
+test('the folder of a mail program stands in the settings under the name it was chosen by, two of one program under their folders',()=>{
+ const at=(...names)=>board({folders:names.map((name,i)=>({...TWO[0],folder:i,name}))}).all('.folder').map(l=>l.querySelector('.path').textContent);
+ assert.deepEqual(at('C:\\Users\\mara\\AppData\\Roaming\\Thunderbird\\Profiles','/home/mara/.local/share/evolution/mail','/home/mara/Outlook','/home/mara/Letters'),
+  ['Mail from Thunderbird','Mail from Evolution','Outlook','Letters']);
+ assert.deepEqual(at('/home/mara/.thunderbird','/home/tom/.thunderbird'),['mara/.thunderbird','tom/.thunderbird']);
 });
 test('the end of a folder check is said once on the start screen, and not over a search',()=>{
  const s=scene(),speak=s.els.speak,busy={...s.status,busy:true,run:{work:'reading'}};
@@ -1565,29 +1672,33 @@ const reading=()=>{const s=scene(),d=s.run('document'),by=d.getElementById;d.get
  const line=()=>s.els.panel.querySelector('.coverage'),words=n=>n.children.filter(k=>!k.hidden&&k.textContent&&!k.classList.contains('soft')).map(k=>k.textContent).join(' | ');
  return {s,line,to(work,waiting,more={}){s.window.letter({...s.status,busy:true,run:{work},...more,files:{listed:2686,waiting:{reading:0,recognition:0,...waiting},...more.files}});return {left:s.run('Progress.of(status).left'),ring:s.els.ring.textContent,line:words(line()),share:s.els.ring.classList.contains('share')?Math.round(s.els.ring.style['--share']*100):null}},
   folders:()=>s.els.panel.querySelectorAll('.folder').map(n=>n.querySelector('small').textContent)}};
-test('how far the reading is stands at the ring and above the folders without pointing, through every kind of work',()=>{
- const r=reading(),is=({left,...got},ring,line,share=null)=>assert.deepEqual(got,{ring,line,share});
+test('how far the reading is stands above the folders without pointing, through every kind of work, and beside the ring only what waits for the person',()=>{
+ const r=reading(),told=()=>tipOf(r.line().children[0]),is=({left,...got},line,share=null,ring='')=>assert.deepEqual(got,{ring,line,share});
  const added=[...r.s.status.folders,NEW],model={meaningReady:true};
- is(r.to(null,{reading:null},{files:{listed:null},folders:added}),'Checking folders','Checking folders');
- is(r.to('walking',{},{files:{listed:726},folders:added}),'726 files so far','Checking folders | 726 files so far');
+ is(r.to(null,{reading:null},{files:{listed:null},folders:added}),'Checking folders');
+ is(r.to('walking',{},{files:{listed:726},folders:added}),'Checking folders | 726 files so far');
  // The check still calls it walking until it saves for the first time, and has long been reading.
- is(r.to('walking',{reading:2238}),'448 of 2,686 files','Reading files | 448 of 2,686',17);
- is(r.to('walking',{reading:2238},{folders:added,pending:true}),'448 of 2,686 files','Reading files | 448 of 2,686',17); // The new folder is for the next check.
- is(r.to('reading',{reading:1343,recognition:674}),'1,343 of 2,686 files','Reading files | 1,343 of 2,686',50);
- is(r.to('recognition',{recognition:2026}),'2,026 scans left','Reading scans and photos | 2,026 left');
- is(r.to('vectors',{vectors:2684},model),'Meaning: 2,684 left','Preparing search by meaning | 2,684 left');
+ is(r.to('walking',{reading:2238}),'Reading files | 448 of 2,686',17);
+ is(r.to('walking',{reading:2238},{folders:added,pending:true}),'Reading files | 448 of 2,686',17); // The new folder is for the next check.
+ is(r.to('reading',{reading:1343,recognition:674}),'Reading files | 1,343 of 2,686',50);
+ is(r.to('recognition',{recognition:2026}),'Reading scans and photos | 2,026 left');
+ is(r.to('vectors',{vectors:2684},model),'Preparing search by meaning | 2,684 left');
  // Counted at the end of the check before: no number while they are worked on, also not on pointing.
- is(r.to('looks',{looks:812}),'Looking at pictures','Looking at pictures');assert.doesNotMatch(tipOf(r.s.els.ring),/812/);
- is(r.to('listening',{sounds:3}),'Listening to recordings','Listening to recordings');
- is(r.to('removing',{}),'','Updating folders');
- is(r.to('reading',{reading:5},{rebuilding:true}),'Reading everything again','Reading everything again');
- is(r.to('walking',{}),'','Checking folders'); // The short check every few minutes: the ring alone, no words that come and go.
+ is(r.to('looks',{looks:812}),'Looking at pictures');assert.doesNotMatch(told(),/812/);
+ is(r.to('listening',{sounds:3}),'Listening to recordings');
+ is(r.to('photos',{photos:4}),'Reading photos more closely');assert.doesNotMatch(told(),/4 photos/);
+ r.to('reading',{reading:5,photos:4});assert.match(told(),/4 photos still to read more closely/);
+ is(r.to('scenes',{scenes:32}),'Looking through long videos');assert.doesNotMatch(told(),/32/);
+ r.to('reading',{reading:5,scenes:32});assert.match(told(),/32 more places in long videos still to look at/);
+ is(r.to('removing',{}),'Updating folders');
+ is(r.to('reading',{reading:5},{rebuilding:true}),'Reading everything again');
+ is(r.to('walking',{}),'Checking folders'); // The short check every few minutes: the ring alone, no words that come and go.
  const rest={busy:false,run:null};
- is(r.to(null,{reading:1343},{...rest,work:'paused'}),'1,343 of 2,686 files','Reading is paused | 1,343 of 2,686 files | Check now',50);
- is(r.to(null,{recognition:9},{...rest,chain:'mains',schedule:'no'}),'Waits for power','Waits for power | 9 scans left | Check now');
- is(r.to(null,{reading:43},{...rest,chain:'reading',schedule:'no'}),'2,643 of 2,686 files','Reading goes on soon | 2,643 of 2,686 files | Check now',98);
- is(r.to(null,{recognition:9},{...rest,readerWait:{pages:9,windows:false,install:null}}),'','2,686 files | 9 scans can’t be read yet | Check now');
- is(r.to(null,{},rest),'','2,686 files | Check now');
+ is(r.to(null,{reading:1343},{...rest,work:'paused'}),'Reading is paused | 1,343 of 2,686 files | Check now',50,'Paused');
+ is(r.to(null,{recognition:9},{...rest,chain:'mains',schedule:'no'}),'Waits for power | 9 scans left | Check now',null,'Waits for power');
+ is(r.to(null,{reading:43},{...rest,chain:'reading',schedule:'no'}),'Reading goes on soon | 2,643 of 2,686 files | Check now',98);
+ is(r.to(null,{recognition:9},{...rest,readerWait:{pages:9,windows:false,install:null}}),'2,686 files | 9 scans can’t be read yet | Check now');
+ is(r.to(null,{},rest),'2,686 files | Check now');
  const soft=()=>r.line().querySelector('.soft').textContent;assert.equal(soft(),'');r.to('reading',{reading:9});assert.equal(soft(),'You can search meanwhile');
  r.to(null,{},{...rest,work:'paused'});assert.equal(soft(),'New files are not found meanwhile');r.to(null,{},{...rest,index:{found:'damaged'}});assert.equal(soft(),'Your own files are not affected');r.to(null,{reading:9},{index:{found:'missing'},busy:true});assert.equal(soft(),'','nothing can be searched yet');
 });
@@ -1596,11 +1707,11 @@ test('the ring shows life while something is read, claims nothing by it and stan
  const rest={busy:false,run:null},added={folders:[...r.s.status.folders,NEW]};
  for(const go of [['walking',{},added],['reading',{reading:9}],['recognition',{recognition:9}],['looks',{looks:9}],['reading',{},{rebuilding:true}]])assert.equal(lives(...go),true,go[0]);
  for(const [why,...still] of [['paused',null,{reading:9},{...rest,work:'paused'}],['paused while a check still ends','reading',{reading:9},{work:'paused'}],['waits for power',null,{reading:9},{...rest,chain:'mains',schedule:'no'}],
-  ['done',null,{},rest],['a short piece of work','removing',{}]])assert.equal(lives(...still),false,why);
+  ['done',null,{},rest],['a short piece of work','removing',{}],['the short check of known folders','walking',{}]])assert.equal(lives(...still),false,why);
  // Less movement asked for: the ring is as it was, without a light that stands somewhere.
  r.s.run('Move.calm=()=>true');assert.equal(lives('reading',{reading:8}),false,'less movement');
  // A turn only, a few steps a second. The bar stays in sight over open Settings, so nothing there shows it again.
- for(const [file,rule,frames] of [['look/shell.css','.ring.turns::after{','goesRound{to{transform:rotate(1turn)}}']]){
+ for(const [file,rule,frames] of ['.ring.turns::after{','.wheel.turns{'].map(rule=>['look/shell.css',rule,'goesRound{to{transform:rotate(1turn)}}'])){
   const css=text(file),how=css.slice(css.indexOf(rule)).split('}')[0],[,times,steps]=/var\(--pace-open\)\*(\d+)\) steps\((\d+)\)/.exec(how)||[];
   assert.ok(css.includes('@keyframes '+frames),file);assert.ok(steps/(times*.42)<=4,file+' draws the window more than four times a second');
  }
@@ -1633,8 +1744,8 @@ test('a second folder added while the first is read: the share falls only in the
  let share=0,fell=0;
  for(const [work,listed,left,folders,more] of steps){
   const now=r.to(work,{reading:left},{revision:String(folders.length),folders,...more,files:{listed}}),is=r.s.run('Progress.of(status).share')??share;
-  // The total told is the one the share is of, at the ring and above the folders, and never the one of before.
-  for(const words of [now.ring,now.line])if(words.includes(' of '))assert.equal(/ of ([\d,]+)/.exec(words)[1],listed.toLocaleString('en'),words);
+  // The total told above the folders is the one the share is of, and never the one of before.
+  if(now.line.includes(' of '))assert.equal(/ of ([\d,]+)/.exec(now.line)[1],listed.toLocaleString('en'),now.line);
   if(is<share){fell++;assert.notEqual(r.folders().at(-1),'Waits its turn')}
   share=is;
  }
@@ -1653,4 +1764,94 @@ test('the bar with the pens stands above the line of what plays',()=>{
  const css=text('look/draw.css'),line=+/\.fvTimed\{--line:(\d+)px\}/.exec(text('view/play.css'))[1];
  assert.ok(+/:root\.fvPlays #drawBar\{margin-bottom:(\d+)px\}/.exec(css)[1]>line);
  assert.equal(css.match(/\.drawing \.fvTimed>\.fvBar\{bottom:calc\(var\(--drawn,\d+px\) \+ 26px \+ var\(--line\)\)\}/g).length,2,'also in a narrow window');
+});
+
+// ---- Newer versions.
+const versions=(now={})=>{
+ const s=scene(),told={own:'0.9.1',on:null,news:null,unanswered:false,...now},line=s.els.updateLine;
+ for(const id of ['needs','spaceTrouble','folderGone','meaningOffer','readerOffer','languageOffer','scanOffer','backgroundOffer','mailOffer','assistantOffer','updateLine'])s.els[id].hidden=true;
+ const hears=(now={},more={})=>s.window.letter({kind:'updates',id:0,now:Object.assign(told,now)&&{...told},error:null,...more});hears();
+ const press=(words,box=line)=>{const b=box.querySelectorAll('button').find(b=>b.textContent===words&&!b.hidden);assert.ok(b,'button '+words);b.click()};
+ const acts=()=>JSON.parse(JSON.stringify(s.sentAll?.('updates')??s.sent.filter(m=>m.kind==='updates'))).map(m=>m.act);
+ // The part of the settings about versions.
+ const row=()=>s.run('panel').querySelectorAll('.version')[0];
+ return {...s,line,hears,press,acts,row,last:()=>s.sent.findLast(m=>m.kind==='updates')};
+};
+const NEWS={version:'0.9.2',changes:{en:'Finds Greek scans.',de:'Findet griechische Scans.'},again:false,hidden:false};
+test('whether to be told of new versions is asked once, says that GitHub is asked, and both answers hold',()=>{
+ for(const [words,what,on] of [['Yes','yes',true],['No','no',false]]){
+  const s=versions();assert.deepEqual(lineShown(s),['updateLine']);assert.match(s.line.textContent,/^Tell me about new versions[?]Asks GitHub once a week[.]/);
+  assert.match(tipOf(s.line.querySelector('span')),/GitHub sees your internet address/);assert.deepEqual(s.acts(),[],'nothing before an answer');
+  s.press(words);assert.deepEqual(s.acts(),[{do:what}]);assert.equal(s.line.hidden,true);
+  s.hears({on});assert.equal(s.line.hidden,true);assert.equal(versions({on}).line.hidden,true,'also after the next start');
+ }
+ assert.equal(scene().els.updateLine.children.length,0,'a build without a number is told nothing');
+});
+test('a newer version is one line that can be put away, and never comes after a No',()=>{
+ const s=versions({on:true,news:NEWS});assert.deepEqual(lineShown(s),['updateLine']);
+ assert.equal(s.line.querySelector('span').textContent,'JustSearch 0.9.2 is here.');assert.equal(s.line.querySelector('small').textContent,'Finds Greek scans.');
+ s.press('Download page');assert.deepEqual(s.acts(),[{do:'page'}]);assert.equal(s.line.hidden,false);
+ s.press('Hide');assert.deepEqual(s.acts().at(-1),{do:'hide',version:'0.9.2'});assert.equal(s.line.hidden,true);
+ s.hears({news:{...NEWS,hidden:true}});assert.equal(s.line.hidden,true);s.hears({news:{...NEWS,version:'0.9.3'}});assert.equal(s.line.hidden,false,'the next one is news again');
+ s.hears({on:false,news:null});assert.equal(s.line.hidden,true);
+});
+test('a newer version says that the files are read again',()=>{
+ const s=versions({on:true,news:{...NEWS,again:true}});assert.equal(s.line.querySelector('small').textContent,'Finds Greek scans. It reads your files again.');
+});
+test('a newer version put away stays so after a restart and stands in the settings',()=>{
+ const s=versions({on:true,news:{...NEWS,hidden:true}});assert.equal(s.line.hidden,true);
+ s.run("showPanel('help')");assert.match(s.row().textContent,/JustSearch 0[.]9[.]2 is here[.] Finds Greek scans[.]/);s.press('Download page',s.row());assert.deepEqual(s.acts(),[{do:'page'}]);
+});
+test('after a No the button looks once, says what came of it, and changes nothing else',()=>{
+ const s=versions({on:false});s.run("showPanel('help')");const said=()=>s.row().said.textContent,LOOK='Look for a new version';
+ assert.equal(s.row().lead.textContent,'JustSearch 0.9.1');assert.equal(said(),'');
+ s.press(LOOK,s.row());assert.equal(said(),'Looking…');s.hears({},{id:s.last().id,found:null});assert.equal(said(),'This is the newest version.');
+ s.press(LOOK,s.row());s.hears({},{id:s.last().id,found:NEWS});assert.match(said(),/^JustSearch 0[.]9[.]2 is here[.]/);assert.equal(s.line.hidden,true,'the start page stays quiet');
+ assert.deepEqual(s.acts(),[{do:'look'},{do:'look'}]);
+});
+test('a look that failed is never the newest version',()=>{
+ const s=versions({on:false});s.run("showPanel('help')");s.press('Look for a new version',s.row());
+ s.window.letter({kind:'updates',id:s.last().id,error:'Couldn’t look. JustSearch needs the program curl for this.'});
+ assert.match(s.row().said.textContent,/^Couldn’t look/);assert.ok(s.row().said.classList.contains('alarm'));
+});
+test('one press looks once, however often it is pressed',()=>{
+ const s=versions({on:false});s.run("showPanel('help')");for(let i=0;i<3;i++)s.press('Look for a new version',s.row());assert.equal(s.acts().length,1);
+});
+const MINE={installs:true,loading:false,ready:null,ended:null};
+test('an installed JustSearch asks once whether to stay up to date and says when it installs',()=>{
+ const s=versions(MINE);assert.match(s.line.textContent,/^Keep JustSearch up to date[?]Asks GitHub once a week and again before installing[.] A new version is installed when you close JustSearch[.]/);
+ s.press('Yes');assert.deepEqual(s.acts(),[{do:'yes'}]);
+ s.run("showPanel('help')");assert.match(s.run('panel').textContent,/Keep JustSearch up to date/);assert.doesNotMatch(s.run('panel').textContent,/Tell me about/);
+});
+test('a newer version is said when it is ready, not while it loads, and Restart is one press',()=>{
+ const s=versions({...MINE,on:true,news:NEWS,loading:true});assert.equal(s.line.hidden,true,'still loading');
+ s.run("showPanel('help')");assert.match(s.row().said.textContent,/Downloading…$/);assert.throws(()=>s.press('Restart to update',s.row()));assert.throws(()=>s.press('Download page',s.row()));
+ s.hears({loading:false,ready:'0.9.2'});assert.equal(s.line.querySelector('span').textContent,'JustSearch 0.9.2 is ready.');
+ s.press('Restart to update');assert.deepEqual(s.acts(),[{do:'restart',again:false}]);
+ s.press('Restart to update',s.row());assert.equal(s.acts().length,2);
+ // Without room for it the window stays open, says why, and the button is there for later.
+ s.hears({},{id:s.last().id,error:'Not updated: there is not enough free space on the disk. Free some space, then try again.'});assert.match(s.run('document').body.textContent+Object.values(s.els).map(e=>e.textContent).join(),/not enough free space/);s.press('Restart to update');assert.equal(s.acts().length,3);
+});
+test('an update that reads all files again is asked for, and Later puts it away',()=>{
+ const s=versions({...MINE,on:true,news:{...NEWS,again:true},ready:'0.9.2'});
+ s.press('Update');assert.deepEqual(s.acts(),[{do:'restart',again:true}]);s.press('Later');assert.deepEqual(s.acts().at(-1),{do:'hide',version:'0.9.2'});assert.equal(s.line.hidden,true);
+});
+test('an update that did not work is said once, with the way on',()=>{
+ for(const [ended,words,way] of [['no-password',/needs your password/,'Restart to update'],['in-use',/JustSearch is in use/,'Restart to update'],['failed',/installation didn’t work/,'Download page']]){
+  const s=versions({...MINE,on:true,news:NEWS,ready:'0.9.2',ended});assert.match(s.line.textContent,words);assert.deepEqual(s.acts(),[{do:'told'}]);
+  assert.ok(s.line.classList.contains('must'),'also over a Space');
+  s.hears({ended:null});assert.match(s.line.textContent,words,'it stays until it is put away');s.press(way);s.press('Restart to update');s.press('Hide');assert.equal(s.line.hidden,true);assert.ok(!s.line.classList.contains('must'));
+ }
+ // The password for finishing one was refused: the reason, and the same way on.
+ const again=versions({...MINE,on:false,half:true,ended:'no-password'});assert.match(again.line.textContent,/needs your password/);again.press('Finish');assert.deepEqual(again.acts().at(-1),{do:'finish'});
+ const s=versions({...MINE,on:true,ended:'withdrawn'});assert.match(s.line.textContent,/that version is no longer offered/);
+});
+test('an update that was cut short is said until it is finished or put away',()=>{
+ const s=versions({...MINE,on:true,half:true});assert.match(s.line.textContent,/The last update was cut short/);s.press('Finish');s.press('Download page');assert.deepEqual(s.acts(),[{do:'finish'},{do:'page'}]);
+ s.press('Hide');s.hears();assert.equal(s.line.hidden,true,'it stays away while this window is open');
+ // What was left behind is known a moment after how it ended.
+ const late=versions({...MINE,on:true,news:NEWS,ready:'0.9.2',ended:'half-done'});late.hears({ended:null,half:true});late.press('Finish');assert.deepEqual(late.acts().at(-1),{do:'finish'});
+});
+test('a weekly look without an answer is told in the settings, not on the start page',()=>{
+ const s=versions({on:true,unanswered:true});assert.equal(s.line.hidden,true);s.run("showPanel('help')");assert.equal(s.row().said.textContent,'The last look got no answer.');
 });

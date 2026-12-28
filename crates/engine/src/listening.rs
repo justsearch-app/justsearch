@@ -2,6 +2,7 @@
 //! file with its minutes as places (README, "Listening").
 use super::own_stage::Own;
 use super::*;
+use crate::ahead::Class;
 use crate::{ListenOptions, model::place_prefix};
 use jsr_listen::{Failure, Piece, Runner, Sound, Word};
 use jsr_record::{Heard, Mark, MarkKind};
@@ -98,9 +99,9 @@ impl Programs {
 
 impl Ears for Programs {
     fn open(&mut self, file: File) -> std::result::Result<(), Piece> {
-        // The last one goes first: a compressed recording is held in memory.
+        // The last one goes first: the system's decoder has it held in memory.
         self.sound = None;
-        self.sound = Some(Sound::open(file, &self.helper)?);
+        self.sound = Some(Sound::open(file, &self.helper));
         Ok(())
     }
 
@@ -127,8 +128,10 @@ impl Ears for Programs {
 enum Took {
     /// It has its text now, or its place is no longer what the walk met.
     Settled,
-    /// Not in this run: no decoder, or it cannot be opened.
+    /// Not in this run: it cannot be opened.
     Waits(String),
+    /// Nothing on this computer decodes it. A later run asks again, but it is no work that waits.
+    Unknown(String),
     /// The time is up.
     Stopped,
     /// The model program failed on this minute of it.
@@ -143,7 +146,34 @@ struct Work {
     waits: Option<String>,
 }
 
+/// Whether this is a recording nobody heard yet, whether or not the speech model is here. One that
+/// nothing on this computer decodes waits for nothing.
+pub fn unheard(place: &Place, path: &[u8]) -> bool {
+    maybe_unheard(place) && jsr_listen::is_sound(path, place.size) && !jsr_listen::is_beyond(path)
+}
+
+fn maybe_unheard(place: &Place) -> bool {
+    let heard = place.attempt == maker() && !plant("sounds-heard-again");
+    place.kind == KIND && !heard || place.kind == "unread-kind"
+}
+
 impl Met {
+    /// Whether the person has recordings at all.
+    pub(super) fn any(&self) -> bool {
+        !self.waiting.is_empty() || !self.heard.is_empty()
+    }
+
+    /// Whether the recording at this place still waits.
+    pub(super) fn waits(&self, key: &[u8]) -> bool {
+        self.waiting.iter().any(|(.., waits)| waits == key)
+    }
+
+    /// What is left to hear, as `ahead` measures it.
+    pub(super) fn units(&self) -> u64 {
+        let of = |(_, size, key): &(i128, u64, Vec<u8>)| ahead::sound_units(key, *size);
+        self.waiting.iter().map(of).sum()
+    }
+
     /// Whether a recording this run met still waits to be heard.
     pub(super) fn wait(&self) -> bool {
         self.waiting
@@ -158,14 +188,14 @@ impl Engine {
         if self.slice.is_none() {
             return Ok(());
         }
-        if place.kind == KIND && place.attempt == maker() && !plant("sounds-heard-again") {
+        if maybe_unheard(place) {
+            if unheard(place, &model::path_bytes(key)?) {
+                self.sounds
+                    .waiting
+                    .push((place.mtime, place.size, key.to_vec()));
+            }
+        } else if place.kind == KIND {
             self.sounds.heard.insert(place.size);
-        } else if [KIND, "unread-kind"].contains(&&*place.kind)
-            && jsr_listen::is_sound(&model::path_bytes(key)?, place.size)
-        {
-            self.sounds
-                .waiting
-                .push((place.mtime, place.size, key.to_vec()));
         }
         Ok(())
     }
@@ -267,6 +297,41 @@ impl Engine {
         Ok(true)
     }
 
+    /// Those of them a person asked for come first, and have the time that is left.
+    pub(super) fn hear_asked(
+        &mut self,
+        slice: &Slice,
+        folders: &[Folder],
+        source: &dyn Source,
+        keys: &BTreeSet<Vec<u8>>,
+        out: &mut dyn Write,
+    ) -> Result<()> {
+        let mut first = Vec::new();
+        for (time, _, key) in &self.sounds.waiting {
+            if keys.contains(key) {
+                first.push((false, std::cmp::Reverse(*time), key.clone()));
+            }
+        }
+        let Some(mut ears) = Programs::new(&self.options).filter(|_| !first.is_empty()) else {
+            return Ok(());
+        };
+        slice.work(WorkStage::Listening, 1);
+        let (_, why) = self.listen_to(slice, folders, source, &mut ears, first, out)?;
+        if let Some(why) = why {
+            slice.stopped_stage(WorkStage::Listening, why);
+        }
+        let mut left = Vec::new();
+        for one in std::mem::take(&mut self.sounds.waiting) {
+            if !keys.contains(&one.2) || self.load_place(&one.2)?.attempt != maker() {
+                left.push(one);
+            }
+        }
+        self.sounds.waiting = left;
+        let units = self.sounds.units();
+        slice.meter.borrow_mut().set(Class::Sounds, units);
+        Ok(())
+    }
+
     /// Hear what the walk found waiting, as far as the time goes. False when that ran out.
     pub(super) fn listen_to_recordings(
         &mut self,
@@ -294,10 +359,7 @@ impl Engine {
             let (settled, why) = self.listen_to(slice, folders, source, ears, waiting, out)?;
             left -= settled;
             done = left == 0 || why.is_some();
-            match why {
-                Some(why) => slice.stopped_stage(WorkStage::Listening, why),
-                None => slice.retried_stage(WorkStage::Listening),
-            }
+            slice.tried_stage(WorkStage::Listening, settled, why);
             if !done {
                 slice.part_over();
             }
@@ -322,7 +384,14 @@ impl Engine {
         let mut work = Work::default();
         let mut published = Instant::now();
         let mut why = None;
-        for (_, _, key) in waiting {
+        let units = |(_, _, key): &Waiting, size| ahead::sound_units(key, size);
+        let sizes: Vec<_> = waiting
+            .iter()
+            .map(|one| Ok(units(one, self.load_place(&one.2)?.size)))
+            .collect::<Result<_>>()?;
+        let mut left: u64 = sizes.iter().sum();
+        slice.meter.borrow_mut().set(Class::Sounds, left);
+        for ((_, _, key), units) in waiting.into_iter().zip(sizes) {
             if slice.stage_over() || slice.left() < LEAST {
                 break;
             }
@@ -339,8 +408,20 @@ impl Engine {
                 _ => Took::Settled,
             };
             match took {
-                Took::Settled => work.settled += 1,
+                Took::Settled => {
+                    work.settled += 1;
+                    left -= units;
+                    slice.meter.borrow_mut().set(Class::Sounds, left);
+                }
                 Took::Waits(reason) => work.waits = Some(reason),
+                Took::Unknown(reason) => {
+                    if !plant("sounds-beyond-count") {
+                        work.settled += 1;
+                        left -= units;
+                        slice.meter.borrow_mut().set(Class::Sounds, left);
+                    }
+                    work.waits = Some(reason);
+                }
                 Took::Stopped => break,
                 Took::Failed(content, minute, failure) => {
                     work.failed.push((content, minute));
@@ -403,11 +484,17 @@ impl Engine {
                 return match piece {
                     Piece::Broken(why) => self.unheard(key, &old, &input, content, &why),
                     Piece::Wait(why) => Ok(Took::Waits(why)),
+                    Piece::Unknown(why) => Ok(Took::Unknown(why)),
                     _ => Ok(Took::Stopped),
                 };
             }
             let none = |why: &str| Heard::None(why.into());
-            let heard = match ears.minute(minute, &stop) {
+            let mut tenths = 1;
+            let piece = ears.minute(minute, &stop);
+            if let Piece::Samples(samples) = &piece {
+                tenths = (samples.len() / (6 * jsr_listen::RATE as usize)).max(1);
+            }
+            let heard = match piece {
                 Piece::Samples(samples) if samples.len() < LEAST_SAMPLES => none(OVER),
                 Piece::Samples(samples) if jsr_listen::silent(&samples) => none("silent"),
                 Piece::Samples(samples) => {
@@ -429,7 +516,7 @@ impl Engine {
                                 self.keep_minute(content, minute, &none("model failed"))?;
                             }
                             if jsr_listen::said(&words) {
-                                Heard::Words(words.into_iter().map(|w| (w.start, w.text)).collect())
+                                in_form(words)
                             } else {
                                 none("no speech")
                             }
@@ -441,11 +528,14 @@ impl Engine {
                 Piece::Broken(why) if minute == 0 => {
                     return self.unheard(key, &old, &input, content, &why);
                 }
-                Piece::Broken(_) => none("unreadable"),
+                Piece::Unknown(why) if minute == 0 => return Ok(Took::Unknown(why)),
+                Piece::Broken(_) | Piece::Unknown(_) => none("unreadable"),
                 Piece::Wait(why) => return Ok(Took::Waits(why)),
                 Piece::Stopped => return Ok(Took::Stopped),
             };
             self.keep_minute(content, minute, &heard)?;
+            slice.did(Class::Sounds, tenths);
+            slice.went_well();
             minutes.insert(minute, heard);
             if published.elapsed() >= PUBLISH || self.staged_bytes >= self.options.commit_bytes {
                 self.commit(out)?;
@@ -485,7 +575,12 @@ impl Engine {
         minutes_of(self.writer.reader(), content)
     }
 
-    fn keep_minute(&mut self, content: Content, minute: u32, heard: &Heard) -> Result<()> {
+    pub(super) fn keep_minute(
+        &mut self,
+        content: Content,
+        minute: u32,
+        heard: &Heard,
+    ) -> Result<()> {
         let bytes = heard
             .encode(content, minute, jsr_listen::MAKER)
             .map_err(|e| damage(e.0))?;
@@ -495,6 +590,32 @@ impl Engine {
         self.staged_bytes += bytes.len();
         self.dirty = true;
         Ok(())
+    }
+}
+
+/// The words as a record holds them. Speech written without spaces comes as one long word: it
+/// is kept in pieces. What no record can hold is no speech, and never the run's end.
+fn in_form(heard: Vec<jsr_listen::Word>) -> Heard {
+    if plant("long-heard-word-ends-run") {
+        return Heard::Words(heard.into_iter().map(|w| (w.start, w.text)).collect());
+    }
+    let mut words = Vec::new();
+    for word in heard {
+        let mut piece = String::new();
+        for ch in word.text.chars().filter(|c| !c.is_control()) {
+            if piece.len() + ch.len_utf8() > jsr_record::MAX_WORD_BYTES {
+                words.push((word.start, std::mem::take(&mut piece)));
+            }
+            piece.push(ch);
+        }
+        if !piece.is_empty() {
+            words.push((word.start, piece));
+        }
+    }
+    let heard = Heard::Words(words);
+    match heard.encode([0; 32], 0, jsr_listen::MAKER) {
+        Ok(_) => heard,
+        Err(_) => Heard::None("words out of form".into()),
     }
 }
 

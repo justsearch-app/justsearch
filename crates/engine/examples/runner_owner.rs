@@ -52,6 +52,7 @@ fn run() -> Result<(), String> {
                         json!({"text":l.text,"corners":l.corners,"confidence":l.confidence})).collect::<Vec<_>>()})
                     }
                     PageResult::Timeout => json!({"status":"time-out"}),
+                    PageResult::Stopped => json!({"status":"stopped"}),
                     PageResult::Died => json!({"status":"died"}),
                     PageResult::Unavailable(reason) => {
                         json!({"status":"unavailable","reason":reason})

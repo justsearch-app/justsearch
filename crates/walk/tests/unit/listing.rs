@@ -10,7 +10,7 @@ fn partial_listing() {
     use super::*;
     let root = std::env::temp_dir().join(format!("jsr-walk-partial-{}", std::process::id()));
     fs::create_dir(&root).unwrap();
-    let mut walk = Walk::new(&root, OsStr::new("marker"), b"ours", Bounds::default()).unwrap();
+    let mut walk = Walk::new(&root, OsStr::new("marker"), &[], Bounds::default()).unwrap();
     let input = vec![
         Ok(OsString::from("before")),
         Err(io::Error::new(
@@ -45,7 +45,7 @@ fn offline_listing_entries_are_returned_without_entering_recall_directories() {
         fs::create_dir(root.join(format!("dir-{name}"))).unwrap();
         fs::write(root.join(format!("dir-{name}/inside")), b"text").unwrap();
     }
-    let mut walk = Walk::new(&root, OsStr::new("marker"), b"ours", Bounds::default()).unwrap();
+    let mut walk = Walk::new(&root, OsStr::new("marker"), &[], Bounds::default()).unwrap();
     for entry in &mut walk.stack[0].entries {
         for (name, bits) in cases {
             if entry.name == name || entry.name.as_os_str() == OsStr::new(&format!("dir-{name}")) {

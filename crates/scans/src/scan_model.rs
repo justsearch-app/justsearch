@@ -51,6 +51,96 @@ pub fn maker() -> String {
         }
     )
 }
+/// Tesseract's names of the languages whose every letter the reader's three dictionaries have.
+/// Vietnamese, Yoruba, Tongan and Uzbek in Latin letters miss some; Greek, Arabic, Hebrew, the
+/// scripts of India and Thai are not in them at all.
+/// Taken in although a few rare letters are missing: Welsh (ẁ, ẃ, ẅ) and the old dotted ones of Irish.
+const LANGUAGES: &[&str] = &[
+    "afr",
+    "aze",
+    "aze_cyrl",
+    "bel",
+    "bos",
+    "bre",
+    "bul",
+    "cat",
+    "ceb",
+    "ces",
+    "chi_sim",
+    "chi_sim_vert",
+    "chi_tra",
+    "chi_tra_vert",
+    "cos",
+    "cym",
+    "dan",
+    "deu",
+    "eng",
+    "enm",
+    "epo",
+    "est",
+    "eus",
+    "fao",
+    "fil",
+    "fin",
+    "fra",
+    "frm",
+    "fry",
+    "gla",
+    "gle",
+    "glg",
+    "hat",
+    "hrv",
+    "hun",
+    "ind",
+    "isl",
+    "ita",
+    "jav",
+    "jpn",
+    "jpn_vert",
+    "kaz",
+    "kir",
+    "kmr",
+    "kor",
+    "kor_vert",
+    "lat",
+    "lav",
+    "lit",
+    "ltz",
+    "mkd",
+    "mlt",
+    "mon",
+    "mri",
+    "msa",
+    "nld",
+    "nor",
+    "oci",
+    "pol",
+    "por",
+    "ron",
+    "que",
+    "rus",
+    "slk",
+    "slv",
+    "spa",
+    "sqi",
+    "srp",
+    "srp_latn",
+    "sun",
+    "swa",
+    "swe",
+    "tat",
+    "tgk",
+    "tgl",
+    "tur",
+    "ukr",
+    "uzb_cyrl",
+];
+/// Whether the reader can write everything in these languages (`deu+eng`).
+pub fn writes(languages: &str) -> bool {
+    languages
+        .split('+')
+        .all(|l| LANGUAGES.contains(&l) || crate::plant("photo-pages-any-language"))
+}
 pub fn drawing(kind: &str) -> String {
     if kind == "pptx" {
         return if cfg!(feature = "scan-drawing") {
