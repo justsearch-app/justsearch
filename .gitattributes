@@ -1,0 +1,2 @@
+# Every file is taken as it is. Git for Windows would otherwise change line endings, and Cargo refuses vendor/ then.
+* -text
