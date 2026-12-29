@@ -4,9 +4,9 @@
 
 Please [report it privately](https://github.com/justsearch-app/justsearch/security/advisories/new)
 on GitHub, not on the issue page, where everybody can read it. Without a GitHub account, use
-**Feedback** in the window. Name your system and the version, which stands in the name of the file you
-installed, and say what somebody could do with the weakness and how to repeat it. If a file causes it,
-send an invented one, never your own private files.
+**Feedback** in the window. Name your system and the version, which stands in the settings, and say
+what somebody could do with the weakness and how to repeat it. If a file causes it, send an invented
+one, never your own private files.
 
 One person maintains JustSearch, so there is no fixed time for an answer.
 

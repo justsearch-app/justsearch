@@ -4,7 +4,11 @@
 
 <p align="center"><b>Find the file you remember, even when you have forgotten its name or where you saved it.</b></p>
 
-<p align="center">Free and open source, for Windows 11 and Ubuntu. Your files stay on your computer.</p>
+<p align="center">Find out which of your files contains the words you remember, without opening them one by one.
+With a small download, scanned PDFs too. If you only remember what it was about, another download searches by meaning.
+All on your own computer.</p>
+
+<p align="center">Free and open source, for Windows 11 and Ubuntu.</p>
 
 <p align="center">
   <a href="https://github.com/justsearch-app/justsearch/releases/download/v0.10.0/JustSearch-0.10.0-x64-setup.exe"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/windows-dark.png"><img src="docs/pictures/windows-light.png" width="246" alt="Download for Windows 11, 55 MB"></picture></a>
@@ -101,6 +105,7 @@ Ubuntu, or your settings and index stay behind.
   [issue page](https://github.com/justsearch-app/justsearch/issues). Everybody can read that page, so
   leave out private things. Please [report a security weakness privately](SECURITY.md).
 - [Using JustSearch](docs/using.md): the window, the terminal, assistants, where things are, limits
+- [Helping with JustSearch](CONTRIBUTING.md): what helps, and how changes to the code get in
 - For developers: [how it works](docs/how-it-works.md), [building and checks](docs/building-and-checks.md),
   [code rules](docs/code-rules.md), [dependencies](docs/dependencies.md), [data for the checks](docs/data.md),
   [packaging](packaging/README.md)

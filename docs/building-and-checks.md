@@ -60,7 +60,11 @@ cargo test --offline --locked -p jsr --features letter --bin letter
 
 Without `--no-fail-fast` Cargo stops at the first part with a failing test. On Linux six tests named
 `sealed::tests::...` fail where `bubblewrap` is missing or not allowed to work, as on Ubuntu 24.04.
-Everything else runs without it.
+Everything else runs without it. On Windows `a_file_onedrive_keeps_in_step_is_no_link` fails, because Windows
+hides the mark it makes; the program is not at fault.
+
+GitHub runs the same two commands for every pull request, on Ubuntu and on Windows, there
+without that one test (`.github/workflows/check.yml`).
 
 The rest of this section is how changes are checked here before they are kept. It needs more
 programs; [Data](data.md) lists them. Commands with a `<commit>` or `<base>`, `tools/runner` and

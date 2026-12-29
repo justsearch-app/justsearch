@@ -1,0 +1,37 @@
+name: Something doesn't work
+description: JustSearch did something wrong, or didn't find a file
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Everybody can read this page.** Leave out private things: names, paths, passages and pictures from your own files. An invented example is as good. If you'd rather not write here, press **Feedback** in the window.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: If a file wasn't found, say what you typed and what kind of file it is.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can it be repeated?
+      placeholder: |
+        1. I typed ...
+        2. I pressed ...
+  - type: dropdown
+    id: system
+    attributes:
+      label: System
+      options: [Windows 11, Ubuntu 24.04, A newer Ubuntu, Something else]
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version of JustSearch
+      description: It stands in the settings. If you built it yourself, say so.
+      placeholder: 0.10.0
+    validations:
+      required: true
