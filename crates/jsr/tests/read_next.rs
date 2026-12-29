@@ -31,6 +31,8 @@ fn chosen(files: usize) -> (Home, PathBuf) {
         "The sentinelwillow by the river.\n",
     )
     .unwrap();
+    // Only the window asks, and it makes the place before it opens. On Windows the request lies in it.
+    jsr_sys::owned::ensure(&home.places.data, jsr_sys::PlaceKind::Data).unwrap();
     home.ok(&["folders", "add", name(&folder)]);
     (home, folder)
 }

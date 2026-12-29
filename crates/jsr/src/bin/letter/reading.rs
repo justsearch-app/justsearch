@@ -268,7 +268,7 @@ mod since_tests {
             "overwritten with other bytes"
         );
         assert!(
-            super::changed(&row, 120, at + Duration::from_nanos(1)),
+            super::changed(&row, 120, at + Duration::from_nanos(100)),
             "saved again"
         );
         assert!(

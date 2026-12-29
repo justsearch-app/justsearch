@@ -2294,9 +2294,16 @@ mod tests {
     use crate::tests::choose;
     use crate::tests::profile;
 
+    /// The folder of the invented files. Only a whole path names a file, and a disk belongs to it on Windows.
+    pub(super) const FOLDER: &str = if cfg!(windows) {
+        r"C:\Users\a\Documents"
+    } else {
+        "/home/a/Documents"
+    };
+
     pub(super) fn item(path: &str) -> Item {
         Item {
-            root: b"/home/a/Documents".to_vec(),
+            root: FOLDER.into(),
             path: path.as_bytes().to_vec(),
             version: Some("v1".into()),
             fingerprint: Some("a1".repeat(32)),
@@ -3071,14 +3078,7 @@ mod tests {
         let found = |path, frame| {
             let mut board = open();
             let n = shown(&mut board, path, State::Same);
-            // Only a whole path names a file, and a disk belongs to it on Windows.
-            let root = if cfg!(windows) {
-                r"C:\Users\a\Documents"
-            } else {
-                "/home/a/Documents"
-            };
             board.files.get_mut(&n).expect("shown").item = Some(Item {
-                root: root.into(),
                 frame,
                 ..item(path)
             });

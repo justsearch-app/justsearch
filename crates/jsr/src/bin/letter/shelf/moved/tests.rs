@@ -1,4 +1,4 @@
-use super::super::tests::{SPOT, handle, item, keep, now, open, shown};
+use super::super::tests::{FOLDER, SPOT, handle, item, keep, now, open, shown};
 use super::super::{Action, mail::tests as mails};
 use super::*;
 use crate::tests::profile;
@@ -9,7 +9,6 @@ use jsr_settings::spaces::Passage;
 mod whole;
 
 type Done = std::result::Result<(), Box<dyn std::error::Error>>;
-const FOLDER: &[u8] = b"/home/a/Documents";
 
 /// What lies at a place of the index, and on the disk.
 #[derive(Clone)]
@@ -91,7 +90,7 @@ impl Lies {
 fn index(places: &[Lies]) -> impl FnOnce(&mut Visit<'_>) -> bool + '_ {
     move |visit| {
         for one in places {
-            visit(FOLDER, one.path.as_bytes(), &one.place());
+            visit(FOLDER.as_bytes(), one.path.as_bytes(), &one.place());
         }
         true
     }
