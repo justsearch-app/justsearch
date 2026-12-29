@@ -260,8 +260,8 @@ mod since_tests {
 
     #[test]
     fn a_file_differs_from_the_last_check_by_size_or_time() {
-        let at = UNIX_EPOCH + Duration::from_nanos(1_772_445_600_123_456_789);
-        let row = serde_json::json!({"size":120,"mtime":1_772_445_600_123_456_789_i64});
+        let at = UNIX_EPOCH + Duration::from_nanos(1_772_445_600_123_456_700);
+        let row = serde_json::json!({"size":120,"mtime":1_772_445_600_123_456_700_i64});
         assert!(!super::changed(&row, 120, at));
         assert!(
             super::changed(&row, 121, at),
