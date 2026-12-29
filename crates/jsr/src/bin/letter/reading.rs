@@ -260,10 +260,17 @@ mod since_tests {
 
     #[test]
     fn a_file_differs_from_the_last_check_by_size_or_time() {
-        // The least that two times can differ: Windows keeps no finer ones.
-        let step = Duration::from_nanos(if cfg!(windows) { 100 } else { 1 });
-        let at = UNIX_EPOCH + Duration::from_nanos(1_772_445_600_123_456_700);
-        let row = serde_json::json!({"size":120,"mtime":1_772_445_600_123_456_700_i64});
+        // Windows keeps times in steps of 100 nanoseconds.
+        let (time, step) = if cfg!(windows) {
+            (1_772_445_600_123_456_700, 100)
+        } else {
+            (1_772_445_600_123_456_789, 1)
+        };
+        let (at, step) = (
+            UNIX_EPOCH + Duration::from_nanos(time),
+            Duration::from_nanos(step),
+        );
+        let row = serde_json::json!({"size":120,"mtime":time});
         assert!(!super::changed(&row, 120, at));
         assert!(
             super::changed(&row, 121, at),
