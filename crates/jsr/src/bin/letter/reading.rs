@@ -260,6 +260,8 @@ mod since_tests {
 
     #[test]
     fn a_file_differs_from_the_last_check_by_size_or_time() {
+        // The least that two times can differ: Windows keeps no finer ones.
+        let step = Duration::from_nanos(if cfg!(windows) { 100 } else { 1 });
         let at = UNIX_EPOCH + Duration::from_nanos(1_772_445_600_123_456_700);
         let row = serde_json::json!({"size":120,"mtime":1_772_445_600_123_456_700_i64});
         assert!(!super::changed(&row, 120, at));
@@ -267,10 +269,7 @@ mod since_tests {
             super::changed(&row, 121, at),
             "overwritten with other bytes"
         );
-        assert!(
-            super::changed(&row, 120, at + Duration::from_nanos(100)),
-            "saved again"
-        );
+        assert!(super::changed(&row, 120, at + step), "saved again");
         assert!(
             !super::changed(&serde_json::json!({}), 5, at),
             "nothing recorded, nothing said"
